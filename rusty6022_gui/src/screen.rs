@@ -337,6 +337,64 @@ pub fn color_of(channel: usize) -> Color32 {
     }
 }
 
+/// The points of a line that goes from left to right, with no more of them
+/// than can be told apart where a pixel is `pixel` wide: of all that are in
+/// the same pixel across, the highest and the lowest, in the order they
+/// come in. The line covers what it covered, to the pixel.
+///
+/// A screen of ten thousand samples is some ten to the pixel, and egui
+/// makes triangles of every piece of the line each time it is drawn: that
+/// was as much work as all the rest of drawing the window.
+fn thin(points: Vec<Pos2>, pixel: f32) -> Vec<Pos2> {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return points;
+    };
+    let columns = ((last.x - first.x) / pixel).abs();
+    // Not worth it, or not numbers, or not a pixel size.
+    if !(pixel > 0.0 && (points.len() as f32) > 4.0 * columns.max(1.0)) {
+        return points;
+    }
+    let mut thinned = Vec::with_capacity(2 * columns as usize + 4);
+    let mut flush = |low: Pos2, high: Pos2, low_first: bool| {
+        // Level, or one point alone.
+        if low.y == high.y {
+            thinned.push(low);
+        } else if low_first {
+            thinned.extend([low, high]);
+        } else {
+            thinned.extend([high, low]);
+        }
+    };
+    // The column that is gathered, its lowest and highest point and whether
+    // the lowest came first.
+    let mut of: Option<(f32, Pos2, Pos2, bool)> = None;
+    for point in points {
+        let column = (point.x / pixel).floor();
+        match &mut of {
+            Some((at, low, high, low_first)) if *at == column => {
+                if point.y < low.y {
+                    *low = point;
+                    *low_first = false;
+                }
+                if point.y > high.y {
+                    *high = point;
+                    *low_first = true;
+                }
+            }
+            _ => {
+                if let Some((_, low, high, low_first)) = of {
+                    flush(low, high, low_first);
+                }
+                of = Some((column, point, point, true));
+            }
+        }
+    }
+    if let Some((_, low, high, low_first)) = of {
+        flush(low, high, low_first);
+    }
+    thinned
+}
+
 /// Paints the screen. The markers on its edges can be dragged, and double
 /// clicked to centre them. The cursors can be dragged, too.
 pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAction {
@@ -553,7 +611,10 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
                 trace_painter.circle_filled(on_screen(sample), 2.5, color);
             }
         }
-        let points = trace.line(info.smooth).map(on_screen).collect();
+        let points = thin(
+            trace.line(info.smooth).map(on_screen).collect(),
+            1.0 / ui.ctx().pixels_per_point(),
+        );
         trace_painter.add(Shape::line(points, Stroke::new(1.5, color)));
     }
 
@@ -899,6 +960,44 @@ mod tests {
         let trace = &decode(&frame, &settings)[0];
         assert!(trace.divs.is_empty());
         assert!(trace.curve.is_empty());
+    }
+
+    #[test]
+    fn thins() {
+        // A hundred points to the pixel, a triangle wave: of each pixel
+        // its two extremes are left, in the order they came in.
+        let wave = |i: usize| ((i % 50) as f32 - 25.0).abs();
+        let points: Vec<Pos2> = (0..1000)
+            .map(|i| pos2(10.0 + i as f32 * 0.01, wave(i)))
+            .collect();
+        let thinned = thin(points.clone(), 1.0);
+        assert_eq!(thinned.len(), 20);
+        for pair in thinned.chunks(2) {
+            assert_eq!(pair[0].y, 25.0);
+            assert_eq!(pair[1].y, 0.0);
+            assert!(pair[0].x < pair[1].x);
+        }
+        // The first point of each pixel is its highest, the 26th its
+        // lowest.
+        assert_eq!(thinned[0], points[0]);
+        assert_eq!(thinned[1], points[25]);
+        assert_eq!(thinned[2], points[100]);
+
+        // Half as wide pixels, twice the points.
+        assert_eq!(thin(points.clone(), 0.5).len(), 40);
+        // A flat line is one point to the pixel.
+        let flat: Vec<Pos2> = (0..1000).map(|i| pos2(i as f32 * 0.01, 3.0)).collect();
+        assert_eq!(thin(flat, 1.0).len(), 10);
+
+        // Few points to the pixel are left as they are, and so is what
+        // there is no thinning of.
+        let few: Vec<Pos2> = (0..30).map(|i| pos2(i as f32 * 0.3, wave(i))).collect();
+        assert_eq!(thin(few.clone(), 1.0), few);
+        assert_eq!(thin(points.clone(), 0.0), points);
+        assert_eq!(thin(points.clone(), f32::NAN), points);
+        assert!(thin(Vec::new(), 1.0).is_empty());
+        let odd = vec![pos2(f32::NAN, 0.0); 100];
+        assert_eq!(thin(odd, 1.0).len(), 100);
     }
 
     #[test]
