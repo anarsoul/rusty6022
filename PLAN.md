@@ -308,3 +308,41 @@ channel is off.
       both channels are. With one choice it is not shown: the caption of
       the graph tells what the spectrum is of.
 - [x] 4. README.
+
+## Retention: the cells of the picture
+
+Profiled with perf, DSO-6022BE, 500 ns/div, Hi-res, one channel, about 58
+captures a second: retention of a second takes the window thread from
+20 % of a core to 33–38 %. A third of the window thread is
+`Retained::image`, nearly all of it giving the cells of the rows a trace
+passed their colours one by one.
+
+- [x] 1. `Retained::image` goes through the cells in blocks of 16. A block
+      that holds nothing to be seen is passed over, which is told by a
+      comparison of all its cells at once. On the device that passes over
+      little: of the rows the trace passed a third of the cells and four
+      blocks in five hold something, the trace being noisy. What took the
+      time there was the question whether a cell is seen, a branch taken
+      at random. So `Steps` has a value for nothing below the least that
+      is seen, and the steps of the cells of a block are worked out
+      together, with no branch, in vector instructions; only their
+      colours are looked up one by one. The picture is the same to the
+      bit: a scene of two channels, 40 captures, graded and not, compared
+      before and after.
+- [x] 2. Making the buffers of the picture anew with each capture costs
+      nothing worth keeping them for: the kernel is 3.6 % of the window
+      thread, nearly all of it the graphics driver, and `malloc` and
+      `free` are 1 %. Nothing done.
+- [x] 3. Measured before and after, on the device, the same way.
+
+`Retained::image` went from 21 % of the samples of the program to 11 %.
+The window thread, % of a core, 12 s each, three runs:
+
+| retention of a second | before   | after    |
+|-----------------------|----------|----------|
+| off                   | 15–20 %  | 19–20 %  |
+| on                    | 33–38 %  | 32–34 %  |
+| on, graded            | 36–39 %  | 32–34 %  |
+
+What is left of retention is `Retained::add` (about 10 % of the window
+thread), the rest of `image`, and the texture sent to the GPU (about 4 %).

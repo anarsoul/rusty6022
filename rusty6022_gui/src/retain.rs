@@ -269,7 +269,7 @@ impl Retained {
         if graded {
             let passes = self.passes();
             let most = most_of(&passes);
-            let colours = Steps::new(SEEN_LEAST, most, |weight| {
+            let colours = Steps::new(SEEN_LEAST, most, Color32::TRANSPARENT, |weight| {
                 // A trace that is fading goes clear, in the colour of what
                 // was passed once.
                 let [r, g, b, _] = grade(graded_part(weight, most)).to_array();
@@ -278,15 +278,12 @@ impl Retained {
                 let part = |value: u8| (value as f32 * alpha + 0.5) as u8;
                 Color32::from_rgba_premultiplied(part(r), part(g), part(b), part(255))
             });
-            for (pixels, passes) in pixels.chunks_mut(WIDTH).zip(passes.chunks(WIDTH)) {
-                // Most rows no trace passed, or none that is still seen.
-                if most_of(passes) < SEEN_LEAST {
+            for (pixels, passes) in pixels.chunks_mut(BLOCK).zip(passes.chunks(BLOCK)) {
+                if !any_from(passes, SEEN_LEAST) {
                     continue;
                 }
-                for (pixel, &weight) in pixels.iter_mut().zip(passes) {
-                    if weight >= SEEN_LEAST {
-                        *pixel = colours.of(weight);
-                    }
+                for (pixel, step) in pixels.iter_mut().zip(colours.steps(passes)) {
+                    *pixel = colours.values[step];
                 }
             }
             return Picture {
@@ -304,7 +301,7 @@ impl Retained {
                 continue;
             }
             let colour = screen::color_of(idx + 1).to_array();
-            let colours = Steps::new(seen, held_most, |held| {
+            let colours = Steps::new(seen, held_most, [0; 4], |held| {
                 let weight = held * self.left;
                 // The more often the brighter, but not by as much: what is
                 // rare is not to be lost next to what is not. A trace that
@@ -315,16 +312,13 @@ impl Retained {
                 let part = |value: u8| (value as f32 * brightness + 0.5) as u8;
                 [part(colour[0]), part(colour[1]), part(colour[2]), part(255)]
             });
-            for (pixels, layer) in pixels.chunks_mut(WIDTH).zip(layer.chunks(WIDTH)) {
-                // Most rows no trace passed, or none that is still seen.
-                if most_of(layer) < seen {
+            for (pixels, layer) in pixels.chunks_mut(BLOCK).zip(layer.chunks(BLOCK)) {
+                if !any_from(layer, seen) {
                     continue;
                 }
-                for (pixel, &held) in pixels.iter_mut().zip(layer) {
-                    if held < seen {
-                        continue;
-                    }
-                    let [red, green, blue, alpha] = colours.of(held);
+                for (pixel, step) in pixels.iter_mut().zip(colours.steps(layer)) {
+                    // What is not seen adds nothing.
+                    let [red, green, blue, alpha] = colours.values[step];
                     let [r, g, b, a] = pixel.to_array();
                     *pixel = Color32::from_rgba_premultiplied(
                         r.saturating_add(red),
@@ -353,9 +347,16 @@ impl Retained {
 /// weight is about one percent off the one at the start of its step, and
 /// that is what it gets the colour of. That is a step or two of the 255
 /// of a colour, which is not seen.
+///
+/// A weight below the least that is seen has a value too, the one for
+/// nothing: a cell is not asked whether it is seen before it is given its
+/// colour. Where a trace is noisy the cells that are seen and those that
+/// are not are mixed at random, and that question cost more than the colour.
 struct Steps<T> {
-    /// The step of the first value, as the bits of a float have it.
+    least: f32,
+    /// The step of `least`, as the bits of a float have it.
     first: u32,
+    /// That for nothing, then those of the steps from `least` on.
     values: Vec<T>,
 }
 
@@ -364,30 +365,66 @@ const STEP_SHIFT: u32 = 23 - 6;
 
 impl<T: Copy> Steps<T> {
     /// The values of `value` for weights from `least` to `most`, both above
-    /// zero.
-    fn new(least: f32, most: f32, value: impl Fn(f32) -> T) -> Self {
+    /// zero, and `none` below `least`.
+    fn new(least: f32, most: f32, none: T, value: impl Fn(f32) -> T) -> Self {
         let first = least.to_bits() >> STEP_SHIFT;
         let last = most.max(least).to_bits() >> STEP_SHIFT;
         // The last step is that of `most` itself: what is passed most is
         // as bright as it gets.
-        let values = (first..=last)
-            .map(|step| {
+        let values = std::iter::once(none)
+            .chain((first..=last).map(|step| {
                 if step == last {
                     value(most.max(least))
                 } else {
                     value(f32::from_bits(step << STEP_SHIFT))
                 }
-            })
+            }))
             .collect();
-        Self { first, values }
+        Self {
+            least,
+            first,
+            values,
+        }
     }
 
-    /// The value for `weight`, above zero: that of `least` below it, that
-    /// of `most` above it.
-    fn of(&self, weight: f32) -> T {
-        let step = (weight.to_bits() >> STEP_SHIFT).saturating_sub(self.first) as usize;
-        self.values[step.min(self.values.len() - 1)]
+    /// Where in `values` the values of a block of weights are, none of them
+    /// below zero: that for nothing below `least`, that of `most` above it.
+    ///
+    /// All of the block before any of its values are looked up: worked out
+    /// one by one, that took longer than the rest of the making of a
+    /// picture, and a block at a time it is made vector instructions of.
+    /// In numbers with a sign: those without one have no vector
+    /// instructions for the least of two in the instructions all x86-64
+    /// processors have.
+    fn steps(&self, weights: &[f32]) -> impl Iterator<Item = usize> {
+        let first = self.first as i32;
+        let last = self.values.len() as i32 - 1;
+        let mut steps = [0i32; BLOCK];
+        for (step, &weight) in steps.iter_mut().zip(weights) {
+            // Below zero only below `least`, and that is nothing anyway.
+            let of_weight = ((weight.to_bits() >> STEP_SHIFT) as i32 - first + 1).min(last);
+            *step = if weight < self.least { 0 } else { of_weight };
+        }
+        steps
+            .into_iter()
+            .take(weights.len())
+            .map(|step| step as usize)
     }
+}
+
+/// The cells of the picture are gone through this many at a time. Where a
+/// trace passes few of them, a line or the edges of a square wave, a block
+/// that holds nothing to be seen is passed over at once.
+const BLOCK: usize = 16;
+
+/// Whether any of `weights` is `least` or more.
+///
+/// All of them are compared, with no stop at the first: that is what is
+/// made one vector instruction of.
+fn any_from(weights: &[f32], least: f32) -> bool {
+    weights
+        .iter()
+        .fold(false, |any, &weight| any | (weight >= least))
 }
 
 /// The most of weights, none of which is below zero, and zero of none.
