@@ -179,10 +179,12 @@ but the first, which a pull request put right.
 - [x] 1. The mean of spectra: with more captures than draws it found a gap
       between two draws, started anew and was never of more than one (seen
       under CPU use above). Put right by pull request #1.
-- [ ] 2. `open_with` with `reload`: the device is back when one is there at
+- [x] 2. `open_with` with `reload`: the device is back when one is there at
       another address, on the same port where that is known. A fixed wait
       and the first device of the right kind took the one that had not left
       yet, or another scope on the bus.
+      Checked on a DSO-6022BE: `probe` on a device without firmware, then
+      `probe --reload` three times: back each time, at a new address.
 - [ ] 3. The worker: an error after which the device does not take a stop
       either is an unplugged device, whatever the error was. Unplugged in
       the middle of a read it may be an I/O error, and the window went on

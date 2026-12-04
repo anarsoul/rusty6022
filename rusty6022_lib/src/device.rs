@@ -19,8 +19,6 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_millis(1000);
 /// A device that got its firmware is back on the bus within two seconds.
 const REENUMERATION_TIMEOUT: Duration = Duration::from_secs(8);
 const REENUMERATION_POLL: Duration = Duration::from_millis(100);
-/// How long a device takes to leave the bus once its firmware runs.
-const REENUMERATION_LEAVE: Duration = Duration::from_millis(500);
 
 const VENDOR_OUT: u8 = 0x40;
 const VENDOR_IN: u8 = 0xc0;
@@ -134,7 +132,38 @@ fn bcd(version: rusb::Version) -> u16 {
     part(version.major()) << 8 | (version.minor() as u16) << 4 | version.sub_minor() as u16
 }
 
-fn find() -> Result<Option<Found>, Error> {
+/// Where a device is on the bus.
+struct Place {
+    bus: u8,
+    address: u8,
+    /// The ports from the root hub to it, if the system tells them.
+    ports: Option<Vec<u8>>,
+}
+
+impl Place {
+    fn of(device: &Device<GlobalContext>) -> Self {
+        Self {
+            bus: device.bus_number(),
+            address: device.address(),
+            ports: device.port_numbers().ok(),
+        }
+    }
+
+    /// Whether `device` is what the one here came back as after it left
+    /// the bus: on the same port, at another address. Until it leaves it
+    /// is still at its own, and looks as it will when it is back.
+    fn came_back_as(&self, device: &Device<GlobalContext>) -> bool {
+        let now = Self::of(device);
+        let same_port = match (&self.ports, &now.ports) {
+            (Some(was), Some(is)) => self.bus == now.bus && was == is,
+            _ => true,
+        };
+        same_port && (now.bus, now.address) != (self.bus, self.address)
+    }
+}
+
+/// The first device on the bus of those `wanted` takes.
+fn find_where(wanted: impl Fn(&Found) -> bool) -> Result<Option<Found>, Error> {
     for device in rusb::devices()?.iter() {
         let Ok(descriptor) = device.device_descriptor() else {
             continue;
@@ -145,22 +174,30 @@ fn find() -> Result<Option<Found>, Error> {
                 .find(|(vendor, product, _)| (*vendor, *product) == id)
                 .map(|(_, _, model)| *model)
         };
-        if let Some(model) = of(&RUNNING) {
-            return Ok(Some(Found {
+        let found = if let Some(model) = of(&RUNNING) {
+            Found {
                 device,
                 model,
                 version: Some(bcd(descriptor.device_version())),
-            }));
-        }
-        if let Some(model) = of(&LOADERS) {
-            return Ok(Some(Found {
+            }
+        } else if let Some(model) = of(&LOADERS) {
+            Found {
                 device,
                 model,
                 version: None,
-            }));
+            }
+        } else {
+            continue;
+        };
+        if wanted(&found) {
+            return Ok(Some(found));
         }
     }
     Ok(None)
+}
+
+fn find() -> Result<Option<Found>, Error> {
+    find_where(|_| true)
 }
 
 fn claim(device: &Device<GlobalContext>) -> Result<DeviceHandle<GlobalContext>, Error> {
@@ -231,19 +268,18 @@ impl Hantek6022 {
         if reload || !is_current(&found) {
             // What it comes back as tells no DSO-2020 from a 6022BE.
             let model = found.model;
+            let place = Place::of(&found.device);
             stage(Stage::UploadingFirmware);
             upload(&found.device, model.firmware())?;
             drop(found);
             stage(Stage::WaitingForDevice);
-            // One that ran the firmware already is still there for a moment,
-            // and looks as it will when it is back.
-            thread::sleep(REENUMERATION_LEAVE);
             let deadline = Instant::now() + REENUMERATION_TIMEOUT;
             found = loop {
                 thread::sleep(REENUMERATION_POLL);
-                // The device may be seen before it can be asked.
-                if let Ok(Some(found)) = find()
-                    && is_current(&found)
+                // The device may be seen before it can be asked. Another
+                // scope on the bus is not the one that got the firmware.
+                if let Ok(Some(found)) =
+                    find_where(|found| is_current(found) && place.came_back_as(&found.device))
                 {
                     break Found { model, ..found };
                 }
