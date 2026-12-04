@@ -265,10 +265,28 @@ retained traces.
       The texture is dropped when the picture is cleared, not only when
       it is next drawn: a capture that comes in between would leave the
       rows of the traces before it on the screen.
-- [ ] 3. The spectrum of a count that is no power of two by the way of
-      Bluestein: two fast transforms, the same spectrum bin for bin. Of
-      more than 2048 samples all of them, not as many as a power of two
-      from their middle.
-- [ ] 4. Measured before and after, on the device: the window thread, at
+- [ ] 3. Not done: the spectrum of a count that is no power of two by the
+      way of Bluestein. In hanteker a capture is 1200 samples, done one
+      frequency at a time; here a block is 20000 and its pieces are a
+      power of two, all through the fast transform already. It is only of
+      use with fewer samples than `Points`, rolling, 10000 at most: there
+      it would take all of them, not the 8192 in their middle, and that
+      took the window thread from 18 % of a core to 27 % (100 ms/div,
+      `Points` 16384). The user chose to leave it out.
+- [x] 4. Measured before and after, on the device: the window thread, at
       2 µs/div, Hi-res, one channel: Time, Time with retention of a second,
       graded and not, XY, Spectrum.
+
+The window thread, DSO-6022BE, 2 µs/div, Hi-res, one channel, 240
+captures a second, 10 s each:
+
+| view                                | before | after |
+|-------------------------------------|--------|-------|
+| Time                                | 19 %   | 20 %  |
+| Time, retention of a second         | 44 %   | 35 %  |
+| Time, retention of a second, graded | 54 %   | 38 %  |
+| XY, both channels                   | 20 %   | 19 %  |
+| Spectrum, `Points` 2048             | 32 %   | 32 %  |
+
+At this many captures the window is drawn 60 times a second either way:
+step 1 shows below 60 captures a second, see there.
