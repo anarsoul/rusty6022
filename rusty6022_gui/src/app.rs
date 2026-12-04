@@ -1268,6 +1268,10 @@ impl App {
 
         self.screen_rect = Some(egui::Rect::from_min_size(ui.cursor().min, size));
         let mut peak = None;
+        // Coming back to the spectrum starts its mean anew.
+        if self.view != View::Spectrum {
+            self.spectrum_averaged = None;
+        }
         match self.view {
             View::Xy => self.xy_view(ui, size, state, state_color),
             View::Spectrum => {
@@ -1645,14 +1649,13 @@ impl App {
                 }
             }
         } else if let Some(source) = source {
-            // Each capture goes into the mean once, however often it is
-            // drawn. The mean is of one thing and of captures that followed
-            // each other: not of what was before another view was shown.
+            // Each capture that is drawn goes into the mean once. It starts
+            // anew only when it would be of something else.
             let made_of = (source.0.channel, source.1.to_bits(), self.math);
             let (last, last_made_of) = averaged.unzip();
             let new = last != Some(self.captures);
             let other = last_made_of != Some(made_of);
-            if other || (new && last.is_none_or(|last| self.captures != last + 1)) {
+            if other {
                 average.clear();
             }
             if (new || other)

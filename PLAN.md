@@ -164,10 +164,12 @@ to three times as fast in a benchmark.
 Not done: both spectra of two pieces from one transform, which halves
 them; drawing fewer than 60 times a second, which halves all of it.
 
-Seen on the way, not tried: the mean of spectra starts anew when more than
-one capture came between two draws (`captures != last + 1` in
-`spectrum_view`), so above 60 captures a second it may never be of more
-than one.
+Seen on the way, and so on the device: the mean of spectra started anew
+when more than one capture came between two draws (`captures != last + 1`
+in `spectrum_view`), so above 60 captures a second it was never of more
+than one: as noisy with 64 as without. It is now of the captures that are
+drawn, and starts anew only when what it is of changes or the spectrum is
+shown again after another view.
 
 ## Not done
 
