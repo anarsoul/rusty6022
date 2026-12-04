@@ -516,7 +516,15 @@ impl Worker {
 
     fn fail(&mut self, error: Error) {
         warn!("{}", error);
-        if error.is_device_gone() {
+        // Unplugged in the middle of a read the device may have given an
+        // I/O error. That it takes no stop either tells for sure.
+        let gone = error.is_device_gone()
+            || self
+                .device
+                .as_ref()
+                .and_then(|device| device.stop().err())
+                .is_some_and(|stop| stop.is_device_gone());
+        if gone {
             self.device = None;
             self.forget();
             self.emit(Event::Disconnected);
@@ -528,9 +536,6 @@ impl Worker {
         }
         // Whatever it was told is not known to have arrived.
         self.forget();
-        if let Some(device) = &self.device {
-            let _ = device.stop();
-        }
         self.emit(Event::AcquireStopped);
         self.emit(Event::Error(error.to_string()));
     }

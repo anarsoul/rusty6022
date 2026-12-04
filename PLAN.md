@@ -185,15 +185,15 @@ but the first, which a pull request put right.
       yet, or another scope on the bus.
       Checked on a DSO-6022BE: `probe` on a device without firmware, then
       `probe --reload` three times: back each time, at a new address.
-- [ ] 3. The worker: an error after which the device does not take a stop
+- [x] 3. The worker: an error after which the device does not take a stop
       either is an unplugged device, whatever the error was. Unplugged in
       the middle of a read it may be an I/O error, and the window went on
       saying it is connected.
+      Checked on a DSO-6022BE: unplugged while capturing both channels at
+      1 ms/div, the read failed with an I/O error, not with `NoDevice`: the
+      window says the device was unplugged and is not connected.
 - [ ] 4. `gui.conf` is written to a file beside it and renamed over it: a
       program ended while writing it left half of it.
-
-2 and 3 can only be checked with the device: by uploading anew and by
-plugging out.
 
 ## Not done
 
