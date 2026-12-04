@@ -35,7 +35,8 @@ hanteker, and the firmware is GPL as well).
   start of the block dropped, averaged, triggered, a frame to the UI.
 - Acquisition modes, as the device samples up to 200 times faster than the
   time base needs: `Hi-res` (each sample is the mean of those taken for it,
-  the default) and `Sample` (the first of them alone).
+  the default; a CIC filter since, see below) and `Sample` (the first of
+  them alone).
 - Slow time bases (effective rate ≤ 10 kS/s, from 100 ms/div on): a
   continuous stream, shown rolling.
 - Time bases 100 ns/div … 10 s/div. At most 30 MS/s with one channel and
@@ -63,6 +64,37 @@ hanteker, and the firmware is GPL as well).
 - [x] 4. Auto in software: picks V/div, time base and trigger level.
 - [x] 5. README, AGENTS.md, `cargo test` / `clippy` / `fmt`, checked on the
       device and under `xvfb-run`.
+
+## Hi-res with a CIC filter, Peak detect
+
+The mean of the R samples the device takes for one lets through what is
+too fast, 13 dB down at best: a stream of bits at some MHz buries the
+audio in it at 5 ms/div.
+
+- [x] 1. `decimate.rs`: a CIC decimator of order N (2 to 4, 3 as it comes),
+      integrators at the rate of the device, combs at that of the samples,
+      in `i64`, divided by R^N. Below R = 4 the plain mean. One for each
+      channel, taking the samples as they are read: no seams between the
+      reads of the samples that roll. The first N - 1 samples after a start
+      are dropped, and a block reads as many more.
+- [x] 2. Acquire: `Sample`, `Hi-res`, `Peak detect`. Peak detect keeps the
+      least and the most of the R samples next to their mean, drawn as a
+      band behind the trace; Min, Max and Vpp are of the band.
+- [x] 3. The trigger is found in the filtered samples, with the hysteresis
+      there is: in Hi-res those shown, in Peak detect the same filter next
+      to the band, and the place found is put right by the delay of the
+      filter, (N - 1)(R - 1)/2 samples of the device later than the mean.
+- [x] 4. The spectrum is of the samples as Acquire made them. What the
+      header tells of aliasing is of the filter with Hi-res, of the inputs
+      without. Hi-res tells its resolution there: 8 + log2(R)/2 bits.
+- [x] 5. The order of the filter in the controls and in `gui.conf`.
+- [x] 6. Tests: a 1 kHz sine with a large 4 MHz square at N = 1, 2, 3; one
+      block against many small ones; a step lands on the trigger point.
+      On the device: the PDM stream at 5 ms/div. A steady tone was not
+      tried.
+
+Not planned: a FIR against the droop of the filter in its passband, at
+most N x 3.9 dB at half the rate of the samples.
 
 ## Not done
 

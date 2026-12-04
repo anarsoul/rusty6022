@@ -41,6 +41,9 @@ the same.
   makes `Frame`s of what it reads: blocks with the trigger found in them, or
   the last screen of the samples that roll. Volts at the inputs, no probe,
   no position.
+- `decimate.rs`: one sample of the many the device takes for it, as
+  `Acquire` has it: the first, a CIC filter, or the mean with the least and
+  the most. It takes the samples as they are read, with no seams.
 - `trigger.rs`: finding the trigger in the samples.
 - `settings.rs`: `Settings`, what the controls show, and `config`, what the
   worker is told of them. `TimeScale`, the time bases.

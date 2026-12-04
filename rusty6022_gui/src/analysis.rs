@@ -152,6 +152,7 @@ pub fn math(op: MathOp, traces: [(&Trace, Volts); 2]) -> Option<Math> {
             curve: combine(&ch1.curve, &ch2.curve),
             curve_step: ch1.curve_step,
             whole: combine(&ch1.whole, &ch2.whole),
+            band: Vec::new(),
         },
         per_div,
         unit: op.unit(),
@@ -452,6 +453,7 @@ mod tests {
         Trace {
             channel,
             whole: divs.clone(),
+            band: Vec::new(),
             divs,
             per_div: 100.0,
             start_div: 0.0,

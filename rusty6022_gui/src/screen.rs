@@ -40,6 +40,9 @@ pub struct Trace {
     pub curve_step: usize,
     /// All the samples of the capture, those beyond the screen included.
     pub whole: Vec<f32>,
+    /// Peak detect: the least and the most of what the device sampled for
+    /// each of `divs`, in divisions as they are. Empty otherwise.
+    pub band: Vec<[f32; 2]>,
 }
 
 /// Samples this many per division or more need no curve between them.
@@ -94,6 +97,9 @@ fn interpolate(samples: &[f32], first: usize, count: usize, step: usize) -> Vec<
 }
 
 impl Trace {
+    /// The least, the most and the mean of what is on the screen. With a
+    /// band the least and the most are of that: of what the device
+    /// sampled, not of the means shown.
     pub fn min_max_mean(&self) -> Option<(f32, f32, f32)> {
         if self.divs.is_empty() {
             return None;
@@ -105,6 +111,10 @@ impl Trace {
             min = min.min(v);
             max = max.max(v);
             sum += v;
+        }
+        for [least, most] in &self.band {
+            min = min.min(*least);
+            max = max.max(*most);
         }
         Some((min, max, sum / self.divs.len() as f32))
     }
@@ -160,10 +170,13 @@ pub fn decode(frame: &Frame, settings: &Settings) -> Vec<Trace> {
         .map(|(channel, volts)| {
             let of = &settings.channels[channel - 1];
             let per_volt = 1.0 / of.scale.volts();
-            let divs: Vec<f32> = volts
+            let div = |volts: &f32| volts * per_volt + of.offset_div;
+            let divs: Vec<f32> = volts.iter().map(div).collect();
+            let extremes = frame
+                .extremes
                 .iter()
-                .map(|volts| volts * per_volt + of.offset_div)
-                .collect();
+                .find(|(of, _)| of == channel)
+                .map(|(_, extremes)| extremes);
             // In samples, the edges of the screen need not be on one, nor
             // the left one in the capture.
             let left = if frame.config.roll {
@@ -186,6 +199,11 @@ pub fn decode(frame: &Frame, settings: &Settings) -> Vec<Trace> {
                 divs: divs[first..end].to_vec(),
                 per_div,
                 start_div: (first as f32 - left) / per_div,
+                band: extremes.map_or(Vec::new(), |[least, most]| {
+                    (first..end.min(least.len()).min(most.len()))
+                        .map(|i| [div(&least[i]), div(&most[i])])
+                        .collect()
+                }),
                 whole: divs,
             }
         })
@@ -484,6 +502,32 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
         }
         let color = color_of(trace.channel);
         let on_screen = |[x, y]: [f32; 2]| pos2(rect.left() + x * div_w, y_of(y));
+        // The band of Peak detect, behind the trace. A line down every
+        // pixel across, from the most to the least of all that is in it
+        // and next to it: a spike of one sample among hundreds to the
+        // pixel is as wide as any, and cannot fall between two.
+        if !trace.band.is_empty() {
+            let stroke = Stroke::new(1.0, color.gamma_multiply(0.45));
+            let spacing = div_w / trace.per_div;
+            let start = rect.left() + trace.start_div * div_w;
+            let last = trace.band.len() - 1;
+            let from = start.max(rect.left()).floor() as i32;
+            let to = (start + last as f32 * spacing).min(rect.right()).ceil() as i32;
+            for x in from..to {
+                let first = (((x as f32 - start) / spacing).floor().max(0.0) as usize).min(last);
+                let end = ((((x + 1) as f32 - start) / spacing).ceil().max(0.0) as usize).min(last);
+                let (mut least, mut most) = (f32::INFINITY, f32::NEG_INFINITY);
+                for [low, high] in &trace.band[first..=end.max(first)] {
+                    least = least.min(*low);
+                    most = most.max(*high);
+                }
+                let x = x as f32 + 0.5;
+                trace_painter.line_segment(
+                    [pos2(x, y_of(most) - 0.5), pos2(x, y_of(least) + 0.5)],
+                    stroke,
+                );
+            }
+        }
         if div_w / trace.per_div >= DOT_SPACING {
             for sample in trace.samples() {
                 trace_painter.circle_filled(on_screen(sample), 2.5, color);
@@ -720,6 +764,7 @@ mod tests {
                 .collect(),
             config: settings.config(),
             trigger_at: samples as f32 / 2.0,
+            extremes: Vec::new(),
             triggered: true,
             clipped: [false; 2],
         };
@@ -803,6 +848,29 @@ mod tests {
 
     fn frame_of(samples: usize, time_scale: TimeScale) -> (Frame, Settings) {
         frame(&[1], samples, time_scale)
+    }
+
+    #[test]
+    fn decode_band() {
+        // The band of Peak detect is of the samples on the screen, at the
+        // scale and the position of the channel, and the least and the
+        // most are of it.
+        let (mut frame, mut settings) = frame(&[1, 2], 20_000, TimeScale::MS1);
+        let least: Vec<f32> = (0..20_000).map(|i| -((i % 5) as f32)).collect();
+        let most: Vec<f32> = (0..20_000).map(|i| 7.0 + (i % 3) as f32).collect();
+        frame.extremes = vec![(2, [least, most])];
+        settings.channels[1].offset_div = 1.0;
+        let traces = decode(&frame, &settings);
+        assert!(traces[0].band.is_empty());
+        assert_eq!(traces[0].min_max_mean().unwrap().1, 6.0);
+        let trace = &traces[1];
+        assert_eq!(trace.band.len(), trace.divs.len());
+        // The first on the screen is sample 5000 of the block, and 1 V is
+        // a division.
+        assert_eq!(trace.band[0], [1.0, 10.0]);
+        let (min, max, mean) = trace.min_max_mean().unwrap();
+        assert_eq!((min, max), (-3.0, 10.0));
+        assert!((mean - 4.0).abs() < 0.01, "{mean}");
     }
 
     #[test]

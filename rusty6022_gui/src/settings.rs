@@ -6,6 +6,7 @@
 
 use rusty6022_lib::protocol::{Sampling, Scale, sampling_for};
 
+use crate::decimate::CIC_ORDER;
 use crate::device::{Config, TriggerConfig};
 
 pub const NUM_CHANNELS: usize = 2;
@@ -114,6 +115,29 @@ impl TriggerSlope {
     }
 }
 
+/// What a sample is made of where the device takes more than one for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acquisition {
+    /// The first of them alone.
+    Sample,
+    /// All of them, through a filter: see [`crate::decimate`].
+    HiRes,
+    /// Their mean, with the least and the most of them next to it.
+    PeakDetect,
+}
+
+impl Acquisition {
+    pub const ALL: [Self; 3] = [Self::Sample, Self::HiRes, Self::PeakDetect];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sample => "Sample",
+            Self::HiRes => "Hi-res",
+            Self::PeakDetect => "Peak detect",
+        }
+    }
+}
+
 /// Seconds per horizontal division: 1, 2 and 5 of each decade from 100 ns
 /// to 10 s, by their place in that row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -202,9 +226,11 @@ pub struct Settings {
     pub cal_frequency: u32,
     /// The device has the modification for AC coupling. It can not tell.
     pub ac_mod: bool,
-    /// Each sample is the mean of all the device took for it, not one of
-    /// them: at the rates below the 10 MS/s it takes them at.
-    pub hi_res: bool,
+    /// What a sample is made of at the rates below the 10 MS/s the device
+    /// takes them at.
+    pub acquisition: Acquisition,
+    /// The order of the filter of Hi-res.
+    pub hi_res_order: u8,
 }
 
 impl Default for Settings {
@@ -226,7 +252,8 @@ impl Default for Settings {
             trigger_level_div: 0.0,
             cal_frequency: 1000,
             ac_mod: false,
-            hi_res: true,
+            acquisition: Acquisition::HiRes,
+            hi_res_order: CIC_ORDER,
         }
     }
 }
@@ -283,7 +310,8 @@ impl Settings {
             enabled: [self.channels[0].enabled, self.channels[1].enabled],
             dc: [0, 1].map(|idx| !self.ac_mod || self.channels[idx].coupling == Coupling::Dc),
             sampling,
-            hi_res: self.hi_res,
+            acquisition: self.acquisition,
+            order: self.hi_res_order,
             roll: self.roll(),
             cal_frequency: self.cal_frequency,
             trigger: TriggerConfig {

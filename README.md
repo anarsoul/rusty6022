@@ -95,13 +95,32 @@ at 100 ns. Each is marked with a dot, and with `Smooth` on the curve between
 them is the one sin(x)/x interpolation gives.
 
 From 500 ns per division on the device samples faster than the time base
-needs, up to 200 times. `Acquire` chooses what is made of that. With
-`Hi-res` each sample is the mean of all the device took for it: less noise,
-more resolution than the eight bits of the ADC, and most of what is too fast
-for the rate is kept out. With `Sample` it is the first of them alone, as a
-scope does that only leaves samples out: the noise and the spikes there are
-show, and what is too fast shows as something slower. The header of the
-screen tells the rate; pointing at it tells what a sample is made of.
+needs, up to 200 times. `Acquire` chooses what is made of that:
+
+- `Sample`: the first of them alone, as a scope does that only leaves
+  samples out. The noise and the spikes there are show, and what is too fast
+  shows as something slower.
+- `Hi-res`: all of them, through a filter. Less noise, more resolution than
+  the eight bits of the ADC, half a bit for every doubling of the samples,
+  which the header of the screen tells: `Hi-res, ~11 bit`. What is too fast
+  for the rate is kept out, so that a stream of bits at some MHz shows as
+  the sound that is in it.
+- `Peak detect`: their mean, and behind it a band from the least to the
+  most of them. A spike too short for the time base still shows. Min, Max
+  and Vpp are of the band; the CSV has the means.
+
+The filter is the mean of the samples taken `Filter` times over, a CIC
+filter of that order, 3 as it comes. The mean alone holds what is too fast
+down by 13 dB at worst, each order by 13 dB more, and there is nothing left
+at the multiples of the sample rate. What is between half the rate and the
+rate is held down less, and still shows as something slower. Where the
+device takes fewer than four samples for one, at 2 MS/s and above, it is the
+plain mean.
+
+The trigger is found in the samples as they are shown, and with `Peak
+detect` in those `Hi-res` would show: not in a stream of bits, which passes
+any level all the time. The header of the screen tells the rate; pointing
+at it tells what a sample is made of and what the filter keeps out.
 
 From 100 ms per division on a block would take seconds. The samples are
 shown as they come then, rolling through the screen from the right, without

@@ -8,6 +8,7 @@ use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
 use crate::analysis::{self, Math, MathOp, SpectrumAverage, Volts};
+use crate::decimate::{self, CIC_ORDERS};
 use crate::device::{Acquire, AcquireMode, Command, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
 use crate::measure;
@@ -16,8 +17,9 @@ use crate::screen::{
     self, CHANNEL_COLORS, Graph, GraphLine, MATH_CHANNEL, Marker, ScreenInfo, Trace,
 };
 use crate::settings::{
-    BANDWIDTH_HZ, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
-    TriggerSlope, UNITS_PER_DIV, V_DIVS, format_cal_frequency, format_scale, format_volts,
+    Acquisition, BANDWIDTH_HZ, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale,
+    TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS, format_cal_frequency, format_scale,
+    format_volts,
 };
 use crate::state::State;
 
@@ -122,9 +124,9 @@ pub struct App {
 
     /// Finding settings that show the signal.
     auto: Option<AutoStep>,
-    /// What `Hi-res` was before Auto turned it off to find the scales, to
-    /// have it so again.
-    auto_hi_res: Option<bool>,
+    /// What `Acquire` was before Auto made it `Sample` to find the scales,
+    /// to have it so again.
+    auto_acquisition: Option<Acquisition>,
     /// The channel of the trigger, its position and its volts to the
     /// division as of the last frame: see [`App::keep_trigger_level`].
     trigger_of: Option<(usize, f32, f32)>,
@@ -247,7 +249,7 @@ impl App {
             aliased_lately: 0,
             clipped_lately: [0; NUM_CHANNELS],
             auto: None,
-            auto_hi_res: None,
+            auto_acquisition: None,
             trigger_of: None,
             mode: AcquireMode::Stop,
             sent_acquire: None,
@@ -482,8 +484,9 @@ impl App {
         // The scales are to take all of the signal, what the mean of
         // Hi-res evens out too: of a stream of bits far faster than the
         // samples that is next to all of it.
-        self.auto_hi_res.get_or_insert(self.settings.hi_res);
-        self.settings.hi_res = false;
+        self.auto_acquisition
+            .get_or_insert(self.settings.acquisition);
+        self.settings.acquisition = Acquisition::Sample;
         self.mode = AcquireMode::Run;
         self.auto = Some(AutoStep::Scales(AUTO_SCALE_TRIES));
     }
@@ -492,8 +495,8 @@ impl App {
     /// was.
     fn end_auto(&mut self) {
         self.auto = None;
-        if let Some(hi_res) = self.auto_hi_res.take() {
-            self.settings.hi_res = hi_res;
+        if let Some(acquisition) = self.auto_acquisition.take() {
+            self.settings.acquisition = acquisition;
         }
     }
 
@@ -518,8 +521,8 @@ impl App {
                     AutoStep::Scales(tries - 1)
                 } else {
                     self.settings.time_scale = TimeScale::at_least(AUTO_TIME_SCALES[0]);
-                    if let Some(hi_res) = self.auto_hi_res.take() {
-                        self.settings.hi_res = hi_res;
+                    if let Some(acquisition) = self.auto_acquisition.take() {
+                        self.settings.acquisition = acquisition;
                     }
                     AutoStep::Period(0)
                 });
@@ -1021,11 +1024,36 @@ impl App {
                 ui.end_row();
 
                 ui.label("Acquire").on_hover_text(ACQUIRE_HINT);
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut settings.hi_res, false, "Sample")
-                        .on_hover_text(ACQUIRE_HINT);
-                    ui.selectable_value(&mut settings.hi_res, true, "Hi-res")
-                        .on_hover_text(ACQUIRE_HINT);
+                egui::ComboBox::from_id_salt("acquisition")
+                    .selected_text(settings.acquisition.label())
+                    .show_ui(ui, |ui| {
+                        for acquisition in Acquisition::ALL {
+                            ui.selectable_value(
+                                &mut settings.acquisition,
+                                acquisition,
+                                acquisition.label(),
+                            );
+                        }
+                    })
+                    .response
+                    .on_hover_text(ACQUIRE_HINT);
+                ui.end_row();
+
+                ui.label("Filter").on_hover_text(FILTER_HINT);
+                ui.add_enabled_ui(settings.acquisition != Acquisition::Sample, |ui| {
+                    egui::ComboBox::from_id_salt("hi_res_order")
+                        .selected_text(format!("Order {}", settings.hi_res_order))
+                        .show_ui(ui, |ui| {
+                            for order in CIC_ORDERS {
+                                ui.selectable_value(
+                                    &mut settings.hi_res_order,
+                                    order,
+                                    format!("Order {order}"),
+                                );
+                            }
+                        })
+                        .response
+                        .on_hover_text(FILTER_HINT);
                 });
                 ui.end_row();
             });
@@ -1335,6 +1363,19 @@ impl App {
         let sampling = frame.config.sampling;
         let rate = format_si(sampling.rate as f64, "Sa/s");
         let nyquist = format_si(sampling.rate as f64 / 2.0, "Hz");
+        let times = sampling.oversampling as usize;
+        let raw_rate = format_si(sampling.raw_rate() as f64, "Sa/s");
+        let order = frame.config.order;
+        // Whether the samples came through the filter of Hi-res.
+        let filtered = frame.config.acquisition == Acquisition::HiRes && decimate::filters(times);
+        let stopband = format!(
+            "The filter of Hi-res lets through nothing at the multiples of {rate} and \
+             holds down all above {rate} by {:.0} dB or more. Between {nyquist} and {rate} \
+             it holds down less, by {:.0} dB at {nyquist}: what the signal has there shows \
+             as something slower, smaller than it is.",
+            decimate::cic_stopband_db(order),
+            -20.0 * decimate::cic_response(order, times, 0.5 / times as f64).log10(),
+        );
         let clipped: Vec<usize> = (0..NUM_CHANNELS)
             .filter(|idx| self.clipped_lately[*idx] > 0 && self.settings.channels[*idx].enabled)
             .collect();
@@ -1371,32 +1412,57 @@ impl App {
                     "The samples of a capture had little to do with each other: it looks \
                      like a signal at or above {nyquist}, half of the {rate} this time base \
                      is sampled at. Such a signal shows as something slower, in the trace \
-                     and in the spectrum: the device has no filter before its ADC.\n\nA \
-                     faster time base samples faster. At the time bases the device samples \
-                     faster for than they need, `Hi-res` keeps out most of what is too fast."
+                     and in the spectrum: the device has no filter before its ADC.\n\n{}",
+                    if filtered {
+                        format!("{stopband} A faster time base samples faster.")
+                    } else {
+                        "A faster time base samples faster. At the time bases the device \
+                         samples faster for than they need, `Hi-res` keeps out most of what \
+                         is too fast."
+                            .to_owned()
+                    }
                 ),
             )
         } else {
-            let made = match (sampling.oversampling, frame.config.hi_res) {
+            let made = match (times, frame.config.acquisition) {
                 (1, _) => "Each is one sample of the device.".to_owned(),
-                (times, true) => format!(
-                    "Each is the mean of {times} samples the device took at {}.",
-                    format_si(sampling.raw_rate() as f64, "Sa/s")
+                (_, Acquisition::Sample) => {
+                    format!("Each is one of {times} samples the device took at {raw_rate}.")
+                }
+                (_, Acquisition::HiRes) if filtered => format!(
+                    "Each is made of the samples the device took at {raw_rate}, {times} to \
+                     one, by a filter of order {order}: worth about {:.0} bits where what \
+                     is in the way is noise.",
+                    decimate::hi_res_bits(times)
                 ),
-                (times, false) => format!(
-                    "Each is one of {times} samples the device took at {}.",
-                    format_si(sampling.raw_rate() as f64, "Sa/s")
+                (_, Acquisition::HiRes) => {
+                    format!("Each is the mean of {times} samples the device took at {raw_rate}.")
+                }
+                (_, Acquisition::PeakDetect) => format!(
+                    "Each is the mean of {times} samples the device took at {raw_rate}, \
+                     with the least and the most of them as a band behind it."
                 ),
             };
-            (
-                rate.clone(),
-                IDLE_COLOR,
+            let beyond = if filtered {
+                stopband
+            } else {
                 format!(
-                    "This time base is sampled at {rate}. {made}\n\nThe inputs let \
-                     through up to about {}, and nothing filters before the ADC: what the \
-                     signal has above {nyquist} would show as something slower.",
+                    "The inputs let through up to about {}, and nothing filters before the \
+                     ADC: what the signal has above {nyquist} would show as something slower.",
                     format_si(BANDWIDTH_HZ, "Hz")
-                ),
+                )
+            };
+            let text = match frame.config.acquisition {
+                Acquisition::HiRes if times > 1 => {
+                    format!("Hi-res, ~{:.0} bit    {rate}", decimate::hi_res_bits(times))
+                }
+                Acquisition::PeakDetect if times > 1 => format!("Peak detect    {rate}"),
+                _ => rate.clone(),
+            };
+            (
+                text,
+                IDLE_COLOR,
+                format!("This time base is sampled at {rate}. {made}\n\n{beyond}"),
             )
         };
         let font = egui::FontId::proportional(12.0);
@@ -1953,10 +2019,19 @@ impl eframe::App for App {
 
 const ACQUIRE_HINT: &str = "What a sample is made of at the time bases the device samples \
      faster for than they need, up to 200 times: the slower ones, from 500 ns per division \
-     on. Hi-res makes it the mean of all the samples the device took for it: less noise, \
-     more than the eight bits of the ADC, and what is too fast for the rate is kept out. \
-     Sample takes the first of them alone: the noise and the spikes there are show, and so \
-     does what is too fast, as something slower.";
+     on.\n\nSample takes the first of them alone: the noise and the spikes there are \
+     show, and so does what is too fast, as something slower.\n\nHi-res makes it of all \
+     of them with a filter: less noise, more than the eight bits of the ADC, and what is \
+     too fast for the rate is kept out. The header of the screen tells how many bits it is \
+     worth.\n\nPeak detect shows their mean, and behind it a band from the least to the \
+     most of them: a spike too short for the time base still shows. Min, Max and Vpp are \
+     of the band. The trigger is of the filtered signal, as with Hi-res.";
+
+const FILTER_HINT: &str = "How well Hi-res keeps out what is too fast for the rate, and Peak \
+     detect out of its trigger: the mean of the samples the device took, taken so many \
+     times over. Each order holds what is too fast down by 13 dB more, and takes 4 dB more \
+     off what is just below half the rate. At 2 MS/s and above the device takes too few \
+     samples for it, and it is the plain mean.";
 
 /// The scale at which a signal of these volts takes no more than
 /// `AUTO_SPAN_DIVS` and the input is not driven beyond what it takes, and

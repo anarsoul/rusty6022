@@ -7,9 +7,11 @@ use rusty6022_lib::protocol::cal_frequency_byte;
 
 use crate::analysis::MathOp;
 use crate::app::{SPECTRUM_POINTS, View};
+use crate::decimate::CIC_ORDERS;
 use crate::retain::Retain;
 use crate::settings::{
-    Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode, TriggerSlope, V_DIVS,
+    Acquisition, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
+    TriggerSlope, V_DIVS,
 };
 
 /// Nothing of this is worth a complaint if it can not be read or written:
@@ -139,7 +141,28 @@ fn take_setting(settings: &mut Settings, key: &str, value: &str) {
                 .map(|(_, hz)| hz),
         ),
         "ac_mod" => set(&mut settings.ac_mod, on),
-        "hi_res" => set(&mut settings.hi_res, on),
+        "acquire" => set(
+            &mut settings.acquisition,
+            named(&Acquisition::ALL, Acquisition::label, value),
+        ),
+        // As it was before there were three of them.
+        "hi_res" => set(
+            &mut settings.acquisition,
+            on.map(|on| {
+                if on {
+                    Acquisition::HiRes
+                } else {
+                    Acquisition::Sample
+                }
+            }),
+        ),
+        "hi_res_order" => set(
+            &mut settings.hi_res_order,
+            value
+                .parse()
+                .ok()
+                .filter(|order| CIC_ORDERS.contains(order)),
+        ),
         _ => {}
     }
 }
@@ -162,7 +185,8 @@ fn settings_text(settings: &Settings) -> String {
     text += &format!("trigger_level={}\n", settings.trigger_level_div);
     text += &format!("cal_frequency={}\n", settings.cal_frequency);
     text += &format!("ac_mod={}\n", settings.ac_mod);
-    text += &format!("hi_res={}\n", settings.hi_res);
+    text += &format!("acquire={}\n", settings.acquisition.label());
+    text += &format!("hi_res_order={}\n", settings.hi_res_order);
     text
 }
 
@@ -282,7 +306,8 @@ mod tests {
             trigger_level_div: 1.48,
             cal_frequency: 2500,
             ac_mod: true,
-            hi_res: false,
+            acquisition: Acquisition::PeakDetect,
+            hi_res_order: 4,
             ..Settings::default()
         };
         settings.channels[1].enabled = true;

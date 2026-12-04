@@ -2,6 +2,7 @@
 
 mod analysis;
 mod app;
+mod decimate;
 mod device;
 mod export;
 mod measure;

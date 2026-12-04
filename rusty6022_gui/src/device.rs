@@ -1,8 +1,8 @@
 //! Worker thread owning the USB device, so that the UI never blocks on USB.
 //!
 //! The device sends samples and nothing else. What makes a scope of that is
-//! done here: the mean of the samples that make one of a slow rate, volts
-//! with the calibration, the trigger.
+//! done here: one sample of those that make one of a slow rate, volts with
+//! the calibration, the trigger.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -15,10 +15,11 @@ use log::{debug, warn};
 use rusty6022_lib::protocol::{self, Sampling, Scale};
 use rusty6022_lib::{Calibration, Error, Hantek6022, Stage};
 
-use crate::settings::{TriggerMode, TriggerSlope};
+use crate::decimate::{Decimated, Decimator};
+use crate::settings::{Acquisition, TriggerMode, TriggerSlope};
 use crate::trigger;
 
-/// Samples of each channel in a block, after averaging: two screens of the
+/// Samples of each channel in a block, as they are shown: two screens of the
 /// most a screen has.
 pub const BLOCK_SAMPLES: usize = 20_000;
 
@@ -78,9 +79,10 @@ pub struct Config {
     /// DC coupling, for a device that can do anything else.
     pub dc: [bool; 2],
     pub sampling: Sampling,
-    /// Make each sample the mean of those the device took for it, not the
-    /// first of them: see [`decimate`].
-    pub hi_res: bool,
+    /// What a sample is made of where the device takes more than one for
+    /// it, and the order of the filter of Hi-res: see [`crate::decimate`].
+    pub acquisition: Acquisition,
+    pub order: u8,
     /// Send the samples as they come, the last screen of them, without a
     /// trigger.
     pub roll: bool,
@@ -116,6 +118,9 @@ pub struct Frame {
     /// 1-based channel numbers, and the samples of each: all of the block,
     /// or the last screen of those that roll.
     pub channels: Vec<(usize, Vec<f32>)>,
+    /// Peak detect: the least and the most of what the device sampled for
+    /// each of the samples of a channel. Nothing otherwise.
+    pub extremes: Vec<(usize, [Vec<f32>; 2])>,
     /// What it was captured with.
     pub config: Config,
     /// Where the trigger point is, in samples from the first: where the
@@ -218,36 +223,55 @@ impl DeviceHandle {
     }
 }
 
-/// One sample for every `oversampling` samples of a channel, 0 or 1, in
-/// what was read of `channels`: their mean with `hi_res`, the first of them
-/// without. And whether any of the samples that went into it is at an end
-/// of what the ADC can tell.
-///
-/// The mean is worth half a bit of resolution for every doubling of
-/// `oversampling`, and keeps what is too fast for the rate out of it. The
-/// first alone is what a scope does that only leaves samples out: it shows
-/// the noise and the spikes there are, and aliases.
-fn decimate(
-    raw: &[u8],
-    channels: usize,
-    channel: usize,
-    oversampling: usize,
-    hi_res: bool,
-) -> (Vec<f32>, bool) {
-    let mut clipped = false;
-    let samples = raw
-        .chunks_exact(channels * oversampling)
-        .map(|chunk| {
-            let taken = if hi_res { oversampling } else { 1 };
-            let mut sum = 0u32;
-            for &sample in chunk.iter().skip(channel).step_by(channels).take(taken) {
-                clipped |= sample == u8::MIN || sample == u8::MAX;
-                sum += sample as u32;
-            }
-            sum as f32 / taken as f32
-        })
-        .collect();
-    (samples, clipped)
+/// What was made of the samples of a channel, in volts at its input.
+#[derive(Default)]
+struct Volts {
+    samples: Vec<f32>,
+    least: Vec<f32>,
+    most: Vec<f32>,
+    /// What the trigger is found in.
+    trigger: Vec<f32>,
+}
+
+impl Volts {
+    /// Adds what was made of some more samples.
+    fn extend(
+        &mut self,
+        made: &Decimated,
+        calibration: &Calibration,
+        config: &Config,
+        channel: usize,
+    ) {
+        let scale = config.scales[channel];
+        let volts = |steps: &f32| calibration.volts(*steps, scale, channel, &config.sampling);
+        self.samples.extend(made.samples.iter().map(volts));
+        self.least.extend(made.least.iter().map(volts));
+        self.most.extend(made.most.iter().map(volts));
+        self.trigger.extend(made.filtered.iter().map(volts));
+    }
+
+    fn trigger(&self) -> &[f32] {
+        if self.trigger.is_empty() {
+            &self.samples
+        } else {
+            &self.trigger
+        }
+    }
+
+    /// Keeps the last `count` of each.
+    fn keep(&mut self, count: usize) {
+        for values in [&mut self.samples, &mut self.least, &mut self.most] {
+            let over = values.len().saturating_sub(count);
+            values.drain(..over);
+        }
+        // Samples that roll have no trigger.
+        self.trigger.clear();
+    }
+}
+
+/// The samples of `channel` in what was read of `channels`.
+fn of_channel(raw: &[u8], channels: usize, channel: usize) -> impl Iterator<Item = u8> + '_ {
+    raw.iter().skip(channel).step_by(channels).copied()
 }
 
 /// How many bytes to read at a time of samples that are shown as they come:
@@ -269,29 +293,50 @@ struct Told {
 
 /// The samples that are shown as they come.
 struct Roll {
-    /// What they are sampled with: others do not go next to them.
+    /// What they are sampled with and made of: others do not go next to
+    /// them.
     sampling: Sampling,
     channels: usize,
+    acquisition: Acquisition,
+    order: u8,
     /// Bytes still to drop: see [`ROLL_SETTLE_SAMPLES`].
     settling: usize,
-    /// Bytes read that are not enough for a mean yet.
+    /// Bytes read that are not a sample of every channel yet.
     rest: Vec<u8>,
-    /// The last screen of each channel, in volts.
-    volts: [Vec<f32>; 2],
+    /// One for each channel, from one read to the next: there are no seams
+    /// in what they make.
+    decimators: Vec<Decimator>,
+    /// The last screen of each channel.
+    volts: [Volts; 2],
     /// How many samples of each channel there were since the start.
     count: usize,
 }
 
 impl Roll {
-    fn new(sampling: Sampling, channels: usize) -> Self {
+    fn new(config: &Config) -> Self {
+        let channels = config.channels();
+        let ratio = config.sampling.oversampling as usize;
         Self {
-            sampling,
+            sampling: config.sampling,
             channels,
+            acquisition: config.acquisition,
+            order: config.order,
             settling: ROLL_SETTLE_SAMPLES * channels,
             rest: Vec::new(),
-            volts: [Vec::new(), Vec::new()],
+            decimators: (0..channels)
+                .map(|_| Decimator::new(config.acquisition, config.order, ratio))
+                .collect(),
+            volts: Default::default(),
             count: 0,
         }
+    }
+
+    /// Whether it is of what `config` asks for.
+    fn fits(&self, config: &Config) -> bool {
+        self.sampling == config.sampling
+            && self.channels == config.channels()
+            && self.acquisition == config.acquisition
+            && self.order == config.order
     }
 
     /// Takes what was read. Tells whether any of each channel clipped.
@@ -301,31 +346,25 @@ impl Roll {
         raw = &raw[dropped..];
         self.rest.extend_from_slice(raw);
 
-        let oversampling = self.sampling.oversampling as usize;
-        let whole = self.rest.len() / (self.channels * oversampling);
+        let whole = self.rest.len() / self.channels * self.channels;
         let mut clipped = [false; 2];
+        // No more than a screen is kept.
+        let keep = config.trigger.screen.ceil() as usize + 1;
         for channel in 0..self.channels {
-            let (means, clips) = decimate(
-                &self.rest,
-                self.channels,
-                channel,
-                oversampling,
-                config.hi_res,
+            let mut made = Decimated::default();
+            let decimator = &mut self.decimators[channel];
+            decimator.push(
+                of_channel(&self.rest[..whole], self.channels, channel),
+                &mut made,
             );
-            clipped[channel] = clips;
-            let scale = config.scales[channel];
-            self.volts[channel].extend(
-                means
-                    .into_iter()
-                    .map(|mean| calibration.volts(mean, scale, channel, &self.sampling)),
-            );
-            // No more than a screen is kept.
-            let keep = config.trigger.screen.ceil() as usize + 1;
-            let over = self.volts[channel].len().saturating_sub(keep);
-            self.volts[channel].drain(..over);
+            clipped[channel] = decimator.take_clipped();
+            if channel == 0 {
+                self.count += made.samples.len();
+            }
+            self.volts[channel].extend(&made, calibration, config, channel);
+            self.volts[channel].keep(keep);
         }
-        self.rest.drain(..whole * self.channels * oversampling);
-        self.count += whole;
+        self.rest.drain(..whole);
         clipped
     }
 }
@@ -585,7 +624,9 @@ impl Worker {
         let config = &acquire.config;
         let channels = config.channels();
         let oversampling = config.sampling.oversampling as usize;
-        let net = BLOCK_SAMPLES * oversampling;
+        let decimator = || Decimator::new(config.acquisition, config.order, oversampling);
+        // The filter of Hi-res drops its first samples: more are read.
+        let net = decimator().raw_for(BLOCK_SAMPLES);
         let gross = protocol::gross_samples(net);
         self.raw.resize(gross * channels, 0);
 
@@ -602,52 +643,59 @@ impl Worker {
         // What comes first is of an ADC that has not settled.
         let good = &self.raw[(gross - net) * channels..];
         let mut clipped = [false; 2];
-        let mut volts: [Vec<f32>; 2] = [Vec::new(), Vec::new()];
+        let mut volts: [Volts; 2] = Default::default();
         for channel in 0..channels {
             if !config.enabled[channel] {
                 continue;
             }
-            let (means, clips) = decimate(good, channels, channel, oversampling, config.hi_res);
-            clipped[channel] = clips;
-            let scale = config.scales[channel];
-            volts[channel] = means
-                .into_iter()
-                .map(|mean| {
-                    device
-                        .calibration()
-                        .volts(mean, scale, channel, &config.sampling)
-                })
-                .collect();
+            let mut decimator = decimator();
+            let mut made = Decimated::default();
+            decimator.push(of_channel(good, channels, channel), &mut made);
+            clipped[channel] = decimator.take_clipped();
+            volts[channel].extend(&made, device.calibration(), config, channel);
         }
 
         let trigger = &config.trigger;
         let screen = (trigger.screen.ceil() as usize).min(BLOCK_SAMPLES);
         let before = (trigger.before.max(0.0).ceil() as usize).min(screen);
+        // In the samples as the filter makes them, where there is one: in
+        // those of the device a stream of bits passes any level all the
+        // time. Where they are not the ones shown, the place found is put
+        // right for those.
         let found = trigger::find(
-            &volts[trigger.source.min(1)],
+            volts[trigger.source.min(1)].trigger(),
             trigger.level,
             trigger.hysteresis,
             trigger.slope,
             before,
             screen - before,
-        );
+        )
+        .map(|at| at - decimator().trigger_delay());
         if found.is_none() && trigger.mode != TriggerMode::Auto {
             self.emit_news(Event::Waiting);
             return Ok(());
         }
-        let frame = Frame {
-            channels: volts
-                .into_iter()
-                .enumerate()
-                .filter(|(channel, _)| config.enabled[*channel])
-                .map(|(channel, volts)| (channel + 1, volts))
-                .collect(),
+        let [first, second] = volts;
+        let mut frame = Frame {
+            channels: Vec::new(),
+            extremes: Vec::new(),
             config: config.clone(),
             // Without a trigger: the middle of the block.
             trigger_at: found.unwrap_or(((BLOCK_SAMPLES - screen) / 2) as f32 + trigger.before),
             triggered: found.is_some(),
             clipped,
         };
+        for (channel, volts) in [first, second].into_iter().enumerate() {
+            if !config.enabled[channel] {
+                continue;
+            }
+            frame.channels.push((channel + 1, volts.samples));
+            if !volts.least.is_empty() {
+                frame
+                    .extremes
+                    .push((channel + 1, [volts.least, volts.most]));
+            }
+        }
         if single {
             self.emit(Event::Frame(frame));
             self.stop()
@@ -666,14 +714,11 @@ impl Worker {
         };
         let config = &acquire.config;
         let channels = config.channels();
-        let same = self
-            .roll
-            .as_ref()
-            .is_some_and(|roll| roll.sampling == config.sampling && roll.channels == channels);
+        let same = self.roll.as_ref().is_some_and(|roll| roll.fits(config));
         if told || !same || !self.sampling {
             device.start()?;
             self.sampling = true;
-            self.roll = Some(Roll::new(config.sampling, channels));
+            self.roll = Some(Roll::new(config));
         }
         let Some(roll) = &mut self.roll else {
             return Ok(());
@@ -691,7 +736,16 @@ impl Worker {
         let frame = Frame {
             channels: (0..channels)
                 .filter(|channel| config.enabled[*channel])
-                .map(|channel| (channel + 1, roll.volts[channel].clone()))
+                .map(|channel| (channel + 1, roll.volts[channel].samples.clone()))
+                .collect(),
+            extremes: (0..channels)
+                .filter(|channel| {
+                    config.enabled[*channel] && !roll.volts[*channel].least.is_empty()
+                })
+                .map(|channel| {
+                    let volts = &roll.volts[channel];
+                    (channel + 1, [volts.least.clone(), volts.most.clone()])
+                })
                 .collect(),
             config: config.clone(),
             trigger_at: 0.0,
@@ -720,30 +774,6 @@ mod tests {
     use crate::settings::Settings;
 
     #[test]
-    fn decimates() {
-        // Two channels, two samples to the mean.
-        let raw = [100, 10, 102, 12, 104, 0, 106, 20, 1, 2];
-        assert_eq!(decimate(&raw, 2, 0, 2, true), (vec![101.0, 105.0], false));
-        assert_eq!(decimate(&raw, 2, 1, 2, true), (vec![11.0, 10.0], true));
-        // Without the mean: the first of each two, and what is left out
-        // does not count as clipped.
-        assert_eq!(decimate(&raw, 2, 0, 2, false), (vec![100.0, 104.0], false));
-        assert_eq!(decimate(&raw, 2, 1, 2, false), (vec![10.0, 0.0], true));
-        assert_eq!(
-            decimate(&[5, 0, 7, 255], 1, 0, 2, false),
-            (vec![5.0, 7.0], false)
-        );
-        // One channel as it comes.
-        for hi_res in [false, true] {
-            assert_eq!(
-                decimate(&[1, 255, 3], 1, 0, 1, hi_res),
-                (vec![1.0, 255.0, 3.0], true)
-            );
-            assert_eq!(decimate(&[], 2, 0, 5, hi_res), (vec![], false));
-        }
-    }
-
-    #[test]
     fn roll_reads() {
         // 20 kS/s of one channel: two packets in 51 ms.
         assert_eq!(roll_read_bytes(&SAMPLINGS[0], 1), 1024);
@@ -756,40 +786,55 @@ mod tests {
     fn rolls() {
         let mut settings = Settings::default();
         settings.channels[1].enabled = true;
+        settings.acquisition = Acquisition::PeakDetect;
         let mut config = settings.config();
+        // Too few to the sample for the filter: none are dropped.
         config.sampling = Sampling {
             rate: 100,
             id: 102,
-            oversampling: 4,
+            oversampling: 2,
         };
         config.trigger.screen = 5.0;
         let calibration = Calibration::default();
-        let mut roll = Roll::new(config.sampling, 2);
+        let mut roll = Roll::new(&config);
+        assert!(roll.fits(&config));
         roll.settling = 4;
 
-        // Four bytes dropped, then a mean and three bytes of the next.
-        let raw = [
-            9, 9, 9, 9, 128, 128, 128, 128, 128, 128, 128, 128, 255, 128, 255,
-        ];
-        assert_eq!(roll.push(&raw, &config, &calibration), [false, false]);
-        assert_eq!(roll.count, 1);
-        assert_eq!(roll.volts, [vec![0.0], vec![0.0]]);
-        assert_eq!(roll.rest, vec![255, 128, 255]);
-
-        // The rest of that mean: channel 1 clipped.
-        let raw = [128, 255, 128, 255, 128];
+        // Four bytes dropped, then a sample of each channel, one more of
+        // the first and a byte.
+        let raw = [9, 9, 9, 9, 128, 128, 128, 128, 255, 128, 128];
         assert_eq!(roll.push(&raw, &config, &calibration), [true, false]);
+        assert_eq!(roll.count, 1);
+        assert_eq!(roll.volts[0].samples, [0.0]);
+        assert_eq!(roll.volts[1].samples, [0.0]);
+        assert_eq!(roll.rest, [128]);
+
+        // The rest of the second sample, in pieces: clipped was channel 1,
+        // in the read before.
+        assert_eq!(roll.push(&[128], &config, &calibration), [false, false]);
+        assert_eq!(
+            roll.push(&[128, 128], &config, &calibration),
+            [false, false]
+        );
         assert_eq!(roll.count, 2);
-        assert_eq!(roll.volts[0].len(), 2);
-        assert!(roll.volts[0][1] > 5.0);
-        assert_eq!(roll.volts[1], vec![0.0, 0.0]);
+        assert!(roll.volts[0].samples[1] > 2.0);
+        assert_eq!(roll.volts[0].least[1], 0.0);
+        assert!(roll.volts[0].most[1] > 5.0);
+        assert_eq!(roll.volts[1].samples, [0.0, 0.0]);
         assert!(roll.rest.is_empty());
 
         // No more than a screen is kept.
-        let raw = [128; 8 * 20];
+        let raw = [128; 4 * 20];
         roll.push(&raw, &config, &calibration);
         assert_eq!(roll.count, 22);
-        assert_eq!(roll.volts[0].len(), 6);
-        assert_eq!(roll.volts[1].len(), 6);
+        for volts in &roll.volts {
+            assert_eq!(volts.samples.len(), 6);
+            assert_eq!(volts.least.len(), 6);
+            assert_eq!(volts.most.len(), 6);
+        }
+
+        // Made of something else, it is another.
+        config.acquisition = Acquisition::Sample;
+        assert!(!roll.fits(&config));
     }
 }

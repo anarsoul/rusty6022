@@ -154,6 +154,7 @@ mod tests {
             channels: vec![(1, vec![0.0; 20_000]), (2, vec![0.2; 20_000])],
             config: settings.config(),
             trigger_at: 10_000.0,
+            extremes: Vec::new(),
             triggered: true,
             clipped: [false; 2],
         };
