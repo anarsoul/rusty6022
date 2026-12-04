@@ -381,3 +381,65 @@ tells of, and nothing is done about them here.
       30 MS/s with one channel. 600 blocks more: jumps after 2048 bytes in
       433, after 2560 in 25, after 3072 in 6, and none in the first 1024
       samples kept.
+
+## The read waiting before the start
+
+The jump after 2048 bytes may be of the host and not of the device: 2048
+bytes are the four packets of the FX2's FIFO, quad-buffered, full 68 µs
+after `E3 01` at 30 MS/s, and the bulk read is sent only after the start
+was answered. If the GPIF overruns until the host polls, a read that waits
+before the start would have no jump there.
+
+- [x] 1. A grabber, in the scratchpad and not in the repository: blocks raw
+      from byte 0, three ways. As now: start, then read. Read first: the
+      read on a thread, `E3 01` a millisecond after it went out. Queued:
+      libusb's own async transfers, sent before the start and sent again as
+      each comes back. Before a read that waits, the device is stopped and
+      what its FIFO holds is read away: it is always 2048 bytes, four
+      packets, and a read sent while it still samples gets the old run.
+- [x] 2. An analysis: the phase of the PDM bit clock, 4 MHz, for each
+      packet of 512 bytes, as the mean of the edges in it. Between packets
+      it varies by less than 0.1 samples; a jump is more than 0.3. The old
+      blocks of 2d3996b give 276, 26 and 5 blocks of 300 with a jump after
+      2048, 2560 and 3072 bytes, as was found then.
+- [x] 3. Measured on a DSO-6022BE, 480M on an xHCI port, 300 blocks of
+      24576 bytes with one channel and 45056 with two, each way:
+
+| way                  | rate      | jump before 4096 (2048, 2560, 3072) | later, per 100 KB | blocks without |
+|----------------------|-----------|-------------------------------------|-------------------|----------------|
+| start, then read     | 30 MS/s   | 282 (279, 16, 2)                    | 5.20              | 8              |
+| again                | 30 MS/s   | 273 (270, 25, 3)                    | 4.65              | 16             |
+| read first           | 30 MS/s   | 74 (34, 42, 6)                      | 2.00              | 162            |
+| queued, 8 x 16 KB    | 30 MS/s   | 78 (33, 46, 10)                     | 1.52              | 175            |
+| queued, 4 x 64 KB    | 30 MS/s   | 73 (27, 50, 5)                      | 3.33              | 141            |
+| queued, 32 x 4 KB    | 30 MS/s   | 74 (36, 43, 4)                      | 0.78              | 217            |
+| queued, 64 x 4 KB    | 30 MS/s   | 62 (26, 39, 1)                      | 0.12              | 234            |
+| queued, 64 x 2 KB    | 30 MS/s   | 74 (32, 46, 9)                      | 0.05              | 225            |
+| start, then read     | 24 MS/s   | 277 (276, 11, 0)                    | 6.32              | 13             |
+| read first           | 24 MS/s   | 54 (36, 22, 0)                      | 2.72              | 157            |
+| queued, 8 x 16 KB    | 24 MS/s   | 48 (28, 21, 2)                      | 1.78              | 191            |
+| queued, 32 x 4 KB    | 24 MS/s   | 34 (20, 19, 1)                      | 1.28 (3 blocks)   | 265            |
+| start, then read     | 15 MS/s x2| 247 (245, 13, 3)                    | 7.84              | 9              |
+| read first           | 15 MS/s x2| 60 (21, 39, 5)                      | 4.99              | 95             |
+| queued, 8 x 16 KB    | 15 MS/s x2| 69 (30, 40, 5)                      | 1.72              | 149            |
+| queued, 4 x 64 KB    | 15 MS/s x2| 53 (22, 34, 4)                      | 5.57              | 84             |
+| queued, 32 x 4 KB    | 15 MS/s x2| 63 (22, 41, 3)                      | 0.07              | 229            |
+| queued, 64 x 2 KB    | 15 MS/s x2| 65 (34, 31, 7)                      | 0.01              | 234            |
+
+- [x] 4. The jumps at the start do not go: a read that waits makes them
+      four times rarer, in one block of four or five, and no smaller
+      transfers or more of them do better. They are where four or five
+      packets are full, 68 to 85 µs at 30 MB/s: the host comes to a
+      waiting read so late, as if it asked an endpoint that said NAK only
+      once a microframe. That is of the host controller and not to be
+      helped from here; a bigger FIFO in the firmware would. So
+      `SETTLE_BYTES` stays 4096: jumps are seen up to 3584. The ADC needs
+      none of it: on this signal the first sample of a block is as good as
+      any, in the levels of each packet and in the first samples.
+
+What was not looked for and was found: the jumps later in a block, the
+gaps of the bulk reads, are many, in half the blocks read as now and in
+three of four with two channels, and nearly all go when the read is many
+small transfers that wait in the queue. Not done here: it needs the async
+transfers of libusb, which rusb does not have, so another crate or unsafe
+code of our own.

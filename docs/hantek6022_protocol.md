@@ -201,6 +201,18 @@ bulk read N bytes from 0x86                       # one big transfer
   with two alike. It is counted in bytes, not samples: OpenHantek's 2528 dropped samples are past it with two
   channels (5056 bytes), not with one (2528 bytes). Dropping 4096 bytes is enough. The jumps later in a block,
   at packet boundaries too, are the occasional bulk gaps of section 2.
+- The jump is of the host coming late to the endpoint, not only of the read being sent after the start: with a
+  read already waiting when `E3 01` goes out it is in about one block of four or five instead of nine of ten,
+  after 2048 or 2560 bytes, seldom 3072, at most 3584. The host controller (xHCI) seems to come back to an IN
+  endpoint that said NAK only after up to a microframe, longer than the 68 µs four packets take at 30 MB/s.
+  How many transfers wait, or how big, makes no difference to it. To have a read wait before the start, stop
+  the device first and read away what is left: after `E3 00` the FIFO holds 2048 bytes, four full packets, and a
+  read sent while it samples gets the old run and ends short at the start.
+- The ADC shows no settling on a PDM signal at 200 mV/div: the first sample of a block is as good as any.
+- The gaps later in a block are not rare with one big transfer: in about half of 24 KB blocks at 24 or 30 MS/s
+  with one channel, three of four 44 KB blocks at 15 MS/s with two; 5 to 8 per 100 KB. Many small transfers
+  in the queue at once all but end them: 64 of 2 KB or 4 KB give 0.01 to 0.12 per 100 KB, 16 KB ones 1.5, 64 KB
+  ones 3 to 5.5. One transfer read after another still has a gap between them.
 - Block size: with `net = 20000 * oversampling` wanted samples per channel the host requests
   `gross = ((net + 1024) / 1024 + 2) * 1024` samples (integer division) times the channel count in bytes,
   i.e. a multiple of 1024 so that the transfer ends on a full USB packet, and drops the first `gross - net`.
