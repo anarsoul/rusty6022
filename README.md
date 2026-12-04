@@ -17,6 +17,15 @@ USB oscilloscopes, in Rust, for the open firmware of
 
 It needs Rust 1.88 or newer and libusb 1.0.
 
+Every push to GitHub builds the program for Linux, Windows and macOS: they
+are the artifacts of the run, under `Actions`. The one for Linux uses the
+libusb of the system; the others have their own built in. On Windows libusb
+gets at the device only through the WinUSB driver: the driver of
+OpenHantek6022 is one, or [Zadig](https://zadig.akeo.ie) installs it, for
+the device without its firmware and again for the one with it. On macOS the
+program is not signed, and one that was downloaded has to be let out of
+quarantine: `xattr -d com.apple.quarantine rusty6022`.
+
 On Linux the device is for root only unless a udev rule says otherwise. The
 one of OpenHantek6022 does, or this in
 `/etc/udev/rules.d/60-hantek6022.rules`, for the device without its firmware
@@ -193,7 +202,8 @@ entry of the program. To have that, and the program in the menu, with
 
 ## Tested
 
-With a Hantek DSO-6022BE, on Linux. The 6022BL and the DSO-2020 get the
+With a Hantek DSO-6022BE, on Linux. The programs for Windows and macOS are
+built and nobody ran them. The 6022BL and the DSO-2020 get the
 firmware made for them and should work as well, but nobody tried. The AC
 coupling was not tried either: the device at hand does not have the
 modification.

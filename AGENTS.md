@@ -95,6 +95,11 @@ What it does that is not obvious; the protocol document has the rest.
 
 All of them are to pass, without warnings, before a change is done.
 
+`.github/workflows/ci.yml` runs the format check, clippy with warnings as
+errors and the tests on every push, and builds the program for Linux,
+Windows and macOS as artifacts. Outside Linux `LIBUSB_1.0_NO_PKG_CONFIG`
+makes libusb1-sys build its own libusb into the program.
+
 The tests need no device. What talks to the device can only be checked with
 one: say so when a change was not tried on hardware.
 

@@ -96,10 +96,28 @@ audio in it at 5 ms/div.
 Not planned: a FIR against the droop of the filter in its passband, at
 most N x 3.9 dB at half the rate of the samples.
 
+## CI
+
+`.github/workflows/ci.yml`, on every push and pull request, as hanteker has
+it.
+
+- [x] 1. `check`, on Linux: `cargo fmt --check`, clippy with warnings as
+      errors, the tests.
+- [x] 2. `build`: the release build for Linux x86_64 (on Ubuntu 22.04, for
+      an older glibc), Windows x86_64, macOS arm64 and x86_64. On Linux the
+      libusb of the system; elsewhere the one libusb1-sys builds into the
+      program.
+- [x] 3. Artifacts: `rusty6022.exe` for Windows, a tarball of `rusty6022`
+      for the others, as artifacts lose the executable bit.
+- [x] 4. README: where the programs come from, and what Windows needs to
+      let libusb at the device.
+
+Not planned: releases from tags, an `.app` bundle for macOS, signing.
+
 ## Not done
 
 - Checked on a DSO-6022BE only. The 6022BL, the DSO-2020 and AC coupling on
   a modified device are as the protocol document has them, untried.
 - Calibration: the one in the EEPROM is used, there is no way to make one.
 - The isochronous interface, and capturing without gaps between blocks.
-- Windows and macOS builds were not tried.
+- The Windows and macOS programs are built by the CI; nobody ran them.
