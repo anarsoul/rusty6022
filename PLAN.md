@@ -114,6 +114,61 @@ it.
 
 Not planned: releases from tags, an `.app` bundle for macOS, signing.
 
+## CPU use
+
+Measured on a DSO-6022BE, release build, 1 µs/div, Hi-res, one channel:
+the window thread takes 40 to 50 % of a core, the USB thread 6 to 18 %.
+The window draws 60 times a second and takes 240 captures a second, each
+worked through in full. Of a second of the window thread, in ms:
+
+| what                                             | ms         |
+|--------------------------------------------------|------------|
+| `decode`, nearly all of it the sin(x)/x curve    | 55 to 150  |
+| `looks_aliased`                                  | 20 to 50   |
+| `Retained::add`, also when the view is not Time  | 90 to 120  |
+| `Retained::image` and `most`, Time view          | 150 and 70 |
+| the spectrum, Spectrum view                      | 140        |
+| egui outside `ui`: the lines of 10000 points     | about 150  |
+
+- [x] 1. `screen::interpolate`: the weights of the kernel once for each of
+      the `step` places between two samples, not two sines for each tap of
+      each point.
+- [x] 2. Of the captures that came since the window was last drawn only
+      the last is decoded and checked for aliasing. All of them are still
+      counted, and with retention all of them still go into the picture.
+- [x] 3. `Retained`: fading as one factor kept beside the weights, not a
+      pass over every cell with each capture. `most` only for the graded
+      picture. The image skips the rows nothing is seen in, and rounds
+      without a call.
+- [x] 4. The spectrum: the window and the turns of the transform once for
+      all the pieces, the turns from a table, and a spectrum only of a
+      capture that has none yet, not with every draw.
+- [x] 5. A line of more points than the screen has pixels across is drawn
+      as the least and the most of each pixel.
+- [x] 6. `measure::cycles`: the fall of each period found from where the
+      one before was, not from the start: a millisecond of noise.
+- [x] 7. Retention that fades is left out while the view is XY or
+      Spectrum, where it is not shown. `∞` goes on there.
+- [x] 8. Measured again, on the device.
+
+The window thread after, the same way: Time without retention 23 % (was
+41), Time with retention of a second 39 % (was 48), Spectrum 36 % (was 44
+to 51). The USB thread is as it was.
+
+What is left, of a second of the window thread in ms: the spectrum 140
+(18 transforms of 2048 with each draw), the image of the retained traces
+160, the measurements 30, egui for the controls and outside `ui` about
+160. The governor keeps the clock slow at this load: the same code is two
+to three times as fast in a benchmark.
+
+Not done: both spectra of two pieces from one transform, which halves
+them; drawing fewer than 60 times a second, which halves all of it.
+
+Seen on the way, not tried: the mean of spectra starts anew when more than
+one capture came between two draws (`captures != last + 1` in
+`spectrum_view`), so above 60 captures a second it may never be of more
+than one.
+
 ## Not done
 
 - Checked on a DSO-6022BE only. The 6022BL, the DSO-2020 and AC coupling on
