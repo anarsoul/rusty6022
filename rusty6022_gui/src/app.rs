@@ -319,7 +319,12 @@ impl App {
 
     fn handle_events(&mut self) {
         let events: Vec<Event> = self.device.poll().collect();
-        for event in events {
+        // More captures come than the window is drawn times: only the last
+        // of them is seen.
+        let last_frame = events
+            .iter()
+            .rposition(|event| matches!(event, Event::Frame(_)));
+        for (idx, event) in events.into_iter().enumerate() {
             match event {
                 Event::Connected(name) => {
                     self.link = Link::Connected(name);
@@ -340,7 +345,7 @@ impl App {
                     self.sent_acquire = None;
                     self.waiting = false;
                 }
-                Event::Frame(frame) => self.take_frame(frame),
+                Event::Frame(frame) => self.take_frame(frame, Some(idx) == last_frame),
                 Event::Waiting => self.waiting = true,
                 Event::AcquireStopped => {
                     self.mode = AcquireMode::Stop;
@@ -371,7 +376,22 @@ impl App {
         }
     }
 
-    fn take_frame(&mut self, frame: Frame) {
+    /// Whether the traces of captures are kept as a picture now. Not where
+    /// it is not shown, if it fades: by the time it is shown again it is
+    /// of other captures anyway. One that is kept for good goes on.
+    fn retains(&self) -> bool {
+        match self.retain {
+            Retain::Off => false,
+            Retain::Forever => true,
+            Retain::Secs1 | Retain::Secs5 => self.view == View::Time,
+        }
+    }
+
+    /// Takes a capture. One that is not `shown`, as another has come
+    /// since, is counted and goes into the picture of the retained traces
+    /// if there is one, and nothing else is made of it: at hundreds of
+    /// captures a second that was most of the work of the window.
+    fn take_frame(&mut self, frame: Frame, shown: bool) {
         // One that was on its way when the time base was changed is of
         // another rate than what is shown now: the next is not.
         if self.mode != AcquireMode::Stop
@@ -380,19 +400,27 @@ impl App {
         {
             return;
         }
-        self.traces = screen::decode(&frame, &self.settings);
-        self.decoded = Some(self.settings.clone());
+        // Samples that roll are the same ones again, a little further left.
+        let retains = self.retains() && !frame.config.roll;
         self.captures += 1;
+        self.rate_count += 1;
         self.triggered = frame.triggered;
-        self.aliased_lately = if self
-            .traces
-            .iter()
-            .any(|trace| analysis::looks_aliased(&trace.whole))
-        {
-            TOLD_CAPTURES
-        } else {
-            self.aliased_lately.saturating_sub(1)
-        };
+        self.waiting = false;
+        if shown || retains {
+            self.traces = screen::decode(&frame, &self.settings);
+            self.decoded = Some(self.settings.clone());
+        }
+        if shown {
+            self.aliased_lately = if self
+                .traces
+                .iter()
+                .any(|trace| analysis::looks_aliased(&trace.whole))
+            {
+                TOLD_CAPTURES
+            } else {
+                self.aliased_lately.saturating_sub(1)
+            };
+        }
         for (lately, clipped) in self.clipped_lately.iter_mut().zip(frame.clipped) {
             *lately = if clipped {
                 TOLD_CAPTURES
@@ -400,8 +428,7 @@ impl App {
                 lately.saturating_sub(1)
             };
         }
-        // Samples that roll are the same ones again, a little further left.
-        if self.retain != Retain::Off && !frame.config.roll {
+        if retains {
             self.keep_retained();
             let math = self.math_trace();
             self.retained.add(
@@ -414,8 +441,9 @@ impl App {
             );
             self.retained_changed = true;
         }
-        self.waiting = false;
-        self.rate_count += 1;
+        if !shown {
+            return;
+        }
         let made_with_these = frame.config == self.settings.config();
         self.frame = Some(frame);
         if made_with_these {

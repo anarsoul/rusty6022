@@ -163,7 +163,8 @@ one of the last: for a second, for five, or with `∞` until `Clear` is
 pressed. They fade as they get old, and where they pass often they are
 brighter. With `Graded` they are in colours for how often they pass a place:
 violet where one did, over blue, green and yellow to red where most do. A
-change of the settings starts anew.
+change of the settings starts anew. Only `∞` goes on keeping them while
+another view than `Time` is shown.
 
 `View` chooses what the screen shows of a capture. `Time` is volts over
 time. `XY` is channel 2 over channel 1. `Spectrum` is the levels of the
