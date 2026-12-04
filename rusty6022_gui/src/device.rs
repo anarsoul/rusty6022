@@ -36,6 +36,14 @@ const EVENTS_WAITING_MOST: usize = 4;
 /// What to do while the window has enough to work through.
 const WINDOW_BUSY_PAUSE: Duration = Duration::from_millis(2);
 
+/// How soon the window is drawn after an event is sent to it. Not at once:
+/// egui draws twice for each request to draw at once, the second time for
+/// widgets that settle a frame late, and once for one that is to come
+/// later. The second time had the window drawn for every capture twice,
+/// and an event changes nothing that has to settle: what it shows is drawn
+/// once, and what then needs another frame asks for it itself.
+const REPAINT_DELAY: Duration = Duration::from_millis(1);
+
 /// Samples of each channel that are dropped after a start when the samples
 /// are shown as they come: the ADC has not settled.
 const ROLL_SETTLE_SAMPLES: usize = 2048;
@@ -409,7 +417,7 @@ impl Worker {
     fn emit(&self, event: Event) {
         self.waiting.fetch_add(1, Ordering::Relaxed);
         if self.tx.send(event).is_ok() {
-            self.ctx.request_repaint();
+            self.ctx.request_repaint_after(REPAINT_DELAY);
         }
     }
 

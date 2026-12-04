@@ -245,3 +245,27 @@ with their span.
       readout anew.
 - [x] Remembered in `gui.conf`, as `Points` is.
 - [x] README.
+
+## Less work for each capture, from hanteker
+
+The last three commits of `develop` of hanteker that make the window
+thread work less. Of them `measure::cycles` and the weights of the
+sin(x)/x curve are here already, and so is fading as one factor of the
+retained traces.
+
+- [x] 1. The worker asks for a draw a millisecond later, not at once: egui
+      draws twice for a request to draw at once, so the window was drawn
+      twice for every capture. 1 ms/div, 38 captures a second: drawn 60
+      times a second before, 41 after; 2 ms/div, 20 captures: 42 and 23.
+      Above 60 captures a second the window is drawn 60 times either way.
+- [ ] 2. `Retained`: the rows any trace passed are kept, and only those are
+      gone through and sent to the texture, with `set_partial`. The
+      colours from a table of steps of the weight, not a logarithm or a
+      square root for each cell. The passes of all layers summed once.
+- [ ] 3. The spectrum of a count that is no power of two by the way of
+      Bluestein: two fast transforms, the same spectrum bin for bin. Of
+      more than 2048 samples all of them, not as many as a power of two
+      from their middle.
+- [ ] 4. Measured before and after, on the device: the window thread, at
+      1 µs/div, Hi-res, one channel: Time, Time with retention of a second,
+      graded and not, XY, Spectrum.
