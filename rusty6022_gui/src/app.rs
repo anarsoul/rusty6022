@@ -142,6 +142,14 @@ pub struct App {
     frame: Option<Frame>,
     decoded: Option<Settings>,
     traces: Vec<Trace>,
+    /// The measurements below the screen, and the capture, settings and
+    /// math they were last added of: other settings start them anew.
+    readout: measure::Readout,
+    readout_of: Option<(u64, Settings, MathOp)>,
+    /// The same for the highest peak of the spectrum, and what the spectrum
+    /// was of.
+    peak_readout: measure::Readout,
+    peak_readout_of: Option<(u64, Settings, PeakOf)>,
     error: Option<String>,
     /// What went well, for the status bar.
     notice: Option<String>,
@@ -263,6 +271,10 @@ impl App {
             frame: None,
             decoded: None,
             traces: Vec::new(),
+            readout: measure::Readout::default(),
+            readout_of: None,
+            peak_readout: measure::Readout::default(),
+            peak_readout_of: None,
             cursors_time_on: state.cursors_time_on,
             cursors_time: state.cursors_time,
             cursors_level_on: state.cursors_level_on,
@@ -1331,6 +1343,7 @@ impl App {
             }
         }
 
+        self.measure(ui.ctx(), math.as_ref());
         self.readout(ui, math.as_ref());
         self.cursor_readout(ui);
         self.analysis_row(ui, peak);
@@ -1675,7 +1688,8 @@ impl App {
         let mut x_labels = Vec::new();
         let mut y_labels = Vec::new();
         let mut caption = "Spectrum".to_owned();
-        let mut told = None;
+        // The unit of the levels, what the spectrum is of and its peak.
+        let mut peak = None;
         if let (Some((trace, per_div, unit)), Some(spectrum)) = (source, &spectrum) {
             let name = if trace.channel == MATH_CHANNEL {
                 "Math".to_owned()
@@ -1737,18 +1751,51 @@ impl App {
             }
             if let Some((frequency, level)) = spectrum.peak {
                 mark = Some([x_of(frequency), y_of(level)]);
-                told = Some(format!(
-                    "Peak {}   {:.1} {}",
-                    format_si(frequency, "Hz"),
-                    level,
-                    db
-                ));
             }
+            let made_of = (
+                trace.channel,
+                per_div.to_bits(),
+                self.math,
+                self.spectrum_captures,
+                points,
+            );
+            peak = Some((db, made_of, spectrum.peak));
         }
 
         self.spectrum_average = average;
         self.spectrum_averaged = averaged;
         self.spectrum_last = kept;
+
+        // Told as the measurements are, three times a second: the mark on
+        // the graph stays with the line drawn.
+        let told = peak.and_then(|(db, made_of, peak)| {
+            let of = (self.captures, self.settings.clone(), made_of);
+            if self.peak_readout_of.as_ref() != Some(&of) {
+                if self
+                    .peak_readout_of
+                    .as_ref()
+                    .is_none_or(|(_, settings, made_of)| (settings, made_of) != (&of.1, &of.2))
+                {
+                    self.peak_readout.clear();
+                }
+                let values = match peak {
+                    Some((frequency, level)) => vec![Some(frequency), Some(level as f64)],
+                    None => vec![None, None],
+                };
+                self.peak_readout.add(vec![(made_of.0, values)]);
+                self.peak_readout_of = Some(of);
+            }
+            if let Some(due) = self.peak_readout.update(Instant::now()) {
+                ui.ctx().request_repaint_after(due);
+            }
+            let values = self.peak_readout.row(made_of.0)?;
+            Some(format!(
+                "Peak {}   {:.1} {}",
+                format_si(values[0]?, "Hz"),
+                values[1]?,
+                db
+            ))
+        });
 
         screen::show_graph(
             ui,
@@ -1942,16 +1989,84 @@ impl App {
         });
     }
 
-    /// Simple measurements of what is on screen.
+    /// Adds the measurements of a capture that is new, or of the last one
+    /// at settings that are, to what is shown.
+    fn measure(&mut self, ctx: &egui::Context, math: Option<&Math>) {
+        let of = (self.captures, self.settings.clone(), self.math);
+        if self.readout_of.as_ref() != Some(&of) {
+            if self
+                .readout_of
+                .as_ref()
+                .is_none_or(|(_, settings, math)| (settings, *math) != (&of.1, of.2))
+            {
+                self.readout.clear();
+            }
+            self.readout.add(self.measurements(math));
+            self.readout_of = Some(of);
+        }
+        // Drawn again when it is due, whether captures come or not.
+        if let Some(due) = self.readout.update(Instant::now()) {
+            ctx.request_repaint_after(due);
+        }
+    }
+
+    /// Simple measurements of what is on screen: a row for each trace, in
+    /// volts and seconds, `MEASURE_*` being where each is in it.
+    fn measurements(&self, math: Option<&Math>) -> Vec<measure::Row> {
+        // Of a trace with zero at `zero` divisions and `per_div` to the
+        // division.
+        let min_max_mean = |trace: &Trace, zero: f32, per_div: f32| {
+            let (min, max, mean) = trace.min_max_mean()?;
+            let level = |div: f32| Some(((div - zero) * per_div) as f64);
+            Some(vec![
+                Some(((max - min) * per_div) as f64),
+                level(mean),
+                level(min),
+                level(max),
+            ])
+        };
+        let mut rows = Vec::new();
+        if let Some(math) = math
+            && let Some(values) = min_max_mean(&math.trace, 0.0, math.per_div)
+        {
+            rows.push((MATH_CHANNEL, values));
+        }
+        for trace in &self.traces {
+            let secs_per_sample = self.settings.time_scale.secs() / trace.per_div as f64;
+            let channel = &self.settings.channels[trace.channel - 1];
+            let volts_per_div = channel.volts_per_div();
+            let volts = |div: f32| (div - channel.offset_div) * volts_per_div;
+            let Some(mut values) = min_max_mean(trace, channel.offset_div, volts_per_div) else {
+                continue;
+            };
+            let cycles = measure::cycles(&trace.divs);
+            let rms = measure::rms(&trace.divs, cycles.as_ref(), volts);
+            values.extend([
+                rms.map(f64::from),
+                cycles
+                    .as_ref()
+                    .map(|cycles| cycles.period as f64 * secs_per_sample),
+                cycles.as_ref().map(|cycles| cycles.duty as f64),
+            ]);
+            rows.push((trace.channel, values));
+        }
+        rows
+    }
+
+    /// The measurements as `measure` has them shown.
     fn readout(&self, ui: &mut egui::Ui, math: Option<&Math>) {
         if self.traces.is_empty() {
             ui.weak("No data captured yet.");
             return;
         }
-        if let Some((math, (min, max, mean))) =
-            math.and_then(|math| Some((math, math.trace.min_max_mean()?)))
+        // Each has its place whether there is a value or not: one that
+        // comes and goes with the captures is not to move the others, nor
+        // to make the row longer and shorter.
+        let or_none = |value: Option<String>| value.unwrap_or(NO_VALUE.to_owned());
+        if let Some(math) = math
+            && let Some(values) = self.readout.row(MATH_CHANNEL)
         {
-            let value = |div: f32| format_math(div * math.per_div, math.unit);
+            let value = |idx: usize| or_none(values[idx].map(|v| format_math(v as f32, math.unit)));
             ui.horizontal(|ui| {
                 ui.colored_label(screen::MATH_COLOR, RichText::new("M").strong());
                 ui.label(self.math.label());
@@ -1961,50 +2076,36 @@ impl App {
                 } else {
                     WIDEST_MATH
                 };
-                measurement(ui, "Peak to peak", &value(max - min), widest);
+                measurement(ui, "Peak to peak", &value(MEASURE_PP), widest);
                 ui.separator();
-                measurement(ui, "Mean", &value(mean), widest);
+                measurement(ui, "Mean", &value(MEASURE_MEAN), widest);
                 ui.separator();
-                measurement(ui, "Min", &value(min), widest);
+                measurement(ui, "Min", &value(MEASURE_MIN), widest);
                 ui.separator();
-                measurement(ui, "Max", &value(max), widest);
+                measurement(ui, "Max", &value(MEASURE_MAX), widest);
             });
         }
         for trace in &self.traces {
-            let secs_per_sample = self.settings.time_scale.secs() / trace.per_div as f64;
-            let Some((min, max, mean)) = trace.min_max_mean() else {
+            let Some(values) = self.readout.row(trace.channel) else {
                 continue;
             };
-            let channel = &self.settings.channels[trace.channel - 1];
-            let volts_per_div = channel.volts_per_div();
-            let volts = |div: f32| (div - channel.offset_div) * volts_per_div;
+            let volts = |idx: usize| or_none(values[idx].map(|v| format_volts(v as f32)));
             ui.horizontal(|ui| {
                 ui.colored_label(
                     CHANNEL_COLORS[trace.channel - 1],
                     RichText::new(format!("CH{}", trace.channel)).strong(),
                 );
-                let vpp = format_volts((max - min) * volts_per_div);
-                measurement(ui, "Vpp", &vpp, WIDEST_VOLTS_POSITIVE);
+                measurement(ui, "Vpp", &volts(MEASURE_PP), WIDEST_VOLTS_POSITIVE);
                 ui.separator();
-                measurement(ui, "Mean", &format_volts(volts(mean)), WIDEST_VOLTS);
+                measurement(ui, "Mean", &volts(MEASURE_MEAN), WIDEST_VOLTS);
                 ui.separator();
-                measurement(ui, "Min", &format_volts(volts(min)), WIDEST_VOLTS);
+                measurement(ui, "Min", &volts(MEASURE_MIN), WIDEST_VOLTS);
                 ui.separator();
-                measurement(ui, "Max", &format_volts(volts(max)), WIDEST_VOLTS);
+                measurement(ui, "Max", &volts(MEASURE_MAX), WIDEST_VOLTS);
+                ui.separator();
+                measurement(ui, "RMS", &volts(MEASURE_RMS), WIDEST_VOLTS_POSITIVE);
 
-                // Each has its place whether there is a value or not: one
-                // that comes and goes with the captures is not to move the
-                // others, nor to make the row longer and shorter.
-                let cycles = measure::cycles(&trace.divs);
-                let rms = measure::rms(&trace.divs, cycles.as_ref(), volts);
-                let rms = rms.map_or(NO_VALUE.to_owned(), format_volts);
-                ui.separator();
-                measurement(ui, "RMS", &rms, WIDEST_VOLTS_POSITIVE);
-
-                let period = cycles
-                    .as_ref()
-                    .map(|cycles| cycles.period as f64 * secs_per_sample);
-                let or_none = |value: Option<String>| value.unwrap_or(NO_VALUE.to_owned());
+                let period = values[MEASURE_PERIOD];
                 let no_period = |response: egui::Response| {
                     if period.is_none() {
                         response.on_hover_text(
@@ -2013,15 +2114,15 @@ impl App {
                     }
                 };
                 ui.separator();
+                // Of the mean period: the mean of frequencies is not the
+                // frequency of it.
                 let freq = period.map(|period| format_si(1.0 / period, "Hz"));
                 no_period(measurement(ui, "Freq", &or_none(freq), "888.888 kHz"));
                 ui.separator();
                 let time = period.map(|period| format_si(period, "s"));
                 no_period(measurement(ui, "Period", &or_none(time), "888.888 ms"));
                 ui.separator();
-                let duty = cycles
-                    .as_ref()
-                    .map(|cycles| format!("{:.1} %", cycles.duty * 100.0));
+                let duty = values[MEASURE_DUTY].map(|duty| format!("{:.1} %", duty * 100.0));
                 no_period(measurement(ui, "Duty", &or_none(duty), "100.0 %"));
             });
         }
@@ -2039,6 +2140,11 @@ impl Drop for App {
 
 /// What a spectrum is of: see `App::spectrum_last`.
 type SpectrumOf = ((u64, usize, MathOp, usize), Settings);
+
+/// What the peak of a spectrum is of: the channel, or `MATH_CHANNEL`, its
+/// volts to the division as bits, the math, of how many captures the
+/// spectrum is the mean and the samples to the piece.
+type PeakOf = (usize, u32, MathOp, usize, usize);
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -2140,6 +2246,15 @@ fn spectrum_captures_label(captures: usize) -> String {
 const WIDEST_VOLTS: &str = "-888 mV";
 const WIDEST_VOLTS_POSITIVE: &str = "888 mV";
 const WIDEST_MATH: &str = "-88.8888 V²";
+/// Where each measurement is in a row of `App::measurements`. The math
+/// trace has the first four.
+const MEASURE_PP: usize = 0;
+const MEASURE_MEAN: usize = 1;
+const MEASURE_MIN: usize = 2;
+const MEASURE_MAX: usize = 3;
+const MEASURE_RMS: usize = 4;
+const MEASURE_PERIOD: usize = 5;
+const MEASURE_DUTY: usize = 6;
 /// In place of a measurement there is none of.
 const NO_VALUE: &str = "—";
 

@@ -153,6 +153,9 @@ channel gets a `Coupling`. The device can not tell whether it has it.
 
 Below the screen are measurements taken from the samples on it: voltages,
 and frequency, period and duty cycle if the screen holds a whole period.
+They change three times a second, to be read: each is the mean of the
+captures shown since the last change. A change of the settings shows the
+new values at once.
 
 `Time cursors` and `Voltage cursors` put two cursors each on the screen, to
 drag where needed. Times are read from the trigger point, voltages in the
@@ -169,7 +172,8 @@ another view than `Time` is shown.
 `View` chooses what the screen shows of a capture. `Time` is volts over
 time. `XY` is channel 2 over channel 1. `Spectrum` is the levels of the
 frequencies in one trace, up to half the sample rate, in dB of one volt RMS,
-with a Hann window. The highest peak is marked and told below.
+with a Hann window. The highest peak is marked and told below, the latter
+as the measurements are: three times a second, as a mean.
 
 The spectrum of noise is noise itself, each level of it as likely half as
 twice of what it should be, and so is that of a signal that looks like

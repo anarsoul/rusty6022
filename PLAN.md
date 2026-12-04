@@ -202,3 +202,27 @@ but the first, which a pull request put right.
 - Calibration: the one in the EEPROM is used, there is no way to make one.
 - The isochronous interface, and capturing without gaps between blocks.
 - The Windows and macOS programs are built by the CI; nobody ran them.
+
+## Calmer measurements
+
+The measurements changed with every capture shown, up to 60 times a
+second: too fast to read. Large scopes show them a few times a second.
+
+- [x] `measure::Readout`: the values of each row of measurements, gathered
+      from the captures shown and given out as their mean three times a
+      second. A value that some captures have and others not is the mean
+      of those that have it; none if none had it. Frequency is of the mean
+      period.
+- [x] The first capture after a pause is shown at once, and so are the
+      values after a change of the settings or of the math: these start
+      anew, values of other settings are not mixed in. A capture that waits
+      to be shown asks for a draw when it is due.
+- [x] Only the captures that are shown count: the others are not decoded,
+      at hundreds a second that was most of the work of the window.
+- [x] README: the measurements are the mean of three times a second.
+- [x] The peak told below the spectrum the same way, with a `Readout` of
+      its own: its frequency and level. It starts anew when the settings,
+      the trace the spectrum is of, its volts to the division, the math,
+      `Average` or `Points` change. The mark on the graph stays with the
+      line drawn.
+- [x] README: the peak is told as the measurements are.
