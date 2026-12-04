@@ -1175,6 +1175,9 @@ impl App {
         if self.retained.captures() > 0 {
             self.retained.clear();
             self.retained_changed = true;
+            // Only the rows traces pass are sent to it: what is left of the
+            // others is to go now, before another capture comes in.
+            self.retained_texture = None;
         }
     }
 
@@ -1206,14 +1209,19 @@ impl App {
         }
         let options = egui::TextureOptions::LINEAR;
         if self.retained_changed || self.retained_texture.is_none() {
-            let image = self.retained.image(self.retain_graded);
+            let picture = self.retained.image(self.retain_graded);
             // Only the legend of the graded picture tells it.
-            if self.retain_graded {
-                self.retained_most = self.retained.most();
+            if let Some(most) = picture.most {
+                self.retained_most = most;
             }
-            match &mut self.retained_texture {
-                Some(texture) => texture.set(image, options),
-                None => self.retained_texture = Some(ctx.load_texture("retained", image, options)),
+            let texture = self.retained_texture.get_or_insert_with(|| {
+                let clear = egui::ColorImage::filled(retain::SIZE, Color32::TRANSPARENT);
+                ctx.load_texture("retained", clear, options)
+            });
+            // Only the rows traces passed: the rest stays clear until the
+            // picture is cleared, and that drops the texture.
+            if !picture.rows.is_empty() {
+                texture.set_partial([0, picture.rows.start], picture.image, options);
             }
         }
         self.retained_changed = false;

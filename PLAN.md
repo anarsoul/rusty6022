@@ -258,14 +258,17 @@ retained traces.
       twice for every capture. 1 ms/div, 38 captures a second: drawn 60
       times a second before, 41 after; 2 ms/div, 20 captures: 42 and 23.
       Above 60 captures a second the window is drawn 60 times either way.
-- [ ] 2. `Retained`: the rows any trace passed are kept, and only those are
+- [x] 2. `Retained`: the rows any trace passed are kept, and only those are
       gone through and sent to the texture, with `set_partial`. The
       colours from a table of steps of the weight, not a logarithm or a
       square root for each cell. The passes of all layers summed once.
+      The texture is dropped when the picture is cleared, not only when
+      it is next drawn: a capture that comes in between would leave the
+      rows of the traces before it on the screen.
 - [ ] 3. The spectrum of a count that is no power of two by the way of
       Bluestein: two fast transforms, the same spectrum bin for bin. Of
       more than 2048 samples all of them, not as many as a power of two
       from their middle.
 - [ ] 4. Measured before and after, on the device: the window thread, at
-      1 µs/div, Hi-res, one channel: Time, Time with retention of a second,
+      2 µs/div, Hi-res, one channel: Time, Time with retention of a second,
       graded and not, XY, Spectrum.
