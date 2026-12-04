@@ -7,7 +7,7 @@ use eframe::egui::{self, Color32, RichText};
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
-use crate::analysis::{self, Math, MathOp, SpectrumAverage, Volts};
+use crate::analysis::{self, Math, MathOp, Spectrum, SpectrumAverage, Volts};
 use crate::decimate::{self, CIC_ORDERS};
 use crate::device::{Acquire, AcquireMode, Command, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
@@ -203,6 +203,11 @@ pub struct App {
     /// into for the mean of them: see [`analysis::spectrum_of_pieces`].
     spectrum_points: usize,
     spectrum_average: SpectrumAverage,
+    /// The spectrum of the last capture alone, and what it was made of:
+    /// the capture, by `captures`, the settings its traces were decoded
+    /// with, the channel, the math trace and the samples to the piece. It
+    /// is made once, not every time the window is drawn.
+    spectrum_last: Option<(SpectrumOf, Option<Spectrum>)>,
     /// The capture the last spectrum in the mean is of, by `captures`, and
     /// what it was made of: the channel, its volts to the division, and the
     /// math trace if it was that.
@@ -277,6 +282,7 @@ impl App {
             spectrum_points: state.spectrum_points,
             spectrum_average: SpectrumAverage::default(),
             spectrum_averaged: None,
+            spectrum_last: None,
             captures: 0,
             error: None,
             notice: None,
@@ -1603,6 +1609,7 @@ impl App {
         // Out of `self` while `source` has the traces of it.
         let mut average = std::mem::take(&mut self.spectrum_average);
         let mut averaged = self.spectrum_averaged;
+        let mut kept = self.spectrum_last.take();
 
         // Of what there is, if what was chosen is not there.
         let source = if self.spectrum_of == MATH_CHANNEL {
@@ -1625,7 +1632,18 @@ impl App {
         let spectrum = if self.spectrum_captures <= 1 {
             average.clear();
             averaged = None;
-            source.and_then(of_capture)
+            let made_of = (self.captures, self.spectrum_of, self.math, points);
+            match kept.take() {
+                Some(((of, settings), spectrum)) if of == made_of && settings == self.settings => {
+                    kept = Some(((of, settings), spectrum.clone()));
+                    spectrum
+                }
+                _ => {
+                    let spectrum = source.and_then(of_capture);
+                    kept = Some(((made_of, self.settings.clone()), spectrum.clone()));
+                    spectrum
+                }
+            }
         } else if let Some(source) = source {
             // Each capture goes into the mean once, however often it is
             // drawn. The mean is of one thing and of captures that followed
@@ -1727,6 +1745,7 @@ impl App {
 
         self.spectrum_average = average;
         self.spectrum_averaged = averaged;
+        self.spectrum_last = kept;
 
         screen::show_graph(
             ui,
@@ -2014,6 +2033,9 @@ impl Drop for App {
         }
     }
 }
+
+/// What a spectrum is of: see `App::spectrum_last`.
+type SpectrumOf = ((u64, usize, MathOp, usize), Settings);
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

@@ -159,6 +159,7 @@ pub fn math(op: MathOp, traces: [(&Trace, Volts); 2]) -> Option<Math> {
     })
 }
 
+#[derive(Clone)]
 pub struct Spectrum {
     /// The level at each frequency, from zero up in steps of `step` Hz: in
     /// dB of the RMS value of a sine of that frequency, 0 dB being 1.
@@ -176,10 +177,12 @@ const FLOOR_DB: f32 = -200.0;
 const DIRECT_MOST: usize = 2048;
 
 /// The fast Fourier transform of as many values as a power of two, in
-/// place.
-fn fft(re: &mut [f64], im: &mut [f64]) {
+/// place. `turns` are what the values are turned by, as [`Tables`] has
+/// them.
+fn fft(re: &mut [f64], im: &mut [f64], turns: &[(f64, f64)]) {
     let count = re.len();
     debug_assert!(count.is_power_of_two() && im.len() == count);
+    debug_assert!(count < 2 || turns.len() == count - 1);
     if count < 2 {
         return;
     }
@@ -192,24 +195,33 @@ fn fft(re: &mut [f64], im: &mut [f64]) {
             im.swap(idx, other);
         }
     }
-    let mut half = 1;
+    // The first step turns nothing: a sum and a difference of each two.
+    // On its own, as half of all the pieces there are to go through are
+    // those of this step, each a loop of one.
+    for values in [&mut *re, &mut *im] {
+        for [a, b] in values.as_chunks_mut::<2>().0 {
+            (*a, *b) = (*a + *b, *a - *b);
+        }
+    }
+    let mut half = 2;
     while half < count {
-        let turn = -std::f64::consts::PI / half as f64;
-        let (step_im, step_re) = turn.sin_cos();
-        for start in (0..count).step_by(2 * half) {
-            let (mut w_re, mut w_im) = (1.0, 0.0);
-            for idx in start..start + half {
-                let (a_re, a_im) = (re[idx], im[idx]);
-                let b_re = re[idx + half] * w_re - im[idx + half] * w_im;
-                let b_im = re[idx + half] * w_im + im[idx + half] * w_re;
-                re[idx] = a_re + b_re;
-                im[idx] = a_im + b_im;
-                re[idx + half] = a_re - b_re;
-                im[idx + half] = a_im - b_im;
-                (w_re, w_im) = (
-                    w_re * step_re - w_im * step_im,
-                    w_re * step_im + w_im * step_re,
-                );
+        // From the table, not each from the one before by a product: that
+        // has every step wait for the last, and took most of the time.
+        let turns = &turns[half - 1..2 * half - 1];
+        for (re, im) in re
+            .chunks_exact_mut(2 * half)
+            .zip(im.chunks_exact_mut(2 * half))
+        {
+            let (a_re, b_re) = re.split_at_mut(half);
+            let (a_im, b_im) = im.split_at_mut(half);
+            let both = a_re.iter_mut().zip(a_im).zip(b_re.iter_mut().zip(b_im));
+            for (((a_re, a_im), (b_re, b_im)), (w_re, w_im)) in both.zip(turns) {
+                let turned_re = *b_re * w_re - *b_im * w_im;
+                let turned_im = *b_re * w_im + *b_im * w_re;
+                *b_re = *a_re - turned_re;
+                *b_im = *a_im - turned_im;
+                *a_re += turned_re;
+                *a_im += turned_im;
             }
         }
         half *= 2;
@@ -224,22 +236,65 @@ fn fft(re: &mut [f64], im: &mut [f64]) {
 /// does not fit them a whole number of times from smearing all over the
 /// spectrum.
 fn powers(samples: &[f32]) -> Vec<f64> {
+    powers_with(samples, &Tables::new(samples.len()))
+}
+
+/// What the spectrum of so many samples needs whatever the samples are: it
+/// is the same for every piece of a capture, and a sine for each sample of
+/// each piece was a good part of the work of a spectrum.
+struct Tables {
+    /// The Hann window.
+    window: Vec<f64>,
+    /// For [`fft`], if the count is a power of two: the cosine and the sine
+    /// of what each step of it turns its values by, a half turn backwards
+    /// in as many parts as the step has values to the half. The parts of
+    /// the step of one first, then of two, of four and so on, each next to
+    /// the other: the transform goes straight through them.
+    turns: Vec<(f64, f64)>,
+}
+
+impl Tables {
+    fn new(count: usize) -> Self {
+        let turn = std::f64::consts::TAU / count as f64;
+        let window = (0..count)
+            .map(|i| 0.5 - 0.5 * (i as f64 * turn).cos())
+            .collect();
+        let turns = if count.is_power_of_two() {
+            let halves = (0..count.trailing_zeros()).map(|step| 1usize << step);
+            halves
+                .flat_map(|half| {
+                    (0..half).map(move |part| {
+                        let angle = -std::f64::consts::PI * part as f64 / half as f64;
+                        let (sin, cos) = angle.sin_cos();
+                        (cos, sin)
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self { window, turns }
+    }
+}
+
+/// [`powers`] with the tables given, for as many values as there are
+/// samples.
+fn powers_with(samples: &[f32], tables: &Tables) -> Vec<f64> {
     let count = samples.len();
-    let turn = std::f64::consts::TAU / count as f64;
-    let (sin, cos): (Vec<f64>, Vec<f64>) = (0..count).map(|i| (i as f64 * turn).sin_cos()).unzip();
-    let window: Vec<f64> = cos.iter().map(|cos| 0.5 - 0.5 * cos).collect();
+    let window = &tables.window;
+    debug_assert_eq!(window.len(), count);
     // The mean as the window weighs it: the plain one is off where the
     // capture does not hold whole periods, and what it is off by would show
     // as a level at zero.
     let mean = samples
         .iter()
-        .zip(&window)
+        .zip(window)
         .map(|(&value, weight)| value as f64 * weight)
         .sum::<f64>()
         / window.iter().sum::<f64>();
     let mut weighted: Vec<f64> = samples
         .iter()
-        .zip(&window)
+        .zip(window)
         .map(|(&value, weight)| (value as f64 - mean) * weight)
         .collect();
     // The window sums up to half the count: this makes a sine of amplitude
@@ -248,7 +303,7 @@ fn powers(samples: &[f32]) -> Vec<f64> {
 
     let squares: Vec<f64> = if count.is_power_of_two() {
         let mut im = vec![0.0; count];
-        fft(&mut weighted, &mut im);
+        fft(&mut weighted, &mut im, &tables.turns);
         weighted
             .iter()
             .zip(&im)
@@ -257,6 +312,9 @@ fn powers(samples: &[f32]) -> Vec<f64> {
             .collect()
     } else {
         // One frequency at a time: as many steps as the count squared.
+        let turn = std::f64::consts::TAU / count as f64;
+        let (sin, cos): (Vec<f64>, Vec<f64>) =
+            (0..count).map(|i| (i as f64 * turn).sin_cos()).unzip();
         (0..=count / 2)
             .map(|bin| {
                 let (mut re, mut im) = (0.0, 0.0);
@@ -331,8 +389,10 @@ pub fn spectrum_of_pieces(samples: &[f32], rate: f64, points: usize) -> Option<S
     }
     let mut sum = vec![0.0; points / 2 + 1];
     let mut pieces = 0;
+    let tables = Tables::new(points);
     for first in (0..=samples.len() - points).step_by(points / 2) {
-        for (sum, power) in sum.iter_mut().zip(powers(&samples[first..first + points])) {
+        let piece = &samples[first..first + points];
+        for (sum, power) in sum.iter_mut().zip(powers_with(piece, &tables)) {
             *sum += power;
         }
         pieces += 1;
