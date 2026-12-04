@@ -6,7 +6,7 @@ use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::cal_frequency_byte;
 
 use crate::analysis::MathOp;
-use crate::app::{SPECTRUM_POINTS, View};
+use crate::app::{SPECTRUM_POINTS, SPECTRUM_SPANS, View};
 use crate::decimate::CIC_ORDERS;
 use crate::retain::Retain;
 use crate::settings::{
@@ -34,6 +34,9 @@ pub struct State {
     pub math: MathOp,
     /// Of how many samples the pieces are that a spectrum is the mean of.
     pub spectrum_points: usize,
+    /// Up to what frequency the spectrum is shown, in Hz: `None` for half
+    /// the sample rate.
+    pub spectrum_span: Option<u32>,
     /// What the controls were set to: the device keeps none of it.
     pub settings: Settings,
 }
@@ -52,6 +55,7 @@ impl Default for State {
             view: View::default(),
             math: MathOp::Off,
             spectrum_points: 2048,
+            spectrum_span: None,
             settings: Settings::default(),
         }
     }
@@ -219,6 +223,16 @@ impl State {
                         .filter(|points| SPECTRUM_POINTS.contains(points))
                         .unwrap_or(state.spectrum_points)
                 }
+                "spectrum_span" => {
+                    state.spectrum_span = match value {
+                        "full" => None,
+                        value => value
+                            .parse()
+                            .ok()
+                            .filter(|span| SPECTRUM_SPANS.contains(span))
+                            .or(state.spectrum_span),
+                    }
+                }
                 key => take_setting(&mut state.settings, key, value),
             }
         }
@@ -251,6 +265,10 @@ impl State {
         text += &format!("view={}\n", self.view.name());
         text += &format!("math={}\n", self.math.name());
         text += &format!("spectrum_points={}\n", self.spectrum_points);
+        match self.spectrum_span {
+            Some(span) => text += &format!("spectrum_span={span}\n"),
+            None => text += "spectrum_span=full\n",
+        }
         text += &settings_text(&self.settings);
         text
     }
@@ -335,6 +353,7 @@ mod tests {
             view: View::Spectrum,
             math: MathOp::SubReverse,
             spectrum_points: 8192,
+            spectrum_span: Some(200_000),
             settings,
         };
         assert_eq!(State::from_text(&state.to_text()), state);
@@ -366,7 +385,7 @@ mod tests {
     #[test]
     fn bad_text() {
         let state = State::from_text(
-            "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\n\
+            "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\nspectrum_span=3000\n\
              ch1_scale=8\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
              time_position=nan\ntrigger_source=3\ntrigger_mode=Never\ncal_frequency=7\n",
         );

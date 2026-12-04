@@ -226,3 +226,22 @@ second: too fast to read. Large scopes show them a few times a second.
       `Average` or `Points` change. The mark on the graph stays with the
       line drawn.
 - [x] README: the peak is told as the measurements are.
+
+## Span of the spectrum
+
+The spectrum always went up to half the sample rate: 7.5 MHz from the
+fastest time base up to 50 µs/div with both channels. That is right for
+what the samples hold, and frequencies folded down from above show where
+they are; but a part of it is to be looked at closer, as large scopes do
+with their span.
+
+- [x] `Span`, next to `Points`: `Full`, up to half the sample rate, or a
+      span of 1-2-5 Hz from 0 Hz, 10 Hz to 10 MHz. Offered are those below
+      half the rate and no less than a hundredth of it; one that is not
+      below half the rate shows all, as `Full`. Hz, not a part of the rate:
+      a span stays as it is when the time base changes.
+- [x] The labels of the frequencies are of the span; the peak told and
+      marked is the highest in it. A change of the span starts the peak
+      readout anew.
+- [x] Remembered in `gui.conf`, as `Points` is.
+- [x] README.

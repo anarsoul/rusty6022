@@ -210,6 +210,10 @@ pub struct App {
     /// Of how many samples each of the spectra is that a capture is cut
     /// into for the mean of them: see [`analysis::spectrum_of_pieces`].
     spectrum_points: usize,
+    /// Up to what frequency the spectrum is shown, in Hz, if not up to half
+    /// the sample rate. Kept as chosen when that is not below half the
+    /// rate, for when it is again.
+    spectrum_span: Option<u32>,
     spectrum_average: SpectrumAverage,
     /// The spectrum of the last capture alone, and what it was made of:
     /// the capture, by `captures`, the settings its traces were decoded
@@ -292,6 +296,7 @@ impl App {
             spectrum_of: 1,
             spectrum_captures: 1,
             spectrum_points: state.spectrum_points,
+            spectrum_span: state.spectrum_span,
             spectrum_average: SpectrumAverage::default(),
             spectrum_averaged: None,
             spectrum_last: None,
@@ -778,6 +783,7 @@ impl App {
             view: self.view,
             math: self.math,
             spectrum_points: self.spectrum_points,
+            spectrum_span: self.spectrum_span,
             // Not what Auto is trying.
             settings: if self.auto.is_some() {
                 self.saved.settings.clone()
@@ -1703,14 +1709,17 @@ impl App {
             let full = 20.0 * (V_DIVS / 2.0 * per_div * std::f32::consts::FRAC_1_SQRT_2).log10();
             let top = (full / DB_PER_DIV).ceil() * DB_PER_DIV;
             let bottom = top - V_DIVS * DB_PER_DIV;
-            let span = spectrum.step * (spectrum.db.len() - 1) as f64;
+            let nyquist = spectrum.step * (spectrum.db.len() - 1) as f64;
+            let span = self.span_below(nyquist).map_or(nyquist, f64::from);
             let x_of = |frequency: f64| (frequency / span) as f32 * H_DIVS;
             let y_of = |level: f32| (level - bottom) / DB_PER_DIV;
 
+            // Up to the first level past the span: the graph is clipped at
+            // its edge.
+            let shown = ((span / spectrum.step).ceil() as usize + 1).min(spectrum.db.len());
             lines.push(GraphLine {
                 color: screen::color_of(trace.channel),
-                points: spectrum
-                    .db
+                points: spectrum.db[..shown]
                     .iter()
                     .enumerate()
                     .map(|(bin, &level)| [x_of(bin as f64 * spectrum.step), y_of(level).max(0.0)])
@@ -1734,10 +1743,7 @@ impl App {
                 name,
                 DB_PER_DIV,
                 db,
-                format_si(
-                    spectrum.step * spectrum.db.len().saturating_sub(1) as f64 * 2.0,
-                    "Sa/s"
-                ),
+                format_si(nyquist * 2.0, "Sa/s"),
             );
             let pieces = analysis::pieces(trace.whole.len(), points);
             if pieces > 1 {
@@ -1749,7 +1755,9 @@ impl App {
                     average_count, self.spectrum_captures
                 );
             }
-            if let Some((frequency, level)) = spectrum.peak {
+            // The highest of what is shown.
+            let highest = spectrum.peak_below(span);
+            if let Some((frequency, level)) = highest {
                 mark = Some([x_of(frequency), y_of(level)]);
             }
             let made_of = (
@@ -1758,8 +1766,9 @@ impl App {
                 self.math,
                 self.spectrum_captures,
                 points,
+                span.to_bits(),
             );
-            peak = Some((db, made_of, spectrum.peak));
+            peak = Some((db, made_of, highest));
         }
 
         self.spectrum_average = average;
@@ -1818,6 +1827,36 @@ impl App {
         told
     }
 
+    /// The span chosen, if it is below `nyquist`: else all is shown.
+    fn span_below(&self, nyquist: f64) -> Option<u32> {
+        self.spectrum_span.filter(|&span| (span as f64) < nyquist)
+    }
+
+    /// The choice of the span of the spectrum, of those that fit the rate
+    /// of the time base.
+    fn span_choice(&mut self, ui: &mut egui::Ui) {
+        let nyquist = self.settings.sampling().rate as f64 / 2.0;
+        let label =
+            |span: Option<u32>| span.map_or("Full".to_owned(), |hz| format_si(hz as f64, "Hz"));
+        ui.label("Span").on_hover_text(SPECTRUM_SPAN_HINT);
+        egui::ComboBox::from_id_salt("spectrum_span")
+            .width(72.0)
+            .selected_text(label(self.span_below(nyquist)))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.spectrum_span, None, label(None));
+                // Less than a hundredth of the rate is a few levels of it.
+                for span in SPECTRUM_SPANS
+                    .into_iter()
+                    .filter(|&span| (span as f64) < nyquist && span as f64 >= nyquist / 100.0)
+                    .rev()
+                {
+                    ui.selectable_value(&mut self.spectrum_span, Some(span), label(Some(span)));
+                }
+            })
+            .response
+            .on_hover_text(SPECTRUM_SPAN_HINT);
+    }
+
     /// What is shown of the capture, and what is computed from it.
     fn analysis_row(&mut self, ui: &mut egui::Ui, peak: Option<String>) {
         ui.horizontal(|ui| {
@@ -1867,6 +1906,7 @@ impl App {
                     })
                     .response
                     .on_hover_text(SPECTRUM_POINTS_HINT);
+                self.span_choice(ui);
                 ui.label("Average");
                 egui::ComboBox::from_id_salt("spectrum_captures")
                     .selected_text(spectrum_captures_label(self.spectrum_captures))
@@ -2143,8 +2183,8 @@ type SpectrumOf = ((u64, usize, MathOp, usize), Settings);
 
 /// What the peak of a spectrum is of: the channel, or `MATH_CHANNEL`, its
 /// volts to the division as bits, the math, of how many captures the
-/// spectrum is the mean and the samples to the piece.
-type PeakOf = (usize, u32, MathOp, usize, usize);
+/// spectrum is the mean, the samples to the piece and the span as bits.
+type PeakOf = (usize, u32, MathOp, usize, usize, u64);
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -2230,6 +2270,18 @@ const SPECTRUM_POINTS_HINT: &str = "The capture is cut into pieces of so many sa
      points tell frequencies apart that are closer together. With 16384 it is one \
      spectrum of all of the capture. Samples that roll are fewer: theirs is of all there \
      are.";
+
+/// Up to what frequencies the spectrum can be shown, in Hz, if not up to
+/// half the sample rate.
+pub const SPECTRUM_SPANS: [u32; 19] = [
+    10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000,
+    500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000,
+];
+
+const SPECTRUM_SPAN_HINT: &str = "Up to what frequency the spectrum is shown, from 0 Hz. Full \
+     is up to half the sample rate, all that the samples hold. A span does not tell \
+     frequencies apart that are closer together: Points does. It stays as it is when the \
+     time base changes, and shows all where half the rate is less.";
 
 /// Of how many captures the spectrum can be the mean.
 const SPECTRUM_CAPTURES: [usize; 4] = [1, 4, 16, 64];

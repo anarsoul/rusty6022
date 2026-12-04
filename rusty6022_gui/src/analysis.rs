@@ -169,6 +169,19 @@ pub struct Spectrum {
     pub peak: Option<(f64, f32)>,
 }
 
+impl Spectrum {
+    /// The highest peak at `most` Hz or below: of the part of the spectrum
+    /// that is shown.
+    pub fn peak_below(&self, most: f64) -> Option<(f64, f32)> {
+        let last = (most / self.step).floor();
+        if last + 1.0 >= self.db.len() as f64 {
+            return self.peak;
+        }
+        // The bin after the last one too: `peak_of` looks to both sides.
+        peak_of(&self.db[..last as usize + 2], self.step)
+    }
+}
+
 /// Levels below this are not told apart, in dB.
 const FLOOR_DB: f32 = -200.0;
 
@@ -572,6 +585,13 @@ mod tests {
         // Nothing of the 1 V, and little far off the sine.
         assert!(spectrum.db[0] < -60.0);
         assert!(spectrum.db[300] < -60.0);
+
+        // A span that holds it has the same; one that does not, none above
+        // it: here, below the sine, only the leak of the window.
+        assert_eq!(spectrum.peak_below(100.0), spectrum.peak);
+        assert_eq!(spectrum.peak_below(1e6), spectrum.peak);
+        let (below, _) = spectrum.peak_below(50.0).unwrap();
+        assert!(below <= 50.0 + spectrum.step, "{below}");
     }
 
     #[test]

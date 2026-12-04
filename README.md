@@ -188,6 +188,13 @@ window is drawn. The spectrum is of the samples as `Acquire`
 made them. Samples that roll are fewer than a block: theirs is of all there
 are.
 
+`Span` shows the spectrum from 0 Hz up to a frequency of its own, 10 Hz to
+10 MHz, in place of up to half the sample rate: up to 7.5 MHz from the
+fastest time base to 50 µs/div with both channels. The span stays when the
+time base changes, and where half the rate is less, all is shown. It does
+not tell frequencies apart that are closer together, `Points` does. The
+peak told and marked is the highest in the span.
+
 ![The spectrum of the square](rusty6022_gui/screenshots/spectrum.png)
 
 `Math` adds a trace computed from both channels, in volts: their sum, their
