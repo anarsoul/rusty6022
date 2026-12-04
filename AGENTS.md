@@ -109,7 +109,7 @@ one: say so when a change was not tried on hardware.
 
 ## Working with the device
 
-- Tested with a DSO-6022BE on Linux.
+- Tested with a DSO-6022BE on Linux, and on macOS with `probe`.
 - Only one program can have the device. See that no `rusty6022` or
   OpenHantek of the user is running before using it.
 - `cargo run -p rusty6022_lib --example probe` tells whether the library

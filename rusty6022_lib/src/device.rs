@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, In, Recipient, TransferError};
-use nusb::{DeviceInfo, Endpoint, ErrorKind, Interface, MaybeFuture};
+use nusb::{DeviceId, DeviceInfo, Endpoint, ErrorKind, Interface, MaybeFuture};
 
 use crate::calibration::{self, Calibration};
 use crate::firmware;
@@ -166,8 +166,11 @@ struct Found {
 
 /// Where a device is on the bus.
 struct Place {
-    bus: String,
-    address: u8,
+    /// What the system knows it by while it is on the bus. A device that
+    /// left and came back is another to it: on Linux by its address, on
+    /// macOS, which may give it the same address again, by its entry in
+    /// the registry.
+    id: DeviceId,
     /// The ports from the root hub to it, if the system tells them.
     ports: Vec<u8>,
 }
@@ -175,19 +178,18 @@ struct Place {
 impl Place {
     fn of(device: &DeviceInfo) -> Self {
         Self {
-            bus: device.bus_id().to_owned(),
-            address: device.device_address(),
+            id: device.id(),
             ports: device.port_chain().to_vec(),
         }
     }
 
     /// Whether `device` is what the one here came back as after it left
-    /// the bus: on the same port, at another address. Until it leaves it
-    /// is still at its own, and looks as it will when it is back.
+    /// the bus: on the same port, and another to the system. Until it
+    /// leaves it is still itself, and looks as it will when it is back.
     fn came_back_as(&self, device: &DeviceInfo) -> bool {
         let now = Self::of(device);
         let same_port = self.ports.is_empty() || now.ports.is_empty() || self.ports == now.ports;
-        same_port && (&now.bus, now.address) != (&self.bus, self.address)
+        same_port && now.id != self.id
     }
 }
 
@@ -229,7 +231,19 @@ fn find() -> Result<Option<Found>, Error> {
 /// The requests go through the interface and not the device: Windows has
 /// them only so.
 fn claim(device: &DeviceInfo) -> Result<Interface, Error> {
-    Ok(device.open().wait()?.detach_and_claim_interface(0).wait()?)
+    let device = device.open().wait()?;
+    // macOS chooses a configuration only for a device some driver of its
+    // own takes, and none takes this one: until one is set it has no
+    // interface to claim. The device has one configuration.
+    if device.active_configuration().is_err()
+        && let Some(value) = device
+            .configurations()
+            .next()
+            .map(|c| c.configuration_value())
+    {
+        device.set_configuration(value).wait()?;
+    }
+    Ok(device.detach_and_claim_interface(0).wait()?)
 }
 
 fn control_out(
