@@ -192,7 +192,7 @@ but the first, which a pull request put right.
       Checked on a DSO-6022BE: unplugged while capturing both channels at
       1 ms/div, the read failed with an I/O error, not with `NoDevice`: the
       window says the device was unplugged and is not connected.
-- [ ] 4. `gui.conf` is written to a file beside it and renamed over it: a
+- [x] 4. `gui.conf` is written to a file beside it and renamed over it: a
       program ended while writing it left half of it.
 
 ## Not done

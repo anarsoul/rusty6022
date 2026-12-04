@@ -1,6 +1,6 @@
 //! What is remembered from one run of the program to the next.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::cal_frequency_byte;
@@ -281,13 +281,21 @@ impl State {
         let Some(path) = Self::path() else {
             return;
         };
-        let written = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, self.to_text()));
-        if let Err(error) = written {
+        if let Err(error) = self.save_to(&path) {
             log::debug!("can not write {}: {}", path.display(), error);
         }
+    }
+
+    /// Written beside the file and put in its place once it is whole: the
+    /// program may be ended while it writes, by a signal.
+    fn save_to(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut new = path.as_os_str().to_owned();
+        new.push(".new");
+        std::fs::write(&new, self.to_text())?;
+        std::fs::rename(&new, path)
     }
 }
 
@@ -334,6 +342,25 @@ mod tests {
             State::from_text(&State::default().to_text()),
             State::default()
         );
+    }
+
+    #[test]
+    fn saved() {
+        let dir = std::env::temp_dir().join(format!("rusty6022-state-{}", std::process::id()));
+        let path = dir.join("rusty6022").join("gui.conf");
+        let state = State {
+            cursors_time_on: true,
+            ..State::default()
+        };
+        state.save_to(&path).unwrap();
+        // Over what was there, and nothing left beside it.
+        State::default().save_to(&path).unwrap();
+        state.save_to(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let files = std::fs::read_dir(path.parent().unwrap()).unwrap().count();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(State::from_text(&text), state);
+        assert_eq!(files, 1);
     }
 
     #[test]
