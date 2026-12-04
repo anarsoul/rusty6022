@@ -302,9 +302,9 @@ channel is off.
       corner inside the grid, in the colour of its mark and on the
       background, not in the row below: it fits whatever the width, and
       a PNG of the screen has it.
-- [ ] 2. `Math` is shown only with both channels on: the math trace needs
+- [x] 2. `Math` is shown only with both channels on: the math trace needs
       both. What it was set to is kept for when they are.
-- [ ] 3. `Of` offers the channels that are on, and `Math` if it is on and
+- [x] 3. `Of` offers the channels that are on, and `Math` if it is on and
       both channels are. With one choice it is not shown: the caption of
       the graph tells what the spectrum is of.
-- [ ] 4. README.
+- [x] 4. README.

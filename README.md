@@ -174,7 +174,8 @@ time. `XY` is channel 2 over channel 1. `Spectrum` is the levels of the
 frequencies in one trace, up to half the sample rate, in dB of one volt RMS,
 with a Hann window. The highest peak is marked, and told in the top right
 corner of the graph as the measurements are: three times a second, as a
-mean.
+mean. `Of` chooses the trace, of the channels that are on and the math
+trace; with only one channel on there is no choice to make.
 
 The spectrum of noise is noise itself, each level of it as likely half as
 twice of what it should be, and so is that of a signal that looks like
@@ -199,7 +200,7 @@ peak told and marked is the highest in the span.
 ![The spectrum of the square](rusty6022_gui/screenshots/spectrum.png)
 
 `Math` adds a trace computed from both channels, in volts: their sum, their
-difference or their product.
+difference or their product. It is offered only while both channels are on.
 
 `CSV` saves the samples on the screen: the time from the trigger point in
 seconds, then the volts of each channel, then the math trace if it is on.

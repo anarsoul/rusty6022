@@ -1873,29 +1873,45 @@ impl App {
                 .on_hover_text("Channel 2 over channel 1.");
             ui.selectable_value(&mut self.view, View::Spectrum, "Spectrum")
                 .on_hover_text("The levels of the frequencies in the capture.");
-            ui.separator();
 
-            ui.label(RichText::new("Math").color(screen::MATH_COLOR));
-            egui::ComboBox::from_id_salt("math")
-                .selected_text(self.math.label())
-                .show_ui(ui, |ui| {
-                    for op in MathOp::ALL {
-                        ui.selectable_value(&mut self.math, op, op.label());
-                    }
-                })
-                .response
-                .on_hover_text(
-                    "A trace computed from both channels, in volts. It is drawn around \
-                     the centre of the screen.",
-                );
+            // The math trace needs both channels: what it is set to is kept
+            // for when they are on.
+            let both = self.settings.enabled_channels().len() == NUM_CHANNELS;
+            if both {
+                ui.separator();
+                ui.label(RichText::new("Math").color(screen::MATH_COLOR));
+                egui::ComboBox::from_id_salt("math")
+                    .selected_text(self.math.label())
+                    .show_ui(ui, |ui| {
+                        for op in MathOp::ALL {
+                            ui.selectable_value(&mut self.math, op, op.label());
+                        }
+                    })
+                    .response
+                    .on_hover_text(
+                        "A trace computed from both channels, in volts. It is drawn around \
+                         the centre of the screen.",
+                    );
+            }
 
             if self.view == View::Spectrum {
-                ui.separator();
-                ui.label("Of");
-                ui.selectable_value(&mut self.spectrum_of, 1, "CH1");
-                ui.selectable_value(&mut self.spectrum_of, 2, "CH2");
-                if self.math != MathOp::Off {
-                    ui.selectable_value(&mut self.spectrum_of, MATH_CHANNEL, "Math");
+                // Of what there is. With one choice the caption of the graph
+                // tells what it is of.
+                let mut of: Vec<(usize, String)> = self
+                    .settings
+                    .enabled_channels()
+                    .into_iter()
+                    .map(|channel| (channel, format!("CH{channel}")))
+                    .collect();
+                if both && self.math != MathOp::Off {
+                    of.push((MATH_CHANNEL, "Math".to_owned()));
+                }
+                if of.len() > 1 {
+                    ui.separator();
+                    ui.label("Of");
+                    for (channel, name) in of {
+                        ui.selectable_value(&mut self.spectrum_of, channel, name);
+                    }
                 }
                 ui.separator();
                 ui.label("Points").on_hover_text(SPECTRUM_POINTS_HINT);
