@@ -290,3 +290,21 @@ captures a second, 10 s each:
 
 At this many captures the window is drawn 60 times a second either way:
 step 1 shows below 60 captures a second, see there.
+
+## The row of the views with one channel, and the peak on the graph
+
+With `Span` and `Average` the row of the views has no room left for the
+peak readout: it is cut off at the right edge of the window. And `Math`
+and the choice of what the spectrum is of offer what is not there when a
+channel is off.
+
+- [x] 1. The peak readout is drawn on the spectrum graph, in the top right
+      corner inside the grid, in the colour of its mark and on the
+      background, not in the row below: it fits whatever the width, and
+      a PNG of the screen has it.
+- [ ] 2. `Math` is shown only with both channels on: the math trace needs
+      both. What it was set to is kept for when they are.
+- [ ] 3. `Of` offers the channels that are on, and `Math` if it is on and
+      both channels are. With one choice it is not shown: the caption of
+      the graph tells what the spectrum is of.
+- [ ] 4. README.

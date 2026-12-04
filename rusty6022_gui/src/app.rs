@@ -1293,7 +1293,6 @@ impl App {
         size.y = (size.y - readout_height).max(100.0);
 
         self.screen_rect = Some(egui::Rect::from_min_size(ui.cursor().min, size));
-        let mut peak = None;
         // Coming back to the spectrum starts its mean anew.
         if self.view != View::Spectrum {
             self.spectrum_averaged = None;
@@ -1301,7 +1300,7 @@ impl App {
         match self.view {
             View::Xy => self.xy_view(ui, size, state, state_color),
             View::Spectrum => {
-                peak = self.spectrum_view(ui, size, math.as_ref(), state, state_color);
+                self.spectrum_view(ui, size, math.as_ref(), state, state_color);
             }
             View::Time => {
                 let action = screen::show(
@@ -1360,7 +1359,7 @@ impl App {
         self.measure(ui.ctx(), math.as_ref());
         self.readout(ui, math.as_ref());
         self.cursor_readout(ui);
-        self.analysis_row(ui, peak);
+        self.analysis_row(ui);
     }
 
     /// What the colours of the graded picture stand for, in the header of
@@ -1613,6 +1612,7 @@ impl App {
                 axes: true,
                 lines: &lines,
                 mark: None,
+                mark_label: None,
                 x_labels: &[],
                 y_labels: &[],
                 message: lines
@@ -1625,8 +1625,7 @@ impl App {
         );
     }
 
-    /// The spectrum of one of the traces. Returns what to tell of its
-    /// highest peak.
+    /// The spectrum of one of the traces, and its highest peak.
     fn spectrum_view(
         &mut self,
         ui: &mut egui::Ui,
@@ -1634,7 +1633,7 @@ impl App {
         math: Option<&Math>,
         state: &str,
         state_color: Color32,
-    ) -> Option<String> {
+    ) {
         const DB_PER_DIV: f32 = 10.0;
 
         // Out of `self` while `source` has the traces of it.
@@ -1824,6 +1823,7 @@ impl App {
                 axes: false,
                 lines: &lines,
                 mark,
+                mark_label: told.as_deref(),
                 x_labels: &x_labels,
                 y_labels: &y_labels,
                 message: lines.is_empty().then_some("No data captured yet."),
@@ -1832,7 +1832,6 @@ impl App {
                 state_color,
             },
         );
-        told
     }
 
     /// The span chosen, if it is below `nyquist`: else all is shown.
@@ -1866,7 +1865,7 @@ impl App {
     }
 
     /// What is shown of the capture, and what is computed from it.
-    fn analysis_row(&mut self, ui: &mut egui::Ui, peak: Option<String>) {
+    fn analysis_row(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("View");
             ui.selectable_value(&mut self.view, View::Time, "Time");
@@ -1933,10 +1932,6 @@ impl App {
                          capture and not in the next evens out: noise, and the harmonics an \
                          edge makes that falls between two samples.",
                     );
-                if let Some(peak) = peak {
-                    ui.separator();
-                    ui.label(peak);
-                }
             }
         });
     }

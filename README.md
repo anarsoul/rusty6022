@@ -172,8 +172,9 @@ another view than `Time` is shown.
 `View` chooses what the screen shows of a capture. `Time` is volts over
 time. `XY` is channel 2 over channel 1. `Spectrum` is the levels of the
 frequencies in one trace, up to half the sample rate, in dB of one volt RMS,
-with a Hann window. The highest peak is marked and told below, the latter
-as the measurements are: three times a second, as a mean.
+with a Hann window. The highest peak is marked, and told in the top right
+corner of the graph as the measurements are: three times a second, as a
+mean.
 
 The spectrum of noise is noise itself, each level of it as likely half as
 twice of what it should be, and so is that of a signal that looks like

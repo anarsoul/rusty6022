@@ -725,6 +725,8 @@ pub struct Graph<'a> {
     pub lines: &'a [GraphLine],
     /// A point to mark, as those of the lines.
     pub mark: Option<[f32; 2]>,
+    /// What the mark is, in the top right corner inside the grid.
+    pub mark_label: Option<&'a str>,
     /// Labels below the bottom edge, at divisions from the left.
     pub x_labels: &'a [(f32, String)],
     /// Labels left of the left edge, at divisions from the bottom.
@@ -797,6 +799,17 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) {
     }
     if let Some(mark) = info.mark {
         clipped.circle_stroke(at(mark), 5.0, Stroke::new(1.5, CURSOR_COLOR));
+    }
+    if let Some(label) = info.mark_label {
+        // On the background: the lines may pass under it.
+        let galley =
+            painter.layout_no_wrap(label.to_owned(), FontId::proportional(12.0), CURSOR_COLOR);
+        let text = Rect::from_min_size(
+            pos2(rect.right() - 6.0 - galley.size().x, rect.top() + 6.0),
+            galley.size(),
+        );
+        painter.rect_filled(text.expand(3.0), 2.0, BACKGROUND);
+        painter.galley(text.min, galley, CURSOR_COLOR);
     }
     if let Some(message) = info.message {
         painter.text(
