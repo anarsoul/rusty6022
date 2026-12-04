@@ -122,16 +122,41 @@ pub fn graded_most(most: f32) -> f32 {
 /// lately, a trace passed each place of it. That costs the same however many
 /// captures there are, and where they pass often shows brighter than where
 /// they pass once.
-#[derive(Default)]
 pub struct Retained {
     /// A weight for each cell, row after row from the top: one for each
     /// trace that passed it, less of it the longer ago that was. Empty until
     /// there is a trace of that layer.
+    ///
+    /// The weights are what is here times `left`: fading is the same for
+    /// all of them, and that way it is one number made smaller, not a pass
+    /// over half a million cells with each of hundreds of captures a
+    /// second.
     layers: [Vec<f32>; LAYERS],
+    left: f32,
     /// When the last capture was added.
     last: Option<Instant>,
     captures: u64,
 }
+
+impl Default for Retained {
+    fn default() -> Self {
+        Self {
+            layers: Default::default(),
+            left: 1.0,
+            last: None,
+            captures: 0,
+        }
+    }
+}
+
+/// With less than this left of what the cells hold they are made to hold
+/// their weights again: far from where the numbers get too large to add
+/// one more pass to.
+const LEFT_LEAST: f32 = 1e-3;
+
+/// A weight below this is not seen: it makes less than half a step of the
+/// brightest colour.
+const SEEN_LEAST: f32 = 0.5 / 255.0;
 
 impl Retained {
     /// How many captures are in the picture, those that faded since
@@ -157,9 +182,12 @@ impl Retained {
     ) {
         if let (Some(secs), Some(last)) = (retain.secs(), self.last) {
             let elapsed = now.saturating_duration_since(last).as_secs_f32();
-            let left = LEFT_AT_END.powf(elapsed / secs);
-            for weight in self.layers.iter_mut().flatten() {
-                *weight *= left;
+            self.left *= LEFT_AT_END.powf(elapsed / secs);
+            if self.left < LEFT_LEAST {
+                for weight in self.layers.iter_mut().flatten() {
+                    *weight *= self.left;
+                }
+                self.left = 1.0;
             }
         }
         self.last = Some(now);
@@ -176,7 +204,7 @@ impl Retained {
             if layer.is_empty() {
                 layer.resize(WIDTH * HEIGHT, 0.0);
             }
-            draw(layer, trace.line(smooth));
+            draw(layer, trace.line(smooth), 1.0 / self.left);
         }
     }
 
@@ -184,16 +212,19 @@ impl Retained {
     /// the traces of all channels together: what the graded picture has its
     /// warmest colour for.
     pub fn most(&self) -> f32 {
-        (0..WIDTH * HEIGHT)
-            .map(|cell| self.passes(cell))
-            .fold(0.0, f32::max)
+        most_of(&self.passes())
     }
 
-    fn passes(&self, cell: usize) -> f32 {
-        self.layers
-            .iter()
-            .filter_map(|layer| layer.get(cell))
-            .sum::<f32>()
+    /// How often each cell was passed by the traces of all channels
+    /// together.
+    fn passes(&self) -> Vec<f32> {
+        let mut passes = vec![0.0; WIDTH * HEIGHT];
+        for layer in &self.layers {
+            for (sum, weight) in passes.iter_mut().zip(layer) {
+                *sum += weight * self.left;
+            }
+        }
+        passes
     }
 
     /// The picture, to be laid over the graticule: clear where no trace
@@ -202,62 +233,96 @@ impl Retained {
     /// how often they pass, see [`grade`].
     pub fn image(&self, graded: bool) -> ColorImage {
         if graded {
-            let most = self.most();
-            let pixels = (0..WIDTH * HEIGHT)
-                .map(|cell| {
-                    let weight = self.passes(cell);
-                    if weight <= 0.0 {
-                        return Color32::TRANSPARENT;
+            let passes = self.passes();
+            let most = most_of(&passes);
+            let mut pixels = vec![Color32::TRANSPARENT; WIDTH * HEIGHT];
+            for (pixels, passes) in pixels.chunks_mut(WIDTH).zip(passes.chunks(WIDTH)) {
+                // Most rows no trace passed, or none that is still seen.
+                if most_of(passes) < SEEN_LEAST {
+                    continue;
+                }
+                for (pixel, &weight) in pixels.iter_mut().zip(passes) {
+                    if weight < SEEN_LEAST {
+                        continue;
                     }
                     // A trace that is fading goes clear, in the colour of
                     // what was passed once.
                     let [r, g, b, _] = grade(graded_part(weight, most)).to_array();
                     let alpha = weight.min(1.0);
-                    let part = |value: u8| (value as f32 * alpha).round() as u8;
-                    Color32::from_rgba_premultiplied(part(r), part(g), part(b), part(255))
-                })
-                .collect();
+                    // Rounded: none is below zero.
+                    let part = |value: u8| (value as f32 * alpha + 0.5) as u8;
+                    *pixel = Color32::from_rgba_premultiplied(part(r), part(g), part(b), part(255));
+                }
+            }
             return ColorImage::new([WIDTH, HEIGHT], pixels);
         }
         let mut pixels = vec![Color32::TRANSPARENT; WIDTH * HEIGHT];
         for (idx, layer) in self.layers.iter().enumerate() {
-            let most = layer.iter().copied().fold(0.0, f32::max);
+            let most = most_of(layer) * self.left;
             if most <= 0.0 {
                 continue;
             }
             let [red, green, blue, _] = screen::color_of(idx + 1).to_array();
-            for (pixel, &weight) in pixels.iter_mut().zip(layer) {
-                if weight <= 0.0 {
+            let seen = SEEN_LEAST / self.left;
+            for (pixels, layer) in pixels.chunks_mut(WIDTH).zip(layer.chunks(WIDTH)) {
+                // Most rows no trace passed, or none that is still seen.
+                if most_of(layer) < seen {
                     continue;
                 }
-                // The more often the brighter, but not by as much: what is
-                // rare is not to be lost next to what is not. A trace that
-                // is fading gets dimmer than any that is whole.
-                let brightness =
-                    weight.min(1.0) * (DIMMEST + (1.0 - DIMMEST) * (weight / most).sqrt());
-                let part = |value: u8| (value as f32 * brightness).round() as u8;
-                let [r, g, b, a] = pixel.to_array();
-                *pixel = Color32::from_rgba_premultiplied(
-                    r.saturating_add(part(red)),
-                    g.saturating_add(part(green)),
-                    b.saturating_add(part(blue)),
-                    a.saturating_add(part(255)),
-                );
+                for (pixel, &weight) in pixels.iter_mut().zip(layer) {
+                    if weight < seen {
+                        continue;
+                    }
+                    let weight = weight * self.left;
+                    // The more often the brighter, but not by as much: what is
+                    // rare is not to be lost next to what is not. A trace that
+                    // is fading gets dimmer than any that is whole.
+                    let brightness =
+                        weight.min(1.0) * (DIMMEST + (1.0 - DIMMEST) * (weight / most).sqrt());
+                    // Rounded: none is below zero.
+                    let part = |value: u8| (value as f32 * brightness + 0.5) as u8;
+                    let [r, g, b, a] = pixel.to_array();
+                    *pixel = Color32::from_rgba_premultiplied(
+                        r.saturating_add(part(red)),
+                        g.saturating_add(part(green)),
+                        b.saturating_add(part(blue)),
+                        a.saturating_add(part(255)),
+                    );
+                }
             }
         }
         ColorImage::new([WIDTH, HEIGHT], pixels)
     }
 }
 
+/// The most of weights, none of which is below zero, and zero of none.
+///
+/// Eight at a time: a plain fold has each step wait for the one before,
+/// and of half a million cells that was most of the making of a picture.
+fn most_of(weights: &[f32]) -> f32 {
+    let mut most = [0.0f32; 8];
+    let (chunks, rest) = weights.as_chunks::<8>();
+    for chunk in chunks {
+        for (most, &weight) in most.iter_mut().zip(chunk) {
+            if weight > *most {
+                *most = weight;
+            }
+        }
+    }
+    most.into_iter()
+        .chain(rest.iter().copied())
+        .fold(0.0, f32::max)
+}
+
 /// Draws a line into a layer. Its points are in divisions, from the left
 /// edge of the screen and from its vertical centre.
 ///
-/// Each cell the line passes gets one more, and no more than that however
+/// Each cell the line passes gets `pass` more, and no more than that however
 /// many points of the line are in it: or a trace would weigh more where its
 /// samples are close together. A trace goes from left to right, so what it
 /// passes of a column of cells is one stretch of it, from the highest point
 /// it has there to the lowest, and that is what is kept of it.
-fn draw(layer: &mut [f32], line: impl Iterator<Item = [f32; 2]>) {
+fn draw(layer: &mut [f32], line: impl Iterator<Item = [f32; 2]>, pass: f32) {
     let mut top = vec![f32::INFINITY; WIDTH];
     let mut bottom = vec![f32::NEG_INFINITY; WIDTH];
     let cell = |[x, y]: [f32; 2]| {
@@ -309,7 +374,7 @@ fn draw(layer: &mut [f32], line: impl Iterator<Item = [f32; 2]>) {
         let first = top.floor().max(0.0) as usize;
         let last = (bottom.floor() as usize).min(HEIGHT - 1);
         for row in first..=last {
-            layer[row * WIDTH + column] += 1.0;
+            layer[row * WIDTH + column] += pass;
         }
     }
 }
@@ -337,7 +402,7 @@ mod tests {
     fn weight(retained: &Retained, layer: usize, x_div: f32, y_div: f32) -> f32 {
         let column = (x_div * CELLS_PER_DIV as f32) as usize;
         let row = ((V_DIVS / 2.0 - y_div) * CELLS_PER_DIV as f32) as usize;
-        retained.layers[layer][row * WIDTH + column]
+        retained.layers[layer][row * WIDTH + column] * retained.left
     }
 
     fn alpha(image: &ColorImage, x_div: f32, y_div: f32) -> u8 {
@@ -398,7 +463,7 @@ mod tests {
     #[test]
     fn upright() {
         let mut layer = vec![0.0; WIDTH * HEIGHT];
-        draw(&mut layer, [[3.0, -1.0], [3.0, 1.0]].into_iter());
+        draw(&mut layer, [[3.0, -1.0], [3.0, 1.0]].into_iter(), 1.0);
         let column = 3 * CELLS_PER_DIV;
         let hits: f32 = (0..HEIGHT).map(|row| layer[row * WIDTH + column]).sum();
         // From one division below the centre to one above, both ends in.
@@ -539,6 +604,23 @@ mod tests {
         assert!(weight(&retained, 0, 6.0, 0.995) < LEFT_AT_END);
         assert!(alpha(&retained.image(false), 6.0, 0.995) <= 1);
         assert!(alpha(&retained.image(true), 6.0, 0.995) <= 5);
+
+        // Many captures later, through more than one making anew of what
+        // the cells hold: the last is whole, the first long gone.
+        for step in 0..2000 {
+            retained.add(
+                [&new],
+                false,
+                Retain::Secs1,
+                later(1.5 + step as f32 * 0.004),
+            );
+        }
+        assert!(weight(&retained, 0, 6.0, 0.995) < 1e-6);
+        let whole = weight(&retained, 0, 6.0, -1.005);
+        // What a trace every 4 ms adds up to, each fading: 1 / (1 - left).
+        let sum = 1.0 / (1.0 - LEFT_AT_END.powf(0.004));
+        assert!((whole / sum - 1.0).abs() < 0.01, "{} of {}", whole, sum);
+        assert_eq!(alpha(&retained.image(false), 6.0, -1.005), 255);
 
         // Five seconds are five times as long.
         let mut retained = Retained::default();

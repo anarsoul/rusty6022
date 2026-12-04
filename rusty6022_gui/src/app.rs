@@ -1183,7 +1183,10 @@ impl App {
         let options = egui::TextureOptions::LINEAR;
         if self.retained_changed || self.retained_texture.is_none() {
             let image = self.retained.image(self.retain_graded);
-            self.retained_most = self.retained.most();
+            // Only the legend of the graded picture tells it.
+            if self.retain_graded {
+                self.retained_most = self.retained.most();
+            }
             match &mut self.retained_texture {
                 Some(texture) => texture.set(image, options),
                 None => self.retained_texture = Some(ctx.load_texture("retained", image, options)),
