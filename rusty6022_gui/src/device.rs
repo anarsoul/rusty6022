@@ -525,7 +525,7 @@ impl Worker {
         let gone = error.is_device_gone()
             || self
                 .device
-                .as_ref()
+                .as_mut()
                 .and_then(|device| device.stop().err())
                 .is_some_and(|stop| stop.is_device_gone());
         if gone {
@@ -548,7 +548,7 @@ impl Worker {
     /// and stops its sampling if nothing is to be captured. Tells whether
     /// the device was told anything: that stops its sampling too.
     fn set_up(&mut self) -> Result<bool, Error> {
-        let (Some(device), Some(acquire)) = (&self.device, &self.acquire) else {
+        let (Some(device), Some(acquire)) = (&mut self.device, &self.acquire) else {
             return Ok(false);
         };
         let config = &acquire.config;
@@ -627,7 +627,7 @@ impl Worker {
             return Ok(());
         }
         self.set_up()?;
-        let Some(device) = &self.device else {
+        let Some(device) = &mut self.device else {
             return Ok(());
         };
         let config = &acquire.config;
@@ -639,7 +639,7 @@ impl Worker {
         let gross = protocol::gross_samples(net, channels);
         self.raw.resize(gross * channels, 0);
 
-        // One read for all of it: between two reads samples get lost.
+        // One read for all of it, with the time it takes and some.
         let secs = gross as f64 / config.sampling.raw_rate() as f64;
         device.start()?;
         self.sampling = true;
@@ -718,7 +718,7 @@ impl Worker {
     /// what is sent is the last screen of them, after every read.
     fn capture_roll(&mut self, acquire: &Acquire) -> Result<(), Error> {
         let told = self.set_up()?;
-        let Some(device) = &self.device else {
+        let Some(device) = &mut self.device else {
             return Ok(());
         };
         let config = &acquire.config;

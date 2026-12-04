@@ -1,11 +1,13 @@
 //! The device on the bus: finding it, giving it its firmware, and what it
 //! can be told once it runs that.
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rusb::{Device, DeviceHandle, GlobalContext};
+use nusb::transfer::{Bulk, ControlIn, ControlOut, ControlType, In, Recipient, TransferError};
+use nusb::{DeviceInfo, Endpoint, ErrorKind, Interface, MaybeFuture};
 
 use crate::calibration::{self, Calibration};
 use crate::firmware;
@@ -20,8 +22,17 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_millis(1000);
 const REENUMERATION_TIMEOUT: Duration = Duration::from_secs(8);
 const REENUMERATION_POLL: Duration = Duration::from_millis(100);
 
-const VENDOR_OUT: u8 = 0x40;
-const VENDOR_IN: u8 = 0xc0;
+/// The samples are read by so many transfers at once, each sent again as
+/// it comes back. One big transfer has gaps: in a block of 24 KB at 30 MS/s
+/// one is missed about every 20 KB, and 64 of 2 KB miss one in some MB.
+/// Measured with libusb on Linux, see the protocol document.
+const TRANSFERS: usize = 64;
+/// The most bytes a transfer is for, and the least: a packet.
+const TRANSFER_BYTES: usize = 2048;
+const PACKET_BYTES: usize = 512;
+/// A transfer is for about so many samples: one comes back only when it is
+/// full, and at slow rates a read would wait long for that.
+const TRANSFER_TIME: Duration = Duration::from_millis(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Model {
@@ -67,7 +78,12 @@ const RUNNING: [(u16, u16, Model); 2] = [
 pub enum Error {
     /// No device on the bus.
     NotFound,
-    Usb(rusb::Error),
+    /// Finding, opening or claiming the device failed.
+    Usb(nusb::Error),
+    /// A request or a read failed.
+    Transfer(TransferError),
+    /// A request had no answer, or a read no samples, in time.
+    Timeout,
     /// The firmware image is broken.
     Firmware(String),
     /// The device did not come back after it got its firmware.
@@ -79,11 +95,15 @@ pub enum Error {
 impl Error {
     /// Whether the device was unplugged.
     pub fn is_device_gone(&self) -> bool {
-        matches!(self, Error::Usb(rusb::Error::NoDevice))
+        match self {
+            Error::Usb(error) => error.kind() == ErrorKind::Disconnected,
+            Error::Transfer(error) => *error == TransferError::Disconnected,
+            _ => false,
+        }
     }
 
     pub fn is_timeout(&self) -> bool {
-        matches!(self, Error::Usb(rusb::Error::Timeout))
+        matches!(self, Error::Timeout)
     }
 }
 
@@ -91,13 +111,20 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::NotFound => write!(f, "no Hantek 6022 found"),
-            Error::Usb(rusb::Error::Access) => write!(
+            _ if self.is_device_gone() => write!(f, "the device is gone"),
+            Error::Usb(error) if error.kind() == ErrorKind::PermissionDenied => write!(
                 f,
                 "no permission to open the device: on Linux it needs a udev rule"
             ),
-            Error::Usb(rusb::Error::NoDevice) => write!(f, "the device is gone"),
-            Error::Usb(rusb::Error::Busy) => write!(f, "another program has the device"),
+            Error::Usb(error) if error.kind() == ErrorKind::Busy => {
+                write!(f, "another program has the device")
+            }
             Error::Usb(error) => write!(f, "USB: {}", error),
+            Error::Transfer(TransferError::Stall) => {
+                write!(f, "the device refused the request")
+            }
+            Error::Transfer(error) => write!(f, "USB: {}", error),
+            Error::Timeout => write!(f, "the device did not answer in time"),
             Error::Firmware(what) => write!(f, "firmware image: {}", what),
             Error::NotBack => write!(f, "the device did not come back with its firmware"),
             Error::CalFrequency(hz) => write!(f, "the calibration output can not do {} Hz", hz),
@@ -107,9 +134,19 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-impl From<rusb::Error> for Error {
-    fn from(error: rusb::Error) -> Self {
+impl From<nusb::Error> for Error {
+    fn from(error: nusb::Error) -> Self {
         Error::Usb(error)
+    }
+}
+
+impl From<TransferError> for Error {
+    fn from(error: TransferError) -> Self {
+        match error {
+            // What nusb makes of a timeout.
+            TransferError::Cancelled => Error::Timeout,
+            error => Error::Transfer(error),
+        }
     }
 }
 
@@ -121,54 +158,43 @@ pub enum Stage {
 }
 
 struct Found {
-    device: Device<GlobalContext>,
+    device: DeviceInfo,
     model: Model,
     /// The version of the firmware it runs, if it runs the open one.
     version: Option<u16>,
 }
 
-fn bcd(version: rusb::Version) -> u16 {
-    let part = |decimal: u8| (decimal / 10 * 16 + decimal % 10) as u16;
-    part(version.major()) << 8 | (version.minor() as u16) << 4 | version.sub_minor() as u16
-}
-
 /// Where a device is on the bus.
 struct Place {
-    bus: u8,
+    bus: String,
     address: u8,
     /// The ports from the root hub to it, if the system tells them.
-    ports: Option<Vec<u8>>,
+    ports: Vec<u8>,
 }
 
 impl Place {
-    fn of(device: &Device<GlobalContext>) -> Self {
+    fn of(device: &DeviceInfo) -> Self {
         Self {
-            bus: device.bus_number(),
-            address: device.address(),
-            ports: device.port_numbers().ok(),
+            bus: device.bus_id().to_owned(),
+            address: device.device_address(),
+            ports: device.port_chain().to_vec(),
         }
     }
 
     /// Whether `device` is what the one here came back as after it left
     /// the bus: on the same port, at another address. Until it leaves it
     /// is still at its own, and looks as it will when it is back.
-    fn came_back_as(&self, device: &Device<GlobalContext>) -> bool {
+    fn came_back_as(&self, device: &DeviceInfo) -> bool {
         let now = Self::of(device);
-        let same_port = match (&self.ports, &now.ports) {
-            (Some(was), Some(is)) => self.bus == now.bus && was == is,
-            _ => true,
-        };
-        same_port && (now.bus, now.address) != (self.bus, self.address)
+        let same_port = self.ports.is_empty() || now.ports.is_empty() || self.ports == now.ports;
+        same_port && (&now.bus, now.address) != (&self.bus, self.address)
     }
 }
 
 /// The first device on the bus of those `wanted` takes.
 fn find_where(wanted: impl Fn(&Found) -> bool) -> Result<Option<Found>, Error> {
-    for device in rusb::devices()?.iter() {
-        let Ok(descriptor) = device.device_descriptor() else {
-            continue;
-        };
-        let id = (descriptor.vendor_id(), descriptor.product_id());
+    for device in nusb::list_devices().wait()? {
+        let id = (device.vendor_id(), device.product_id());
         let of = |list: &[(u16, u16, Model)]| {
             list.iter()
                 .find(|(vendor, product, _)| (*vendor, *product) == id)
@@ -176,9 +202,9 @@ fn find_where(wanted: impl Fn(&Found) -> bool) -> Result<Option<Found>, Error> {
         };
         let found = if let Some(model) = of(&RUNNING) {
             Found {
+                version: Some(device.device_version()),
                 device,
                 model,
-                version: Some(bcd(descriptor.device_version())),
             }
         } else if let Some(model) = of(&LOADERS) {
             Found {
@@ -200,28 +226,44 @@ fn find() -> Result<Option<Found>, Error> {
     find_where(|_| true)
 }
 
-fn claim(device: &Device<GlobalContext>) -> Result<DeviceHandle<GlobalContext>, Error> {
-    let handle = device.open()?;
-    // Not all systems have kernel drivers to detach.
-    match handle.set_auto_detach_kernel_driver(true) {
-        Ok(()) | Err(rusb::Error::NotSupported) => {}
-        Err(error) => return Err(error.into()),
-    }
-    handle.claim_interface(0)?;
-    Ok(handle)
+/// The requests go through the interface and not the device: Windows has
+/// them only so.
+fn claim(device: &DeviceInfo) -> Result<Interface, Error> {
+    Ok(device.open().wait()?.detach_and_claim_interface(0).wait()?)
+}
+
+fn control_out(
+    interface: &Interface,
+    request: u8,
+    value: u16,
+    data: &[u8],
+    timeout: Duration,
+) -> Result<(), TransferError> {
+    interface
+        .control_out(
+            ControlOut {
+                control_type: ControlType::Vendor,
+                recipient: Recipient::Device,
+                request,
+                value,
+                index: 0,
+                data,
+            },
+            timeout,
+        )
+        .wait()
 }
 
 /// Writes the image into the RAM of the FX2 and lets it run. The request is
 /// one of the FX2 itself: it is there whatever the device runs.
-fn upload(device: &Device<GlobalContext>, image: &str) -> Result<(), Error> {
+fn upload(device: &DeviceInfo, image: &str) -> Result<(), Error> {
     let records = firmware::parse(image).map_err(Error::Firmware)?;
-    let handle = claim(device)?;
+    let interface = claim(device)?;
     let write = |address: u16, data: &[u8]| {
-        handle.write_control(
-            VENDOR_OUT,
+        control_out(
+            &interface,
             protocol::FIRMWARE_LOAD,
             address,
-            0,
             data,
             UPLOAD_TIMEOUT,
         )
@@ -234,7 +276,9 @@ fn upload(device: &Device<GlobalContext>, image: &str) -> Result<(), Error> {
     // The firmware leaves the bus as the first thing it does, to come back
     // as what it is: that may be before this request is answered.
     match write(protocol::CPUCS, &[0]) {
-        Ok(_) | Err(rusb::Error::Io | rusb::Error::NoDevice | rusb::Error::Pipe) => Ok(()),
+        Ok(()) | Err(TransferError::Disconnected | TransferError::Stall | TransferError::Fault) => {
+            Ok(())
+        }
         Err(error) => Err(error.into()),
     }
 }
@@ -245,8 +289,49 @@ fn is_current(found: &Found) -> bool {
         .is_some_and(|version| version >= firmware::VERSION)
 }
 
+/// The transfers out on the endpoint of the samples, and what came back of
+/// them that no read took yet.
+struct Samples {
+    endpoint: Endpoint<Bulk, In>,
+    rest: VecDeque<u8>,
+    /// Samples a second of each channel, as the device was told, if it was.
+    rate: Option<u32>,
+    channels: u8,
+}
+
+impl Samples {
+    /// Sends out the transfers, of a size for the rate.
+    fn fill(&mut self) {
+        let bytes = self.rate.map_or(TRANSFER_BYTES, |rate| {
+            transfer_bytes(rate as f64 * self.channels as f64 * TRANSFER_TIME.as_secs_f64())
+        });
+        while self.endpoint.pending() < TRANSFERS {
+            let buffer = self.endpoint.allocate(bytes);
+            self.endpoint.submit(buffer);
+        }
+    }
+
+    /// Takes back all transfers and forgets what came: it is of a sampling
+    /// that ended.
+    fn cancel(&mut self) {
+        self.endpoint.cancel_all();
+        while self.endpoint.pending() > 0 {
+            if self.endpoint.wait_next_complete(UPLOAD_TIMEOUT).is_none() {
+                log::warn!("a cancelled read did not come back");
+            }
+        }
+        self.rest.clear();
+    }
+}
+
+/// A whole number of packets, at least one, at most [`TRANSFER_BYTES`].
+fn transfer_bytes(bytes: f64) -> usize {
+    (bytes as usize / PACKET_BYTES * PACKET_BYTES).clamp(PACKET_BYTES, TRANSFER_BYTES)
+}
+
 pub struct Hantek6022 {
-    handle: DeviceHandle<GlobalContext>,
+    interface: Interface,
+    samples: Samples,
     model: Model,
     version: u16,
     serial: String,
@@ -291,11 +376,14 @@ impl Hantek6022 {
 
         // Right after it is back the device may not be ready to be opened.
         let deadline = Instant::now() + Duration::from_secs(2);
-        let handle = loop {
+        let interface = loop {
             match claim(&found.device) {
-                Ok(handle) => break handle,
-                Err(Error::Usb(rusb::Error::Access | rusb::Error::Busy | rusb::Error::Io))
-                    if Instant::now() < deadline =>
+                Ok(interface) => break interface,
+                Err(Error::Usb(error))
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::PermissionDenied | ErrorKind::Busy | ErrorKind::Other
+                    ) && Instant::now() < deadline =>
                 {
                     thread::sleep(REENUMERATION_POLL)
                 }
@@ -303,13 +391,16 @@ impl Hantek6022 {
             }
         };
 
-        let descriptor = found.device.device_descriptor()?;
-        let serial = descriptor
-            .serial_number_string_index()
-            .and_then(|index| handle.read_string_descriptor_ascii(index).ok())
-            .unwrap_or_default();
+        let serial = found.device.serial_number().unwrap_or_default().to_owned();
+        let samples = Samples {
+            endpoint: interface.endpoint::<Bulk, In>(protocol::ENDPOINT)?,
+            rest: VecDeque::new(),
+            rate: None,
+            channels: 2,
+        };
         let mut device = Self {
-            handle,
+            interface,
+            samples,
             model: found.model,
             version: found.version.unwrap_or(firmware::VERSION),
             serial,
@@ -340,45 +431,55 @@ impl Hantek6022 {
     /// A request of the firmware with a byte of data. Every one of them
     /// stops the sampling: it is to be started again after.
     ///
-    /// The device refuses a byte it can do nothing with: that is a `Pipe`
-    /// error.
-    fn request(&self, request: u8, byte: u8) -> Result<(), Error> {
+    /// The device refuses a byte it can do nothing with: that is a stall.
+    fn request(&mut self, request: u8, byte: u8) -> Result<(), Error> {
+        // What is read after it would be cut short by it: the device ends
+        // what it sends with the packet it has.
+        self.samples.cancel();
         let mut attempt = 0;
         loop {
             attempt += 1;
-            match self
-                .handle
-                .write_control(VENDOR_OUT, request, 0, 0, &[byte], CONTROL_TIMEOUT)
+            match control_out(&self.interface, request, 0, &[byte], CONTROL_TIMEOUT)
+                .map_err(Error::from)
             {
-                Ok(_) => return Ok(()),
-                Err(rusb::Error::Timeout) if attempt < CONTROL_ATTEMPTS => {
+                Ok(()) => return Ok(()),
+                Err(Error::Timeout) if attempt < CONTROL_ATTEMPTS => {
                     log::warn!("request {:#04x} timed out, once more", request);
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             }
         }
     }
 
     fn read_calibration(&self) -> Result<Calibration, Error> {
-        let mut bytes = [0u8; calibration::LENGTH];
-        let read = self.handle.read_control(
-            VENDOR_IN,
-            protocol::EEPROM,
-            calibration::ADDRESS,
-            0,
-            &mut bytes,
-            CONTROL_TIMEOUT,
-        )?;
-        if read != bytes.len() {
-            log::warn!("calibration: {} bytes of {}", read, bytes.len());
+        let bytes = self
+            .interface
+            .control_in(
+                ControlIn {
+                    control_type: ControlType::Vendor,
+                    recipient: Recipient::Device,
+                    request: protocol::EEPROM,
+                    value: calibration::ADDRESS,
+                    index: 0,
+                    length: calibration::LENGTH as u16,
+                },
+                CONTROL_TIMEOUT,
+            )
+            .wait()?;
+        let Ok(bytes) = <[u8; calibration::LENGTH]>::try_from(bytes.as_slice()) else {
+            log::warn!(
+                "calibration: {} bytes of {}",
+                bytes.len(),
+                calibration::LENGTH
+            );
             return Ok(Calibration::default());
-        }
+        };
         log::debug!("calibration: {:02x?}", bytes);
         Ok(Calibration::from_eeprom(&bytes))
     }
 
     /// Sets the gain of a channel, 0 or 1, to that of a scale.
-    pub fn set_scale(&self, channel: usize, scale: Scale) -> Result<(), Error> {
+    pub fn set_scale(&mut self, channel: usize, scale: Scale) -> Result<(), Error> {
         let request = if channel == 0 {
             protocol::SET_GAIN_CH1
         } else {
@@ -388,19 +489,26 @@ impl Hantek6022 {
     }
 
     /// Sets the rate of each channel, by its byte: see `protocol::RATES`.
-    pub fn set_sample_rate(&self, id: u8) -> Result<(), Error> {
-        self.request(protocol::SET_SAMPLE_RATE, id)
+    pub fn set_sample_rate(&mut self, id: u8) -> Result<(), Error> {
+        self.request(protocol::SET_SAMPLE_RATE, id)?;
+        self.samples.rate = protocol::RATES
+            .iter()
+            .find(|(byte, _)| *byte == id)
+            .map(|(_, rate)| *rate);
+        Ok(())
     }
 
     /// One channel, which is channel 1, or both. There is no channel 2
     /// alone: it is both, with every other byte left out.
-    pub fn set_channels(&self, channels: u8) -> Result<(), Error> {
-        self.request(protocol::SET_CHANNELS, channels.clamp(1, 2))
+    pub fn set_channels(&mut self, channels: u8) -> Result<(), Error> {
+        self.request(protocol::SET_CHANNELS, channels.clamp(1, 2))?;
+        self.samples.channels = channels.clamp(1, 2);
+        Ok(())
     }
 
     /// Does something only on a device modified for AC coupling. Others are
     /// DC whatever they are told.
-    pub fn set_coupling(&self, ch1_dc: bool, ch2_dc: bool) -> Result<(), Error> {
+    pub fn set_coupling(&mut self, ch1_dc: bool, ch2_dc: bool) -> Result<(), Error> {
         self.request(
             protocol::SET_COUPLING,
             protocol::coupling_byte(ch1_dc, ch2_dc),
@@ -409,7 +517,7 @@ impl Hantek6022 {
 
     /// Sets the square on the calibration output to the nearest frequency
     /// it can have, and tells which that is.
-    pub fn set_cal_frequency(&self, hz: u32) -> Result<u32, Error> {
+    pub fn set_cal_frequency(&mut self, hz: u32) -> Result<u32, Error> {
         let (byte, set) = protocol::cal_frequency_byte(hz).ok_or(Error::CalFrequency(hz))?;
         self.request(protocol::SET_CAL_FREQUENCY, byte)?;
         Ok(set)
@@ -417,25 +525,54 @@ impl Hantek6022 {
 
     /// Empties what is waiting to be read and starts to sample. What is
     /// read next begins with channel 1.
-    pub fn start(&self) -> Result<(), Error> {
-        self.request(protocol::START_STOP, 1)
+    pub fn start(&mut self) -> Result<(), Error> {
+        self.request(protocol::START_STOP, 1)?;
+        // At once: the FIFO of the device is full after 2048 bytes, and
+        // what comes while it is full is lost.
+        self.samples.fill();
+        Ok(())
     }
 
-    pub fn stop(&self) -> Result<(), Error> {
+    pub fn stop(&mut self) -> Result<(), Error> {
         self.request(protocol::START_STOP, 0)
     }
 
-    /// Reads samples: bytes of 0 to 255 with 128 for 0 V, those of channel
-    /// 1 and 2 in turn if it is both. Tells how many there were; with a
-    /// timeout that is all that came until then.
+    /// Reads samples of the sampling `start` began: bytes of 0 to 255 with
+    /// 128 for 0 V, those of channel 1 and 2 in turn if it is both. Tells
+    /// how many there were; with a timeout that is all that came until
+    /// then, and none is a `Timeout`.
     ///
-    /// Ask for a multiple of 512, the size of a packet. Samples that are
-    /// not read in time are lost and nothing tells: one long read has no
-    /// gaps where many short ones may.
-    pub fn read(&self, samples: &mut [u8], timeout: Duration) -> Result<usize, Error> {
-        Ok(self
-            .handle
-            .read_bulk(protocol::ENDPOINT, samples, timeout)?)
+    /// Reads one after another have no gaps between them as long as they
+    /// come in time: the transfers stay out between them. Samples that are
+    /// not read in time are lost and nothing tells.
+    pub fn read(&mut self, samples: &mut [u8], timeout: Duration) -> Result<usize, Error> {
+        let deadline = Instant::now() + timeout;
+        let queue = &mut self.samples;
+        let mut got = queue.rest.len().min(samples.len());
+        for (to, from) in samples.iter_mut().zip(queue.rest.drain(..got)) {
+            *to = from;
+        }
+        while got < samples.len() {
+            if queue.endpoint.pending() == 0 {
+                // Not started: nothing will come.
+                break;
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            let Some(completion) = queue.endpoint.wait_next_complete(left) else {
+                break;
+            };
+            completion.status?;
+            let data = &completion.buffer[..];
+            let take = data.len().min(samples.len() - got);
+            samples[got..got + take].copy_from_slice(&data[..take]);
+            queue.rest.extend(&data[take..]);
+            got += take;
+            queue.endpoint.submit(completion.buffer);
+        }
+        if got == 0 && !samples.is_empty() {
+            return Err(Error::Timeout);
+        }
+        Ok(got)
     }
 
     /// The time to give a read of so many bytes, as OpenHantek has it.
@@ -448,7 +585,6 @@ impl Drop for Hantek6022 {
     fn drop(&mut self) {
         // The LED of the device tells whether it samples.
         let _ = self.stop();
-        let _ = self.handle.release_interface(0);
     }
 }
 
@@ -457,9 +593,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn versions() {
-        assert_eq!(bcd(rusb::Version::from_bcd(0x0210)), 0x0210);
-        assert_eq!(bcd(rusb::Version::from_bcd(0x0204)), 0x0204);
-        assert_eq!(bcd(rusb::Version::from_bcd(0x1234)), 0x1234);
+    fn transfers() {
+        // 30 MS/s: a millisecond is 30000 bytes.
+        assert_eq!(transfer_bytes(30_000.0), TRANSFER_BYTES);
+        // 1 MS/s of two channels: two KB.
+        assert_eq!(transfer_bytes(2000.0), 1536);
+        // 20 kS/s: 20 bytes, still a packet.
+        assert_eq!(transfer_bytes(20.0), PACKET_BYTES);
     }
 }

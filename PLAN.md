@@ -443,3 +443,63 @@ three of four with two channels, and nearly all go when the read is many
 small transfers that wait in the queue. Not done here: it needs the async
 transfers of libusb, which rusb does not have, so another crate or unsafe
 code of our own.
+
+## Queued reads with nusb
+
+Many small transfers waiting at once all but end the gaps in a block. rusb
+has no async transfers; nusb has them, in pure Rust, on Linux, Windows
+(WinUSB, as libusb needs too) and macOS. Two USB crates on one device do
+not go, so the library moves to nusb whole, and libusb goes from the build.
+
+The early jump is there whatever is done, and its 4096 bytes are dropped
+anyway: the transfers need not wait before the start. Sent after it there
+is nothing old to tell from the new, and no stop and drain before each
+block.
+
+- [x] 1. The scratch grabber on nusb: one big transfer, 64 of 2 KB sent
+      before the start (stopped and drained), and the same sent right
+      after it. 300 blocks of each at 30, 24 and 15 MS/s. Wanted: no jump
+      at or after 4096 bytes from the start that the old way did not have,
+      and the gaps later on as rare as with libusb. And the library as it
+      is now, `start` and `read`, as the GUI has them:
+
+| way                      | rate       | jump before 4096 (2048, 2560, 3072) | later, per 100 KB | blocks without |
+|--------------------------|------------|-------------------------------------|-------------------|----------------|
+| one big transfer         | 30 MS/s    | 274 (274, 15, 6)                    | 1.77              | 21             |
+| 64 x 2 KB before start   | 30 MS/s    | 96 (40, 54, 7)                      | 0                 | 204            |
+| 64 x 2 KB after start    | 30 MS/s    | 272 (268, 29, 3)                    | 0.02              | 28             |
+| the library              | 30 MS/s    | 267 (265, 14, 3)                    | 0                 | 33             |
+| one big transfer         | 24 MS/s    | 268 (268, 9, 0)                     | 3.67              | 24             |
+| 64 x 2 KB before start   | 24 MS/s    | 65 (38, 27, 0)                      | 0                 | 235            |
+| 64 x 2 KB after start    | 24 MS/s    | 222 (222, 6, 0)                     | 0                 | 78             |
+| the library              | 24 MS/s    | 218 (217, 9, 0)                     | 0                 | 82             |
+| one big transfer         | 15 MS/s x2 | 246 (245, 14, 0)                    | 5.67              | 25             |
+| 64 x 2 KB before start   | 15 MS/s x2 | 69 (36, 33, 6)                      | 0.01              | 231            |
+| 64 x 2 KB after start    | 15 MS/s x2 | 251 (246, 18, 3)                    | 0                 | 49             |
+| the library              | 15 MS/s x2 | 256 (250, 23, 0)                    | 0                 | 44             |
+
+      Sent after the start, the transfers give the early jumps as before,
+      never past 3072, and no gaps later: in the 900 blocks of the library
+      none. Before the start would make the early jumps rarer, which is of
+      no use with 4096 bytes dropped, and costs a stop and a drain that
+      waits for its timeout every block.
+- [x] 2. Lib: `rusb` for `nusb`: finding the device, the firmware upload,
+      the requests, the calibration, the serial. `read` keeps a queue of
+      small transfers out until the block is full and cancels the rest;
+      the size and number from 1. Errors as before: device gone, timeout.
+      `start` sends them, `read` sends each again, a request takes them
+      back. A transfer is of about a millisecond of samples, 512 to 2048
+      bytes: one comes back only when full, and at 20 kS/s 2 KB would be
+      100 ms. What talks to the device takes `&mut self`: an endpoint of
+      nusb is used so.
+- [x] 3. GUI: what it uses of the library stays; the roll reads through the
+      queue too, which then is kept out between reads, so that nothing is
+      lost between them.
+- [x] 4. CI and README: no libusb to install or build. The protocol
+      document and AGENTS.md: reads are queued, and why.
+- [x] 5. Checked on the device: probe, the grabber's numbers through the
+      library, the GUI under xvfb with `--run`, unplugging while it runs.
+      Done: the probe, with the firmware uploaded through nusb after a
+      plug-in; the library's blocks, in the table of 1; the GUI at 500
+      ns/div, 170.9 captures/s where the build with rusb has 165.6, and
+      rolling at 200 ms/div. Unplugged while it ran, by the user.

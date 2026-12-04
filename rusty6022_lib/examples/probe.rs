@@ -11,7 +11,7 @@ use rusty6022_lib::{Hantek6022, Scale};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let reload = std::env::args().any(|argument| argument == "--reload");
-    let device = Hantek6022::open_with(reload, |stage| println!("{:?}", stage))?;
+    let mut device = Hantek6022::open_with(reload, |stage| println!("{:?}", stage))?;
     println!(
         "{}, firmware {:04x}, serial {}",
         device.model().name(),
@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scale = Scale::V1;
     // 1 ms per division.
     let sampling = sampling_for(10e-3, 10_000, 2);
-    let calibration = device.calibration();
+    let calibration = device.calibration().clone();
     for channel in 0..2 {
         println!(
             "CH{}: 0 V is {:.2}, gain {:.3}",

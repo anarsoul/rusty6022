@@ -212,7 +212,9 @@ bulk read N bytes from 0x86                       # one big transfer
 - The gaps later in a block are not rare with one big transfer: in about half of 24 KB blocks at 24 or 30 MS/s
   with one channel, three of four 44 KB blocks at 15 MS/s with two; 5 to 8 per 100 KB. Many small transfers
   in the queue at once all but end them: 64 of 2 KB or 4 KB give 0.01 to 0.12 per 100 KB, 16 KB ones 1.5, 64 KB
-  ones 3 to 5.5. One transfer read after another still has a gap between them.
+  ones 3 to 5.5. One transfer read after another still has a gap between them. With nusb on Linux the same:
+  one big transfer 1.8 to 5.7 per 100 KB, 64 transfers of 2 KB sent right after `E3 01` none in 900 blocks.
+  Sent after the start they leave the jumps of the first 4096 bytes as with one transfer, and no later ones.
 - Block size: with `net = 20000 * oversampling` wanted samples per channel the host requests
   `gross = ((net + 1024) / 1024 + 2) * 1024` samples (integer division) times the channel count in bytes,
   i.e. a multiple of 1024 so that the transfer ends on a full USB packet, and drops the first `gross - net`.
@@ -333,7 +335,8 @@ firmware again. Do the bulk reads in a dedicated thread; a large pending bulk re
 setting changes (OpenHantek restarts the block on gain, rate, coupling or channel count changes).
 
 Rust notes: `rusb` (libusb binding) or `nusb` (pure Rust) cover everything used here (control, bulk,
-string descriptors, hotplug/enumeration); the hex files can be embedded with `include_str!` and parsed with
+string descriptors, hotplug/enumeration), but only `nusb` has transfers that wait in a queue, which the
+reads need (section 5.2); the hex files can be embedded with `include_str!` and parsed with
 the `ihex` crate or about 30 lines of code.
 
 ## 8. AC/DC coupling hardware modification

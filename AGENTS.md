@@ -77,8 +77,10 @@ What it does that is not obvious; the protocol document has the rest.
   of an ADC that has not settled: they are dropped. So are the first 4096
   bytes, whatever the channels: samples are often missing after the first
   2048 bytes, and now and then after 2560.
-- Samples that are not read in time are lost and nothing tells. One long
-  read has no gaps where many short ones may: a block is one read.
+- Samples that are not read in time are lost and nothing tells. One big
+  transfer has gaps as well; many small ones waiting at once have next to
+  none. `start` sends them out, `read` sends each out again as it comes
+  back, and every request takes them back.
 - More than 30 MS/s with one channel or 15 MS/s with two does not get
   through USB. There is no channel 2 alone.
 - A request with a byte the firmware does not know fails with a pipe error.
@@ -99,8 +101,8 @@ All of them are to pass, without warnings, before a change is done.
 
 `.github/workflows/ci.yml` runs the format check, clippy with warnings as
 errors and the tests on every push, and builds the program for Linux,
-Windows and macOS as artifacts. Outside Linux `LIBUSB_1.0_NO_PKG_CONFIG`
-makes libusb1-sys build its own libusb into the program.
+Windows and macOS as artifacts. USB is nusb, all Rust: there is no libusb
+to install or build.
 
 The tests need no device. What talks to the device can only be checked with
 one: say so when a change was not tried on hardware.

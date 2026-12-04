@@ -15,12 +15,12 @@ USB oscilloscopes, in Rust, for the open firmware of
 
     cargo run --release -p rusty6022_gui
 
-It needs Rust 1.88 or newer and libusb 1.0.
+It needs Rust 1.88 or newer, and no library of the system: USB is done by
+[nusb](https://crates.io/crates/nusb), in Rust.
 
 Every push to GitHub builds the program for Linux, Windows and macOS: they
-are the artifacts of the run, under `Actions`. The one for Linux uses the
-libusb of the system; the others have their own built in. On Windows libusb
-gets at the device only through the WinUSB driver: the driver of
+are the artifacts of the run, under `Actions`. On Windows the program gets
+at the device only through the WinUSB driver: the driver of
 OpenHantek6022 is one, or [Zadig](https://zadig.akeo.ie) installs it, for
 the device without its firmware and again for the one with it. On macOS the
 program is not signed, and one that was downloaded has to be let out of
