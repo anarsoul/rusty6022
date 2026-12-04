@@ -209,11 +209,19 @@ pub fn sampling_for(secs: f64, most: u32, channels: u8) -> Sampling {
         .unwrap_or(SAMPLINGS[0])
 }
 
-/// What comes first after a start is of an ADC that has not settled: so many
-/// samples of each channel are to be asked for to have `net` good ones at
-/// the end. A multiple of 1024, for the transfer to end with a full packet.
-pub fn gross_samples(net: usize) -> usize {
-    ((net + 1024) / 1024 + 2) * 1024
+/// Bytes of all channels together that are of no use after a start. The
+/// ADC has not settled in them, and what comes after the first 2048 bytes,
+/// four packets, is not next to them: in most blocks samples are missing
+/// there, in some after the fifth packet too, seldom after the sixth. It
+/// is in bytes and not in samples: with one channel 2048 samples are not
+/// enough.
+pub const SETTLE_BYTES: usize = 4096;
+
+/// How many samples of each channel of `channels` are to be asked for to
+/// have `net` good ones at the end, after [`SETTLE_BYTES`]. A multiple of
+/// 1024, for the transfer to end with a full packet.
+pub fn gross_samples(net: usize, channels: usize) -> usize {
+    (net + SETTLE_BYTES.div_ceil(channels.max(1))).div_ceil(1024) * 1024
 }
 
 /// The frequencies of the square on the calibration output that are offered,
@@ -296,8 +304,17 @@ mod tests {
 
     #[test]
     fn blocks() {
-        // The example of section 5.2.
-        assert_eq!(gross_samples(20_000), 22_528);
+        // The example of section 5.2: two channels.
+        assert_eq!(gross_samples(20_000, 2), 22_528);
+        // With one channel more samples go for the same bytes.
+        assert_eq!(gross_samples(20_000, 1), 24_576);
+        for channels in 1..=2 {
+            for net in [1, 1024, 20_000, 200_000] {
+                let gross = gross_samples(net, channels);
+                assert_eq!(gross % 1024, 0);
+                assert!((gross - net) * channels >= SETTLE_BYTES);
+            }
+        }
     }
 
     #[test]

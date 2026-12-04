@@ -195,6 +195,12 @@ bulk read N bytes from 0x86                       # one big transfer
   throughput limit), but consecutive blocks are **not** contiguous in time.
 - The first samples after a start are garbage/unsettled (ADC start-up). OpenHantek requests at least 1024 and
   typically 2048+ extra samples and drops them from the start of the block.
+- What follows the first 2048 bytes (four packets) of a block is not contiguous with them: measured on a
+  DSO-6022BE with a PDM signal, the samples jump there in about three blocks of four, after the fifth packet in
+  up to one of ten (more at 30 MS/s), seldom after the sixth, at 24 and 30 MS/s with one channel and at 15 MS/s
+  with two alike. It is counted in bytes, not samples: OpenHantek's 2528 dropped samples are past it with two
+  channels (5056 bytes), not with one (2528 bytes). Dropping 4096 bytes is enough. The jumps later in a block,
+  at packet boundaries too, are the occasional bulk gaps of section 2.
 - Block size: with `net = 20000 * oversampling` wanted samples per channel the host requests
   `gross = ((net + 1024) / 1024 + 2) * 1024` samples (integer division) times the channel count in bytes,
   i.e. a multiple of 1024 so that the transfer ends on a full USB packet, and drops the first `gross - net`.

@@ -44,10 +44,6 @@ const WINDOW_BUSY_PAUSE: Duration = Duration::from_millis(2);
 /// once, and what then needs another frame asks for it itself.
 const REPAINT_DELAY: Duration = Duration::from_millis(1);
 
-/// Samples of each channel that are dropped after a start when the samples
-/// are shown as they come: the ADC has not settled.
-const ROLL_SETTLE_SAMPLES: usize = 2048;
-
 /// A read of rolling samples is to take about this long: the screen moves
 /// on so often.
 const ROLL_READ_SECS: f64 = 0.04;
@@ -307,7 +303,7 @@ struct Roll {
     channels: usize,
     acquisition: Acquisition,
     order: u8,
-    /// Bytes still to drop: see [`ROLL_SETTLE_SAMPLES`].
+    /// Bytes still to drop: see [`protocol::SETTLE_BYTES`].
     settling: usize,
     /// Bytes read that are not a sample of every channel yet.
     rest: Vec<u8>,
@@ -329,7 +325,7 @@ impl Roll {
             channels,
             acquisition: config.acquisition,
             order: config.order,
-            settling: ROLL_SETTLE_SAMPLES * channels,
+            settling: protocol::SETTLE_BYTES.div_ceil(channels) * channels,
             rest: Vec::new(),
             decimators: (0..channels)
                 .map(|_| Decimator::new(config.acquisition, config.order, ratio))
@@ -640,7 +636,7 @@ impl Worker {
         let decimator = || Decimator::new(config.acquisition, config.order, oversampling);
         // The filter of Hi-res drops its first samples: more are read.
         let net = decimator().raw_for(BLOCK_SAMPLES);
-        let gross = protocol::gross_samples(net);
+        let gross = protocol::gross_samples(net, channels);
         self.raw.resize(gross * channels, 0);
 
         // One read for all of it: between two reads samples get lost.
@@ -653,7 +649,7 @@ impl Worker {
             return Ok(());
         }
 
-        // What comes first is of an ADC that has not settled.
+        // What comes first is of no use: see `protocol::SETTLE_BYTES`.
         let good = &self.raw[(gross - net) * channels..];
         let mut clipped = [false; 2];
         let mut volts: [Volts; 2] = Default::default();

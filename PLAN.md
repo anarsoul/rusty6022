@@ -346,3 +346,38 @@ The window thread, % of a core, 12 s each, three runs:
 
 What is left of retention is `Retained::add` (about 10 % of the window
 thread), the rest of `image`, and the texture sent to the GPU (about 4 %).
+
+## The start of a block, in bytes
+
+On a PDM signal (a 4 MHz bit clock), 500 ns/div, one channel at 30 MS/s,
+graded retention showed now and then a trace off the others. Not at 15 MS/s
+with two channels. Blocks read raw from a DSO-6022BE, 300 of each, and the
+phase of the bit clock followed through each: it jumps where samples are
+missing, and the jumps are at the ends of USB packets.
+
+| bytes from the start | 30 MS/s, 1 ch | 24 MS/s, 1 ch | 15 MS/s, 2 ch |
+|----------------------|---------------|---------------|---------------|
+| 2048                 | 228           | 220           | 202           |
+| 2560                 | 24            | 7             | 10            |
+| 3072                 | 4             | 0             | 0             |
+| 3584 to 7680         | 0             | 0             | 0             |
+| each 512 later, about| 7             | 7             | 10            |
+
+What comes first after a start is not next to what follows it, counted in
+bytes and not in samples. The samples dropped are 2528 of each channel:
+5056 bytes with two channels, past all of it, but 2528 with one, and the
+jump at 2560 then comes 32 samples into the block: at 500 ns/div about one
+division, right where the trigger is put. The jumps later in a block are
+rarer and far from the screen; they are the gaps the protocol document
+tells of, and nothing is done about them here.
+
+- [x] 1. Lib: `protocol::SETTLE_BYTES`, 4096: what is dropped after a
+      start, of all channels together. `gross_samples` takes the channels
+      and drops at least that; with two channels it asks for as many as
+      before. The roll drops the same bytes.
+- [x] 2. The protocol document and AGENTS.md: what the start of a block
+      is.
+- [x] 3. Checked on the device: no jumps in the first samples kept, at
+      30 MS/s with one channel. 600 blocks more: jumps after 2048 bytes in
+      433, after 2560 in 25, after 3072 in 6, and none in the first 1024
+      samples kept.

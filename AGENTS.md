@@ -74,7 +74,9 @@ What it does that is not obvious; the protocol document has the rest.
   them a new start is needed. The worker keeps track of what the device was
   told and tells it only what changed.
 - A start empties what waits to be read, and the first samples after it are
-  of an ADC that has not settled: they are dropped.
+  of an ADC that has not settled: they are dropped. So are the first 4096
+  bytes, whatever the channels: samples are often missing after the first
+  2048 bytes, and now and then after 2560.
 - Samples that are not read in time are lost and nothing tells. One long
   read has no gaps where many short ones may: a block is one read.
 - More than 30 MS/s with one channel or 15 MS/s with two does not get

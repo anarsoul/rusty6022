@@ -37,7 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("calibration output: {} Hz", device.set_cal_frequency(1000)?);
 
     let net = 20_000 * sampling.oversampling as usize;
-    let gross = gross_samples(net);
+    let gross = gross_samples(net, 2);
     let mut block = vec![0u8; gross * 2];
     device.start()?;
     let timeout = Hantek6022::read_timeout(block.len());
