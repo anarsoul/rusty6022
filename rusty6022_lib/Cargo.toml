@@ -1,0 +1,10 @@
+[package]
+name = "rusty6022_lib"
+description = "Library to interface with Hantek 6022BE/BL oscilloscopes running the open firmware"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0"
+
+[dependencies]
+log = "0.4"
+rusb = "0.9"

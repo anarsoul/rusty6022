@@ -1,0 +1,119 @@
+# Rusty6022: notes for agents
+
+A scope for the Hantek DSO-6022BE / 6022BL / Voltcraft DSO-2020 with the
+open firmware of Ho-Ro: a library that talks to the device over USB and a
+GUI on top of it. `docs/hantek6022_protocol.md` is what is known of the
+device; read it before touching the library. `PLAN.md` is the plan the
+project was made by.
+
+## Layout
+
+A cargo workspace of two crates, edition 2024.
+
+### rusty6022_lib
+
+No UI, no threads.
+
+- `firmware.rs`: the Intel HEX images of the firmware, in `firmware/`, and
+  their parser. `VERSION` belongs to the images: change them together.
+- `protocol.rs`: the numbers of the protocol. `Scale`, the eight scales of
+  the four gains; `RATES`, the rates the firmware knows by their byte;
+  `SAMPLINGS` and `sampling_for`, the rates in use and how many samples of
+  the device make one; the bytes of the calibration output and the coupling.
+- `calibration.rs`: `Calibration`, the 80 bytes of the EEPROM decoded, and
+  volts from samples.
+- `device.rs`: `Hantek6022`. `open` finds the device, uploads the firmware
+  if it has none or an older one, waits for it to come back and reads the
+  calibration. Then one method for each request, and `read` for the samples.
+- `examples/probe.rs`: opens the device and reads a block, to see that the
+  library and a device get along. `--reload` uploads the firmware first.
+
+### rusty6022_gui
+
+Ported from `hanteker_gui` of hanteker; what is the same there is best kept
+the same.
+
+- `main.rs`: starts eframe with the remembered window size and the icon,
+  takes `--connect`, `--run` and `--auto`. `assets/`: the icon, as SVG and
+  made from it as PNG and ICO, and the desktop entry for Linux.
+- `device.rs`: the worker thread. It alone owns the USB device; the UI sends
+  it `Command`s and gets `Event`s over channels, and never blocks on USB. It
+  makes `Frame`s of what it reads: blocks with the trigger found in them, or
+  the last screen of the samples that roll. Volts at the inputs, no probe,
+  no position.
+- `trigger.rs`: finding the trigger in the samples.
+- `settings.rs`: `Settings`, what the controls show, and `config`, what the
+  worker is told of them. `TimeScale`, the time bases.
+- `app.rs`: `App`, the window: controls, keys, status bar, the views, and
+  `Auto`.
+- `screen.rs`: `decode` makes the traces of a frame as the settings have
+  them on the screen; drawing of the screen, traces, markers, cursors, and
+  of the XY and spectrum graphs. sin(x)/x interpolation.
+- `retain.rs`: the traces of past captures, kept as a picture of how often
+  each place of the screen was passed.
+- `measure.rs`: measurements from the samples. `analysis.rs`: math trace
+  and spectrum. `export.rs`: CSV and PNG. `state.rs`: what is remembered
+  between runs, in `rusty6022/gui.conf` of the user's configuration folder.
+
+`README.md` tells what the GUI does as its user sees it. Keep it true when
+the behaviour changes.
+
+## The device
+
+What it does that is not obvious; the protocol document has the rest.
+
+- It has no firmware of its own. After every plug-in it is `04b4:6022` (BE),
+  `04b4:602a` (BL) or `04b4:2020` (DSO-2020) and gets the image written into
+  its RAM; it then leaves the bus and comes back as `04b5:6022` or
+  `04b5:602a`. The upload request is of the chip, not of the firmware: it
+  works whatever the device runs.
+- Every request stops the sampling, the harmless ones too. After any of
+  them a new start is needed. The worker keeps track of what the device was
+  told and tells it only what changed.
+- A start empties what waits to be read, and the first samples after it are
+  of an ADC that has not settled: they are dropped.
+- Samples that are not read in time are lost and nothing tells. One long
+  read has no gaps where many short ones may: a block is one read.
+- More than 30 MS/s with one channel or 15 MS/s with two does not get
+  through USB. There is no channel 2 alone.
+- A request with a byte the firmware does not know fails with a pipe error.
+- The EEPROM holds the calibration and, in its first eight bytes, what the
+  device is to the bus. Nothing here writes to it, and nothing should
+  without the user asking for exactly that.
+- Whether it has the AC modification the device can not tell.
+
+## Building and checking
+
+    cargo build --workspace
+    cargo test --workspace
+    cargo clippy --workspace --all-targets
+    cargo fmt --all
+    cargo build --release --workspace
+
+All of them are to pass, without warnings, before a change is done.
+
+The tests need no device. What talks to the device can only be checked with
+one: say so when a change was not tried on hardware.
+
+## Working with the device
+
+- Tested with a DSO-6022BE on Linux.
+- Only one program can have the device. See that no `rusty6022` or
+  OpenHantek of the user is running before using it.
+- `cargo run -p rusty6022_lib --example probe` tells whether the library
+  and the device get along.
+- The GUI can be looked at without a display under `xvfb-run`, and with the
+  device: `rusty6022 --run` captures without anything being clicked, the
+  settings it starts with can be put into `gui.conf` before, and
+  `XDG_CONFIG_HOME` keeps that away from the user's own.
+
+## Conventions
+
+- Comments tell why, and what the device does: what the code does is in the
+  code. Facts about the device go next to the code that relies on them.
+- Protocol knowledge belongs in the library, not in the GUI.
+- Nothing in the GUI may block on USB: it goes through the worker.
+- Everything in the repository is in English.
+- Commit subjects name the part first where there is one: `GUI: ...`,
+  `Lib: ...`. One change, one commit, each building and passing its tests.
+- New dependencies need a reason.

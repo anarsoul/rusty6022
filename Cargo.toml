@@ -1,0 +1,7 @@
+[workspace]
+resolver = "3"
+
+members = [
+    "rusty6022_lib",
+    "rusty6022_gui",
+]

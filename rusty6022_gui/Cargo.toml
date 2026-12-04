@@ -1,0 +1,25 @@
+[package]
+name = "rusty6022_gui"
+description = "GUI for Hantek 6022BE/BL oscilloscopes running the open firmware"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0"
+
+[[bin]]
+name = "rusty6022"
+path = "src/main.rs"
+
+[dependencies]
+log = "0.4"
+pretty_env_logger = "0.6"
+
+eframe = "0.38"
+
+rusty6022_lib = { path = "../rusty6022_lib", version = "0.1.0" }
+rfd = "0.18.0"
+image = { version = "0.25", default-features = false, features = ["png"] }
+ctrlc = { version = "3.5.3", features = ["termination"] }
+
+# For the icon of the program file: see build.rs.
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

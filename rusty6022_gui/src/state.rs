@@ -1,0 +1,323 @@
+//! What is remembered from one run of the program to the next.
+
+use std::path::PathBuf;
+
+use rusty6022_lib::Scale;
+use rusty6022_lib::protocol::cal_frequency_byte;
+
+use crate::analysis::MathOp;
+use crate::app::{SPECTRUM_POINTS, View};
+use crate::retain::Retain;
+use crate::settings::{
+    Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode, TriggerSlope, V_DIVS,
+};
+
+/// Nothing of this is worth a complaint if it can not be read or written:
+/// the program then starts as if for the first time.
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    /// Size of the window, in points.
+    pub window: Option<[f32; 2]>,
+    pub cursors_time_on: bool,
+    pub cursors_time: [f32; 2],
+    pub cursors_level_on: bool,
+    pub cursors_level: [f32; 2],
+    /// Where the last file was saved.
+    pub export_dir: Option<PathBuf>,
+    pub retain: Retain,
+    /// The retained traces in colours for how often they pass.
+    pub retain_graded: bool,
+    /// What the screen shows of a capture, and what is computed of it.
+    pub view: View,
+    pub math: MathOp,
+    /// Of how many samples the pieces are that a spectrum is the mean of.
+    pub spectrum_points: usize,
+    /// What the controls were set to: the device keeps none of it.
+    pub settings: Settings,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            window: None,
+            cursors_time_on: false,
+            cursors_time: [-2.0, 2.0],
+            cursors_level_on: false,
+            cursors_level: [-1.0, 1.0],
+            export_dir: None,
+            retain: Retain::default(),
+            retain_graded: false,
+            view: View::default(),
+            math: MathOp::Off,
+            spectrum_points: 2048,
+            settings: Settings::default(),
+        }
+    }
+}
+
+fn pair(text: &str) -> Option<[f32; 2]> {
+    let (a, b) = text.split_once(' ')?;
+    let pair = [a.parse::<f32>().ok()?, b.parse::<f32>().ok()?];
+    pair.iter().all(|value| value.is_finite()).then_some(pair)
+}
+
+/// A position, in divisions from the centre, no further than `limit`.
+fn position(text: &str, limit: f32) -> Option<f32> {
+    let div = text.parse::<f32>().ok()?;
+    (div.abs() <= limit).then_some(div)
+}
+
+/// The one of `all` that `label` gives this name.
+fn named<T: Copy>(all: &[T], label: impl Fn(T) -> &'static str, name: &str) -> Option<T> {
+    all.iter().copied().find(|value| label(*value) == name)
+}
+
+/// Takes a value of the settings, if `key` is one of them. What is not
+/// understood stays as it is.
+fn take_setting(settings: &mut Settings, key: &str, value: &str) {
+    fn set<T>(to: &mut T, value: Option<T>) {
+        if let Some(value) = value {
+            *to = value;
+        }
+    }
+    let on = Some(value == "true");
+    for (idx, channel) in settings.channels.iter_mut().enumerate() {
+        let Some(key) = key.strip_prefix(&format!("ch{}_", idx + 1)) else {
+            continue;
+        };
+        match key {
+            "enabled" => set(&mut channel.enabled, on),
+            "scale" => set(
+                &mut channel.scale,
+                value
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|index| Scale::ALL.get(index).copied()),
+            ),
+            "position" => set(&mut channel.offset_div, position(value, V_DIVS / 2.0)),
+            "probe" => set(&mut channel.probe, named(&Probe::ALL, Probe::label, value)),
+            "coupling" => set(
+                &mut channel.coupling,
+                named(&Coupling::ALL, Coupling::label, value),
+            ),
+            _ => {}
+        }
+        return;
+    }
+    match key {
+        "time_scale" => set(
+            &mut settings.time_scale,
+            value.parse().ok().and_then(TimeScale::from_index),
+        ),
+        "time_position" => set(&mut settings.time_offset_div, position(value, H_DIVS / 2.0)),
+        "trigger_source" => set(
+            &mut settings.trigger_source,
+            value
+                .parse()
+                .ok()
+                .filter(|channel| (1..=NUM_CHANNELS).contains(channel)),
+        ),
+        "trigger_slope" => set(
+            &mut settings.trigger_slope,
+            named(&TriggerSlope::ALL, TriggerSlope::label, value),
+        ),
+        "trigger_mode" => set(
+            &mut settings.trigger_mode,
+            named(&TriggerMode::ALL, TriggerMode::label, value),
+        ),
+        "trigger_level" => set(
+            &mut settings.trigger_level_div,
+            position(value, V_DIVS / 2.0),
+        ),
+        // One the device can do, as it does it.
+        "cal_frequency" => set(
+            &mut settings.cal_frequency,
+            value
+                .parse()
+                .ok()
+                .and_then(cal_frequency_byte)
+                .map(|(_, hz)| hz),
+        ),
+        "ac_mod" => set(&mut settings.ac_mod, on),
+        "hi_res" => set(&mut settings.hi_res, on),
+        _ => {}
+    }
+}
+
+fn settings_text(settings: &Settings) -> String {
+    let mut text = String::new();
+    for (idx, channel) in settings.channels.iter().enumerate() {
+        let ch = idx + 1;
+        text += &format!("ch{ch}_enabled={}\n", channel.enabled);
+        text += &format!("ch{ch}_scale={}\n", channel.scale.index());
+        text += &format!("ch{ch}_position={}\n", channel.offset_div);
+        text += &format!("ch{ch}_probe={}\n", channel.probe.label());
+        text += &format!("ch{ch}_coupling={}\n", channel.coupling.label());
+    }
+    text += &format!("time_scale={}\n", settings.time_scale.index());
+    text += &format!("time_position={}\n", settings.time_offset_div);
+    text += &format!("trigger_source={}\n", settings.trigger_source);
+    text += &format!("trigger_slope={}\n", settings.trigger_slope.label());
+    text += &format!("trigger_mode={}\n", settings.trigger_mode.label());
+    text += &format!("trigger_level={}\n", settings.trigger_level_div);
+    text += &format!("cal_frequency={}\n", settings.cal_frequency);
+    text += &format!("ac_mod={}\n", settings.ac_mod);
+    text += &format!("hi_res={}\n", settings.hi_res);
+    text
+}
+
+impl State {
+    /// A line for each value: its name, `=`, the value. What is missing or
+    /// not understood stays as it is by default.
+    fn from_text(text: &str) -> Self {
+        let mut state = Self::default();
+        for line in text.lines() {
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            match key {
+                "window" => {
+                    state.window = pair(value).filter(|size| size[0] > 0.0 && size[1] > 0.0)
+                }
+                "cursors_time_on" => state.cursors_time_on = value == "true",
+                "cursors_time" => state.cursors_time = pair(value).unwrap_or(state.cursors_time),
+                "cursors_level_on" => state.cursors_level_on = value == "true",
+                "cursors_level" => state.cursors_level = pair(value).unwrap_or(state.cursors_level),
+                "export_dir" if !value.is_empty() => state.export_dir = Some(PathBuf::from(value)),
+                "retain" => state.retain = Retain::from_name(value).unwrap_or(state.retain),
+                "retain_graded" => state.retain_graded = value == "true",
+                "view" => state.view = View::from_name(value).unwrap_or(state.view),
+                "math" => state.math = MathOp::from_name(value).unwrap_or(state.math),
+                "spectrum_points" => {
+                    state.spectrum_points = value
+                        .parse()
+                        .ok()
+                        .filter(|points| SPECTRUM_POINTS.contains(points))
+                        .unwrap_or(state.spectrum_points)
+                }
+                key => take_setting(&mut state.settings, key, value),
+            }
+        }
+        state
+    }
+
+    fn to_text(&self) -> String {
+        let mut text = String::new();
+        if let Some([width, height]) = self.window {
+            text += &format!("window={} {}\n", width, height);
+        }
+        text += &format!("cursors_time_on={}\n", self.cursors_time_on);
+        text += &format!(
+            "cursors_time={} {}\n",
+            self.cursors_time[0], self.cursors_time[1]
+        );
+        text += &format!("cursors_level_on={}\n", self.cursors_level_on);
+        text += &format!(
+            "cursors_level={} {}\n",
+            self.cursors_level[0], self.cursors_level[1]
+        );
+        // A path that is not text, or has a line break in it, is not kept.
+        if let Some(dir) = self.export_dir.as_ref().and_then(|dir| dir.to_str())
+            && !dir.contains(['\n', '\r'])
+        {
+            text += &format!("export_dir={}\n", dir);
+        }
+        text += &format!("retain={}\n", self.retain.name());
+        text += &format!("retain_graded={}\n", self.retain_graded);
+        text += &format!("view={}\n", self.view.name());
+        text += &format!("math={}\n", self.math.name());
+        text += &format!("spectrum_points={}\n", self.spectrum_points);
+        text += &settings_text(&self.settings);
+        text
+    }
+
+    /// Where the state is kept: with the settings of the user's programs.
+    fn path() -> Option<PathBuf> {
+        let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+        let dir = if cfg!(windows) {
+            PathBuf::from(var("APPDATA")?)
+        } else if cfg!(target_os = "macos") {
+            PathBuf::from(var("HOME")?).join("Library/Application Support")
+        } else {
+            match var("XDG_CONFIG_HOME") {
+                Some(dir) => PathBuf::from(dir),
+                None => PathBuf::from(var("HOME")?).join(".config"),
+            }
+        };
+        Some(dir.join("rusty6022").join("gui.conf"))
+    }
+
+    pub fn load() -> Self {
+        Self::path()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map_or_else(Self::default, |text| Self::from_text(&text))
+    }
+
+    pub fn save(&self) {
+        let Some(path) = Self::path() else {
+            return;
+        };
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, self.to_text()));
+        if let Err(error) = written {
+            log::debug!("can not write {}: {}", path.display(), error);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn there_and_back() {
+        let mut settings = Settings {
+            time_scale: TimeScale::at_least(20e-6),
+            time_offset_div: -3.2,
+            trigger_source: 2,
+            trigger_slope: TriggerSlope::Both,
+            trigger_mode: TriggerMode::Normal,
+            trigger_level_div: 1.48,
+            cal_frequency: 2500,
+            ac_mod: true,
+            hi_res: false,
+            ..Settings::default()
+        };
+        settings.channels[1].enabled = true;
+        settings.channels[1].scale = Scale::Mv200;
+        settings.channels[1].offset_div = -2.04;
+        settings.channels[1].probe = Probe::X10;
+        settings.channels[1].coupling = Coupling::Ac;
+        let state = State {
+            window: Some([1180.0, 720.5]),
+            cursors_time_on: true,
+            cursors_time: [-1.25, 3.5],
+            cursors_level_on: false,
+            cursors_level: [0.04, 2.0],
+            export_dir: Some(PathBuf::from("/home/user/my captures=1")),
+            retain: Retain::Secs5,
+            retain_graded: true,
+            view: View::Spectrum,
+            math: MathOp::SubReverse,
+            spectrum_points: 8192,
+            settings,
+        };
+        assert_eq!(State::from_text(&state.to_text()), state);
+        assert_eq!(
+            State::from_text(&State::default().to_text()),
+            State::default()
+        );
+    }
+
+    #[test]
+    fn bad_text() {
+        let state = State::from_text(
+            "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\n\
+             ch1_scale=8\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
+             time_position=nan\ntrigger_source=3\ntrigger_mode=Never\ncal_frequency=7\n",
+        );
+        assert_eq!(state, State::default());
+    }
+}

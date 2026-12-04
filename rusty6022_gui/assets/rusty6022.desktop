@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Rusty6022
+GenericName=Oscilloscope
+Comment=Scope for Hantek 6022BE and 6022BL oscilloscopes
+Exec=rusty6022
+Icon=rusty6022
+Terminal=false
+Categories=Electronics;Science;Engineering;
+StartupWMClass=rusty6022

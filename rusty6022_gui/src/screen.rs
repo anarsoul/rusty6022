@@ -1,0 +1,837 @@
+//! The oscilloscope screen: decoding of captured data and painting.
+
+use eframe::egui::{
+    self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2,
+};
+
+use crate::device::Frame;
+use crate::settings::{H_DIVS, Settings, UNITS_PER_DIV, V_DIVS};
+
+pub const CHANNEL_COLORS: [Color32; 2] = [
+    Color32::from_rgb(0xf5, 0xd5, 0x47),
+    Color32::from_rgb(0x4f, 0xc3, 0xf7),
+];
+
+const BACKGROUND: Color32 = Color32::from_rgb(0x0b, 0x0f, 0x12);
+const GRID: Color32 = Color32::from_rgb(0x2a, 0x33, 0x3a);
+const AXIS: Color32 = Color32::from_rgb(0x55, 0x63, 0x6e);
+const TEXT: Color32 = Color32::from_rgb(0xc8, 0xd0, 0xd6);
+pub const CURSOR_COLOR: Color32 = Color32::from_rgb(0xe8, 0x8a, 0xd8);
+pub const MATH_COLOR: Color32 = Color32::from_rgb(0xff, 0x8a, 0x65);
+
+/// The channel number of the trace that is computed from the channels.
+pub const MATH_CHANNEL: usize = 3;
+
+pub struct Trace {
+    /// 1-based channel number.
+    pub channel: usize,
+    /// The samples on the screen, in divisions from its vertical centre.
+    pub divs: Vec<f32>,
+    /// Samples per horizontal division.
+    pub per_div: f32,
+    /// Where the first sample is, in divisions from the left edge of the
+    /// screen. Not on it if the edge is between two samples: a little to the
+    /// left then.
+    pub start_div: f32,
+    /// The curve through the samples, `curve_step` points from one sample
+    /// to the next, the first one on the first sample. Empty if the samples
+    /// are close enough to do without.
+    pub curve: Vec<f32>,
+    pub curve_step: usize,
+    /// All the samples of the capture, those beyond the screen included.
+    pub whole: Vec<f32>,
+}
+
+/// Samples this many per division or more need no curve between them.
+const DENSE_PER_DIV: f32 = 100.0;
+
+/// How many samples on each side of a point of the curve take part in it.
+const KERNEL_REACH: isize = 8;
+
+/// sin(pi x) / (pi x)
+fn sinc(x: f32) -> f32 {
+    if x.abs() < 1e-6 {
+        1.0
+    } else {
+        let x = x * std::f32::consts::PI;
+        x.sin() / x
+    }
+}
+
+/// The signal between the samples `first` to `first + count - 1`, with
+/// `step` points from one sample to the next.
+///
+/// A signal that has nothing at half the sample rate and above is the sum of
+/// a sin(x)/x around each of its samples. That reaches endlessly far, so it
+/// is cut off, softly, after `KERNEL_REACH` samples: the Lanczos kernel. The
+/// samples before `first` and after the last take part, as far as there are
+/// any.
+fn interpolate(samples: &[f32], first: usize, count: usize, step: usize) -> Vec<f32> {
+    if count == 0 || step == 0 || first + count > samples.len() {
+        return Vec::new();
+    }
+    let last = samples.len() as isize - 1;
+    (0..(count - 1) * step + 1)
+        .map(|point| {
+            let base = first + point / step;
+            if point % step == 0 {
+                return samples[base];
+            }
+            let fraction = (point % step) as f32 / step as f32;
+            let mut sum = 0.0;
+            let mut weights = 0.0;
+            for tap in (1 - KERNEL_REACH)..=KERNEL_REACH {
+                let distance = fraction - tap as f32;
+                let weight = sinc(distance) * sinc(distance / KERNEL_REACH as f32);
+                let idx = (base as isize + tap).clamp(0, last) as usize;
+                sum += samples[idx] * weight;
+                weights += weight;
+            }
+            // The cut off kernel does not quite add up to one.
+            sum / weights
+        })
+        .collect()
+}
+
+impl Trace {
+    pub fn min_max_mean(&self) -> Option<(f32, f32, f32)> {
+        if self.divs.is_empty() {
+            return None;
+        }
+        let mut min = f32::INFINITY;
+        let mut max = f32::NEG_INFINITY;
+        let mut sum = 0.0;
+        for &v in &self.divs {
+            min = min.min(v);
+            max = max.max(v);
+            sum += v;
+        }
+        Some((min, max, sum / self.divs.len() as f32))
+    }
+
+    /// Where `values` are on the screen if there are `per_div` of them to
+    /// the division, the first one on the first sample: in divisions, from
+    /// the left edge and from the vertical centre.
+    fn placed<'a>(&self, values: &'a [f32], per_div: f32) -> impl Iterator<Item = [f32; 2]> + 'a {
+        let start_div = self.start_div;
+        values
+            .iter()
+            .enumerate()
+            .map(move |(i, &div)| [start_div + i as f32 / per_div, div])
+    }
+
+    /// Where the samples are on the screen.
+    pub fn samples(&self) -> impl Iterator<Item = [f32; 2]> + '_ {
+        self.placed(&self.divs, self.per_div)
+    }
+
+    /// The line that is drawn for the trace: with `smooth` the curve
+    /// through the samples if there is one, straight from sample to sample
+    /// otherwise.
+    pub fn line(&self, smooth: bool) -> impl Iterator<Item = [f32; 2]> + '_ {
+        if smooth && !self.curve.is_empty() {
+            self.placed(&self.curve, self.per_div * self.curve_step as f32)
+        } else {
+            self.placed(&self.divs, self.per_div)
+        }
+    }
+}
+
+/// Makes a trace of each channel of what was captured, as the settings
+/// have it on the screen: the volts at the scale and the position of the
+/// channel, the trigger point where it is set to be. Both are of this
+/// program alone, so a capture can be moved and scaled after it was made.
+///
+/// A capture is more than the screen shows: what is beyond is left out,
+/// but for its part in the curve through the samples that are on it.
+/// Samples that roll end at the right edge.
+pub fn decode(frame: &Frame, settings: &Settings) -> Vec<Trace> {
+    let per_div = (frame.config.sampling.rate as f64 * settings.time_scale.secs()) as f32;
+    frame
+        .channels
+        .iter()
+        // A channel that was turned off since is not shown.
+        .filter(|(channel, _)| {
+            settings
+                .channels
+                .get(channel.wrapping_sub(1))
+                .is_some_and(|of| of.enabled)
+        })
+        .map(|(channel, volts)| {
+            let of = &settings.channels[channel - 1];
+            let per_volt = 1.0 / of.scale.volts();
+            let divs: Vec<f32> = volts
+                .iter()
+                .map(|volts| volts * per_volt + of.offset_div)
+                .collect();
+            // In samples, the edges of the screen need not be on one, nor
+            // the left one in the capture.
+            let left = if frame.config.roll {
+                divs.len() as f32 - 1.0 - H_DIVS * per_div
+            } else {
+                frame.trigger_at - (H_DIVS / 2.0 + settings.time_offset_div) * per_div
+            };
+            let right = left + H_DIVS * per_div;
+            let end = (right.ceil().max(0.0) as usize + 1).min(divs.len());
+            let first = (left.floor().max(0.0) as usize).min(end);
+            let curve_step = if per_div < DENSE_PER_DIV {
+                (DENSE_PER_DIV / per_div).ceil() as usize
+            } else {
+                0
+            };
+            Trace {
+                channel: *channel,
+                curve: interpolate(&divs, first, end - first, curve_step),
+                curve_step,
+                divs: divs[first..end].to_vec(),
+                per_div,
+                start_div: (first as f32 - left) / per_div,
+                whole: divs,
+            }
+        })
+        .collect()
+}
+
+pub struct Marker {
+    /// 1-based channel number, selects the colour.
+    pub channel: usize,
+    /// Position in divisions from the vertical centre.
+    pub div: f32,
+}
+
+pub struct ScreenInfo<'a> {
+    pub traces: &'a [Trace],
+    /// The trace computed from those, if there is one.
+    pub math: Option<&'a Trace>,
+    /// Horizontal divisions shown.
+    pub h_divs: usize,
+    /// Zero level of each enabled channel, shown on the left edge.
+    pub offsets: &'a [Marker],
+    /// Trigger level, shown on the right edge.
+    pub trigger: Option<Marker>,
+    /// Horizontal position of the trigger point, in divisions from the
+    /// centre, shown on the top edge.
+    pub time_div: f32,
+    /// Time cursors, in divisions from the centre, if shown.
+    pub cursors_time: Option<[f32; 2]>,
+    /// Voltage cursors, in divisions from the centre, if shown.
+    pub cursors_level: Option<[f32; 2]>,
+    /// Draw the curve through the samples where a trace has one, not
+    /// straight lines from sample to sample.
+    pub smooth: bool,
+    /// The traces of the captures before, as a picture of all the
+    /// divisions of the screen: see [`crate::retain`].
+    pub retained: Option<egui::TextureId>,
+    /// The last capture is in that picture, in a colour for how often its
+    /// places are passed: it is not drawn over it in the colour of its
+    /// channel.
+    pub retained_alone: bool,
+    /// Text in the top left corner.
+    pub caption: &'a str,
+    /// Text in the top right corner.
+    pub state: &'a str,
+    pub state_color: Color32,
+}
+
+/// What the user moved on the screen, in divisions from the centre.
+#[derive(Default)]
+pub struct ScreenAction {
+    /// 1-based channel number and its new position.
+    pub channel_offset: Option<(usize, f32)>,
+    pub trigger_level: Option<f32>,
+    pub time_div: Option<f32>,
+    /// Which of the time cursors and its new position.
+    pub cursor_time: Option<(usize, f32)>,
+    /// Which of the voltage cursors and its new position.
+    pub cursor_level: Option<(usize, f32)>,
+}
+
+/// Samples at least this far apart, in points, are marked with a dot.
+const DOT_SPACING: f32 = 6.0;
+
+/// Half the width of the strip along a cursor that takes the mouse.
+const CURSOR_REACH: f32 = 5.0;
+
+/// Half the size of the area around a marker that takes the mouse.
+const HANDLE_REACH: f32 = 9.0;
+
+/// Makes the marker at `at` draggable along one axis. Returns the size to
+/// draw it at and, if the user moved it, the pointer position: `None` in it
+/// stands for a double click, the request to centre the marker.
+fn handle(
+    ui: &egui::Ui,
+    name: impl egui::AsIdSalt,
+    at: Rect,
+    vertical: bool,
+) -> (f32, Option<Option<Pos2>>) {
+    let response = ui
+        .interact(at, ui.scope_id().with(name), Sense::click_and_drag())
+        .on_hover_and_drag_cursor(if vertical {
+            egui::CursorIcon::ResizeVertical
+        } else {
+            egui::CursorIcon::ResizeHorizontal
+        });
+    let scale = if response.hovered() || response.dragged() {
+        1.5
+    } else {
+        1.0
+    };
+    let moved = if response.double_clicked() {
+        Some(None)
+    } else if response.dragged() {
+        response.interact_pointer_pos().map(Some)
+    } else {
+        None
+    };
+    (scale, moved)
+}
+
+/// Positions the device can take are multiples of a unit.
+fn snap(div: f32, limit: f32) -> f32 {
+    ((div * UNITS_PER_DIV).round() / UNITS_PER_DIV).clamp(-limit, limit)
+}
+
+pub fn color_of(channel: usize) -> Color32 {
+    if channel == MATH_CHANNEL {
+        MATH_COLOR
+    } else {
+        CHANNEL_COLORS[(channel - 1) % CHANNEL_COLORS.len()]
+    }
+}
+
+/// Paints the screen. The markers on its edges can be dragged, and double
+/// clicked to centre them. The cursors can be dragged, too.
+pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAction {
+    let mut action = ScreenAction::default();
+    let (response, painter) = ui.allocate_painter(size, Sense::hover());
+    let outer = response.rect;
+    painter.rect_filled(outer, 4.0, BACKGROUND);
+
+    // Leave room for the markers on both sides and the captions on top.
+    let rect = Rect::from_min_max(outer.min + vec2(18.0, 22.0), outer.max - vec2(18.0, 10.0));
+    if rect.width() < 50.0 || rect.height() < 50.0 {
+        return action;
+    }
+    let h_divs = info.h_divs.max(1);
+    let div_w = rect.width() / h_divs as f32;
+    let div_h = rect.height() / V_DIVS;
+    let centre = rect.center();
+    let y_of = |div: f32| centre.y - div * div_h;
+    let v_limit = V_DIVS / 2.0;
+    let div_of_y = |y: f32| snap((centre.y - y) / div_h, v_limit);
+
+    // Graticule.
+    let grid = Stroke::new(1.0, GRID);
+    let axis = Stroke::new(1.0, AXIS);
+    for i in 1..h_divs {
+        let x = rect.left() + i as f32 * div_w;
+        painter.vline(x, rect.y_range(), grid);
+    }
+    for i in 1..V_DIVS as usize {
+        let y = rect.top() + i as f32 * div_h;
+        painter.hline(rect.x_range(), y, grid);
+    }
+    painter.vline(centre.x, rect.y_range(), axis);
+    painter.hline(rect.x_range(), centre.y, axis);
+    // Five ticks per division on the centre axes.
+    for i in 0..=(h_divs * 5) {
+        let x = rect.left() + i as f32 * div_w / 5.0;
+        painter.vline(x, (centre.y - 3.0)..=(centre.y + 3.0), axis);
+    }
+    for i in 0..=(V_DIVS as usize * 5) {
+        let y = rect.top() + i as f32 * div_h / 5.0;
+        painter.hline((centre.x - 3.0)..=(centre.x + 3.0), y, axis);
+    }
+    painter.rect_stroke(rect, 0.0, axis, StrokeKind::Outside);
+
+    // Trigger level.
+    if let Some(trigger) = &info.trigger {
+        let color = color_of(trigger.channel);
+        let y = y_of(trigger.div).clamp(rect.top(), rect.bottom());
+        let x = rect.right() + 3.0;
+        let (scale, moved) = handle(
+            ui,
+            "trigger level",
+            Rect::from_min_max(
+                pos2(rect.right(), y - HANDLE_REACH),
+                pos2(outer.right(), y + HANDLE_REACH),
+            ),
+            true,
+        );
+        if let Some(pos) = moved {
+            action.trigger_level = Some(pos.map_or(0.0, |pos| div_of_y(pos.y)));
+        }
+
+        painter.extend(Shape::dashed_line(
+            &[pos2(rect.left(), y), pos2(rect.right(), y)],
+            Stroke::new(
+                1.0,
+                color.gamma_multiply(if moved.is_some() { 0.9 } else { 0.45 }),
+            ),
+            4.0,
+            6.0,
+        ));
+        painter.add(Shape::convex_polygon(
+            vec![
+                pos2(x, y),
+                pos2(x + 8.0 * scale, y - 5.0 * scale),
+                pos2(x + 8.0 * scale, y + 5.0 * scale),
+            ],
+            color,
+            Stroke::NONE,
+        ));
+        painter.text(
+            pos2(x + 9.0, y),
+            Align2::LEFT_CENTER,
+            "T",
+            FontId::proportional(10.0),
+            if scale > 1.0 { BACKGROUND } else { color },
+        );
+    }
+
+    // Trigger point.
+    {
+        let color = info.trigger.as_ref().map_or(TEXT, |t| color_of(t.channel));
+        let x = (centre.x + info.time_div * div_w).clamp(rect.left(), rect.right());
+        let (scale, moved) = handle(
+            ui,
+            "trigger point",
+            Rect::from_min_max(
+                pos2(x - HANDLE_REACH, rect.top() - 14.0),
+                pos2(x + HANDLE_REACH, rect.top()),
+            ),
+            false,
+        );
+        if let Some(pos) = moved {
+            action.time_div = Some(pos.map_or(0.0, |pos| {
+                snap((pos.x - centre.x) / div_w, h_divs as f32 / 2.0)
+            }));
+        }
+        if moved.is_some() {
+            painter.vline(
+                x,
+                rect.y_range(),
+                Stroke::new(1.0, color.gamma_multiply(0.6)),
+            );
+        }
+        painter.add(Shape::convex_polygon(
+            vec![
+                pos2(x, rect.top() - 2.0),
+                pos2(x - 5.0 * scale, rect.top() - 2.0 - 8.0 * scale),
+                pos2(x + 5.0 * scale, rect.top() - 2.0 - 8.0 * scale),
+            ],
+            color,
+            Stroke::NONE,
+        ));
+    }
+
+    // Channel zero levels.
+    for marker in info.offsets {
+        let color = color_of(marker.channel);
+        let y = y_of(marker.div).clamp(rect.top(), rect.bottom());
+        let x = rect.left() - 3.0;
+        let (scale, moved) = handle(
+            ui,
+            ("channel", marker.channel),
+            Rect::from_min_max(
+                pos2(outer.left(), y - HANDLE_REACH),
+                pos2(rect.left(), y + HANDLE_REACH),
+            ),
+            true,
+        );
+        if let Some(pos) = moved {
+            action.channel_offset = Some((marker.channel, pos.map_or(0.0, |pos| div_of_y(pos.y))));
+            painter.extend(Shape::dashed_line(
+                &[pos2(rect.left(), y), pos2(rect.right(), y)],
+                Stroke::new(1.0, color.gamma_multiply(0.6)),
+                2.0,
+                6.0,
+            ));
+        }
+        painter.add(Shape::convex_polygon(
+            vec![
+                pos2(x, y),
+                pos2(x - 8.0 * scale, y - 5.0 * scale),
+                pos2(x - 8.0 * scale, y + 5.0 * scale),
+            ],
+            color,
+            Stroke::NONE,
+        ));
+        painter.text(
+            pos2(x - 9.0, y),
+            Align2::RIGHT_CENTER,
+            marker.channel.to_string(),
+            FontId::proportional(10.0),
+            if scale > 1.0 { BACKGROUND } else { color },
+        );
+    }
+
+    // Traces, clipped to the graticule: those of the captures before under
+    // the one of the last.
+    let trace_painter = painter.with_clip_rect(rect);
+    if let Some(retained) = info.retained {
+        trace_painter.image(
+            retained,
+            rect,
+            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+            Color32::WHITE,
+        );
+    }
+    let last = info.retained.is_none() || !info.retained_alone;
+    for trace in info.traces.iter().chain(info.math).filter(|_| last) {
+        if trace.divs.len() < 2 {
+            continue;
+        }
+        let color = color_of(trace.channel);
+        let on_screen = |[x, y]: [f32; 2]| pos2(rect.left() + x * div_w, y_of(y));
+        if div_w / trace.per_div >= DOT_SPACING {
+            for sample in trace.samples() {
+                trace_painter.circle_filled(on_screen(sample), 2.5, color);
+            }
+        }
+        let points = trace.line(info.smooth).map(on_screen).collect();
+        trace_painter.add(Shape::line(points, Stroke::new(1.5, color)));
+    }
+
+    // Cursors: over the traces, and they can be taken anywhere along them.
+    let cursor_stroke = |active: bool| {
+        Stroke::new(
+            1.0,
+            CURSOR_COLOR.gamma_multiply(if active { 1.0 } else { 0.7 }),
+        )
+    };
+    if let Some(cursors) = info.cursors_time {
+        let limit = h_divs as f32 / 2.0;
+        for (idx, div) in cursors.into_iter().enumerate() {
+            let x = (centre.x + div * div_w).clamp(rect.left(), rect.right());
+            let (scale, moved) = handle(
+                ui,
+                ("time cursor", idx),
+                Rect::from_min_max(
+                    pos2(x - CURSOR_REACH, rect.top()),
+                    pos2(x + CURSOR_REACH, rect.bottom()),
+                ),
+                false,
+            );
+            if let Some(Some(pos)) = moved {
+                action.cursor_time = Some((idx, ((pos.x - centre.x) / div_w).clamp(-limit, limit)));
+            }
+            painter.extend(Shape::dashed_line(
+                &[pos2(x, rect.top()), pos2(x, rect.bottom())],
+                cursor_stroke(scale > 1.0),
+                6.0,
+                3.0,
+            ));
+            painter.text(
+                pos2(x + 3.0, rect.bottom() - 2.0),
+                Align2::LEFT_BOTTOM,
+                format!("X{}", idx + 1),
+                FontId::proportional(10.0),
+                CURSOR_COLOR,
+            );
+        }
+    }
+    if let Some(cursors) = info.cursors_level {
+        for (idx, div) in cursors.into_iter().enumerate() {
+            let y = y_of(div).clamp(rect.top(), rect.bottom());
+            let (scale, moved) = handle(
+                ui,
+                ("level cursor", idx),
+                Rect::from_min_max(
+                    pos2(rect.left(), y - CURSOR_REACH),
+                    pos2(rect.right(), y + CURSOR_REACH),
+                ),
+                true,
+            );
+            if let Some(Some(pos)) = moved {
+                action.cursor_level =
+                    Some((idx, ((centre.y - pos.y) / div_h).clamp(-v_limit, v_limit)));
+            }
+            painter.extend(Shape::dashed_line(
+                &[pos2(rect.left(), y), pos2(rect.right(), y)],
+                cursor_stroke(scale > 1.0),
+                6.0,
+                3.0,
+            ));
+            painter.text(
+                pos2(rect.right() - 3.0, y - 1.0),
+                Align2::RIGHT_BOTTOM,
+                format!("Y{}", idx + 1),
+                FontId::proportional(10.0),
+                CURSOR_COLOR,
+            );
+        }
+    }
+
+    painter.text(
+        pos2(rect.left(), outer.top() + 5.0),
+        Align2::LEFT_TOP,
+        info.caption,
+        FontId::proportional(12.0),
+        TEXT,
+    );
+    painter.text(
+        pos2(rect.right(), outer.top() + 5.0),
+        Align2::RIGHT_TOP,
+        info.state,
+        FontId::proportional(12.0),
+        info.state_color,
+    );
+
+    action
+}
+
+/// A line of a [`Graph`]: its points are in divisions from the left and
+/// from the bottom edge.
+pub struct GraphLine {
+    pub color: Color32,
+    pub points: Vec<[f32; 2]>,
+}
+
+/// What [`show_graph`] paints: something that is not volts over time.
+pub struct Graph<'a> {
+    pub h_divs: usize,
+    pub v_divs: usize,
+    /// Make the divisions as wide as high, as the scales of both axes are
+    /// of a kind.
+    pub square: bool,
+    /// Draw the axes through the centre.
+    pub axes: bool,
+    pub lines: &'a [GraphLine],
+    /// A point to mark, as those of the lines.
+    pub mark: Option<[f32; 2]>,
+    /// Labels below the bottom edge, at divisions from the left.
+    pub x_labels: &'a [(f32, String)],
+    /// Labels left of the left edge, at divisions from the bottom.
+    pub y_labels: &'a [(f32, String)],
+    /// Text in the middle, if there is nothing to draw.
+    pub message: Option<&'a str>,
+    /// Text in the top left corner.
+    pub caption: &'a str,
+    /// Text in the top right corner.
+    pub state: &'a str,
+    pub state_color: Color32,
+}
+
+pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) {
+    let (response, painter) = ui.allocate_painter(size, Sense::hover());
+    let outer = response.rect;
+    painter.rect_filled(outer, 4.0, BACKGROUND);
+
+    // Room for the captions on top and for the labels left and below.
+    let room = Rect::from_min_max(outer.min + vec2(52.0, 22.0), outer.max - vec2(18.0, 22.0));
+    let (h_divs, v_divs) = (info.h_divs.max(1) as f32, info.v_divs.max(1) as f32);
+    if room.width() < 50.0 || room.height() < 50.0 {
+        return;
+    }
+    let mut div = vec2(room.width() / h_divs, room.height() / v_divs);
+    if info.square {
+        div = egui::Vec2::splat(div.x.min(div.y));
+    }
+    let rect = Rect::from_center_size(room.center(), vec2(div.x * h_divs, div.y * v_divs));
+    let at = |[x, y]: [f32; 2]| pos2(rect.left() + x * div.x, rect.bottom() - y * div.y);
+
+    let grid = Stroke::new(1.0, GRID);
+    let axis = Stroke::new(1.0, AXIS);
+    for i in 1..info.h_divs {
+        painter.vline(rect.left() + i as f32 * div.x, rect.y_range(), grid);
+    }
+    for i in 1..info.v_divs {
+        painter.hline(rect.x_range(), rect.top() + i as f32 * div.y, grid);
+    }
+    if info.axes {
+        painter.vline(rect.center().x, rect.y_range(), axis);
+        painter.hline(rect.x_range(), rect.center().y, axis);
+    }
+    painter.rect_stroke(rect, 0.0, axis, StrokeKind::Outside);
+
+    let small = FontId::proportional(11.0);
+    for (x, label) in info.x_labels {
+        let align = if *x <= 0.0 {
+            Align2::LEFT_TOP
+        } else if *x >= h_divs {
+            Align2::RIGHT_TOP
+        } else {
+            Align2::CENTER_TOP
+        };
+        let pos = at([*x, 0.0]) + vec2(0.0, 4.0);
+        painter.text(pos, align, label, small.clone(), TEXT);
+    }
+    for (y, label) in info.y_labels {
+        let pos = at([0.0, *y]) - vec2(6.0, 0.0);
+        painter.text(pos, Align2::RIGHT_CENTER, label, small.clone(), TEXT);
+    }
+
+    let clipped = painter.with_clip_rect(rect);
+    for line in info.lines {
+        if line.points.len() < 2 {
+            continue;
+        }
+        let points: Vec<Pos2> = line.points.iter().map(|&point| at(point)).collect();
+        clipped.add(Shape::line(points, Stroke::new(1.5, line.color)));
+    }
+    if let Some(mark) = info.mark {
+        clipped.circle_stroke(at(mark), 5.0, Stroke::new(1.5, CURSOR_COLOR));
+    }
+    if let Some(message) = info.message {
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            message,
+            FontId::proportional(13.0),
+            TEXT,
+        );
+    }
+
+    painter.text(
+        pos2(rect.left(), outer.top() + 5.0),
+        Align2::LEFT_TOP,
+        info.caption,
+        FontId::proportional(12.0),
+        TEXT,
+    );
+    painter.text(
+        pos2(rect.right(), outer.top() + 5.0),
+        Align2::RIGHT_TOP,
+        info.state,
+        FontId::proportional(12.0),
+        info.state_color,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::TimeScale;
+    use rusty6022_lib::Scale;
+
+    fn frame(channels: &[usize], samples: usize, time_scale: TimeScale) -> (Frame, Settings) {
+        let mut settings = Settings {
+            time_scale,
+            ..Settings::default()
+        };
+        for (idx, channel) in settings.channels.iter_mut().enumerate() {
+            channel.enabled = channels.contains(&(idx + 1));
+        }
+        let frame = Frame {
+            channels: channels
+                .iter()
+                .map(|&channel| (channel, (0..samples).map(|i| (i % 7) as f32).collect()))
+                .collect(),
+            config: settings.config(),
+            trigger_at: samples as f32 / 2.0,
+            triggered: true,
+            clipped: [false; 2],
+        };
+        (frame, settings)
+    }
+
+    #[test]
+    fn decode_block() {
+        // 1 ms per division is 1000 samples to it: the screen is the
+        // 10000 around the trigger point, and one more for its right edge.
+        let (frame, mut settings) = frame(&[1, 2], 20_000, TimeScale::MS1);
+        let traces = decode(&frame, &settings);
+        assert_eq!(traces.len(), 2);
+        assert_eq!(traces[1].channel, 2);
+        assert_eq!(traces[1].per_div, 1000.0);
+        assert_eq!(traces[1].divs.len(), 10_001);
+        assert_eq!(traces[1].whole.len(), 20_000);
+        assert_eq!(traces[1].start_div, 0.0);
+        assert_eq!(traces[1].divs[0], (5000 % 7) as f32);
+        assert!(traces[1].curve.is_empty());
+
+        // The trigger point two divisions left of the centre: the screen
+        // begins 3000 samples before it.
+        settings.time_offset_div = -2.0;
+        let trace = &decode(&frame, &settings)[0];
+        assert_eq!(trace.divs[0], (7000 % 7) as f32);
+        assert_eq!(trace.start_div, 0.0);
+
+        // Scale and position are made here.
+        settings.channels[0].scale = Scale::V2;
+        settings.channels[0].offset_div = 1.0;
+        let trace = &decode(&frame, &settings)[0];
+        assert_eq!(trace.divs[1], 1.5);
+    }
+
+    #[test]
+    fn decode_part_of_a_sample() {
+        // The trigger point a quarter of a sample after one: the samples
+        // are as much to the left of where they would be.
+        let (mut frame, settings) = frame(&[1], 20_000, TimeScale::MS1);
+        frame.trigger_at = 10_000.25;
+        let trace = &decode(&frame, &settings)[0];
+        assert_eq!(trace.divs[0], (5000 % 7) as f32);
+        assert!((trace.start_div + 0.25 / 1000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn decode_fast() {
+        // 100 ns per division at 30 MS/s: three samples to the division,
+        // and a curve of 34 points from one to the next.
+        let fastest = TimeScale::all().next().unwrap();
+        let (frame, settings) = frame(&[1], 20_000, fastest);
+        let trace = &decode(&frame, &settings)[0];
+        assert_eq!(trace.per_div, 3.0);
+        assert_eq!(trace.divs.len(), 31);
+        assert_eq!(trace.start_div, 0.0);
+        assert_eq!(trace.curve_step, 34);
+        assert_eq!(trace.curve.len(), 30 * 34 + 1);
+        for (idx, &sample) in trace.divs.iter().enumerate() {
+            assert_eq!(trace.curve[idx * 34], sample);
+        }
+    }
+
+    #[test]
+    fn decode_roll() {
+        // 1 s per division is 1000 samples to it. What there is ends at
+        // the right edge: 2501 samples begin seven and a half divisions in.
+        let slow = TimeScale::at_least(1.0);
+        let (frame, settings) = frame(&[1], 2501, slow);
+        assert!(frame.config.roll);
+        let trace = &decode(&frame, &settings)[0];
+        assert_eq!(trace.divs.len(), 2501);
+        assert_eq!(trace.start_div, 7.5);
+
+        // A screen and one more: the first is on the left edge.
+        let (frame, settings) = frame_of(10_001, slow);
+        let trace = &decode(&frame, &settings)[0];
+        assert_eq!(trace.divs.len(), 10_001);
+        assert_eq!(trace.start_div, 0.0);
+    }
+
+    fn frame_of(samples: usize, time_scale: TimeScale) -> (Frame, Settings) {
+        frame(&[1], samples, time_scale)
+    }
+
+    #[test]
+    fn decode_nothing() {
+        let (frame, settings) = frame(&[1], 0, TimeScale::MS1);
+        let trace = &decode(&frame, &settings)[0];
+        assert!(trace.divs.is_empty());
+        assert!(trace.curve.is_empty());
+    }
+
+    #[test]
+    fn interpolate_sine() {
+        // 50 MHz sampled every 4 ns: five samples a period.
+        let sine = |at: f32| (at * std::f32::consts::TAU / 5.0).sin();
+        let samples: Vec<f32> = (0..200).map(|i| sine(i as f32)).collect();
+        let curve = interpolate(&samples, 90, 20, 10);
+        assert_eq!(curve.len(), 191);
+        for (idx, &value) in curve.iter().enumerate() {
+            let expected = sine(90.0 + idx as f32 / 10.0);
+            assert!((value - expected).abs() < 0.01, "{idx}: {value} {expected}");
+        }
+    }
+
+    #[test]
+    fn interpolate_flat() {
+        // Up to the ends of the data, where samples are missing.
+        let curve = interpolate(&[1.5; 12], 0, 12, 4);
+        assert_eq!(curve.len(), 45);
+        assert!(curve.iter().all(|value| (value - 1.5).abs() < 1e-5));
+        assert!(interpolate(&[1.5; 12], 6, 7, 4).is_empty());
+    }
+}

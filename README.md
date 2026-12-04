@@ -1,0 +1,198 @@
+# Rusty6022
+
+A scope for the Hantek DSO-6022BE and DSO-6022BL (and the Voltcraft DSO-2020)
+USB oscilloscopes, in Rust, for the open firmware of
+[Ho-Ro](https://github.com/Ho-Ro/Hantek6022API).
+
+![A 1 kHz square from the calibration output, with cursors](rusty6022_gui/screenshots/time.png)
+
+- `rusty6022_gui`: the scope on the desktop, made with
+  [egui](https://github.com/emilk/egui). The program is called `rusty6022`.
+- `rusty6022_lib`: the library it is made with: the device over USB, its
+  firmware, its calibration.
+
+## Building
+
+    cargo run --release -p rusty6022_gui
+
+It needs Rust 1.88 or newer and libusb 1.0.
+
+On Linux the device is for root only unless a udev rule says otherwise. The
+one of OpenHantek6022 does, or this in
+`/etc/udev/rules.d/60-hantek6022.rules`, for the device without its firmware
+and with it:
+
+    SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="6022", TAG+="uaccess"
+    SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="602a", TAG+="uaccess"
+    SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="2020", TAG+="uaccess"
+    SUBSYSTEM=="usb", ATTR{idVendor}=="04b5", ATTR{idProduct}=="6022", TAG+="uaccess"
+    SUBSYSTEM=="usb", ATTR{idVendor}=="04b5", ATTR{idProduct}=="602a", TAG+="uaccess"
+
+## Using it
+
+`Connect` opens the first device found. The device has no firmware of its
+own: it is uploaded after every plug-in, which takes a second or two, and
+the device then comes back to the bus as another one. The images are part of
+the program, see [the licence](#licence). Nothing is ever written to the
+EEPROM of the device; the calibration in it is read and used.
+
+    rusty6022 --connect     connect at the start
+    rusty6022 --run         connect, and capture
+    rusty6022 --auto        connect, and find settings that show the signal
+
+`Run` captures, `Single` takes one capture and stops, and so does `Run` if
+the trigger mode is `Single`. `Auto` finds scales, positions, a time base and
+a trigger level that show the signal: it tries the gains and three time
+bases, which takes a second or so.
+
+There are keys for what is used most, as long as nothing is being typed in:
+
+| Key | |
+| --- | --- |
+| `Space` | Run or Stop |
+| `S` | Single |
+| `A` | Auto |
+| `←` `→` | Slower or faster time base |
+| `1` `2` | Channel on or off |
+| `Ctrl+S` | Save as CSV |
+| `Ctrl+P` | Save as PNG |
+
+The settings, the size of the window, the cursors, `Retain` and the folder
+of the last file saved are remembered for the next start, in
+`rusty6022/gui.conf` where the settings of programs are kept: `~/.config` on
+Linux. The device itself remembers nothing.
+
+### What the device does, and what is made of it here
+
+The device is an ADC of eight bits on USB: it sends samples, and has neither
+memory nor trigger. It has four gains, which take ±5 V, ±2.5 V, ±1 V and
+±0.5 V at the input; a x10 probe makes that ten times as much. The eight
+scales of 20 mV to 5 V per division are these four, shown larger or smaller.
+A signal beyond what the gain takes is clipped, and the header of the screen
+says so.
+
+A capture is a block of 20000 samples, twice what the screen shows at most.
+The trigger is looked for in it: where the signal passes the level in the
+chosen direction, having been a little beyond it on the other side before,
+so that noise around the level does not count. The place is found to a part
+of a sample, which keeps a trace still that has few samples. The header says
+`TRIG` if there was one, `AUTO` if the trigger mode `Auto` shows a capture
+without, and `WAIT` while `Normal` and `Single` wait for one. One block is
+not next to the one before: the device starts anew for each.
+
+Positions, scales, the trigger point and the time base are of this program
+alone. A capture that is on the screen can be moved, scaled and stretched
+after it was made, also when stopped. The markers on the edges of the screen
+can be dragged: channel positions on the left, the trigger level on the
+right, the trigger point on top. A double click centres them. The trigger
+level is a voltage: it goes along when its channel is moved or scaled.
+
+The time bases are from 100 ns to 10 s per division. The device samples at
+30 MS/s at most with one channel and at 15 MS/s with two, which is all that
+gets through USB without gaps; channel 2 alone is sampled as both. At the
+fastest time bases there are few samples on the screen, three to a division
+at 100 ns. Each is marked with a dot, and with `Smooth` on the curve between
+them is the one sin(x)/x interpolation gives.
+
+From 500 ns per division on the device samples faster than the time base
+needs, up to 200 times. `Acquire` chooses what is made of that. With
+`Hi-res` each sample is the mean of all the device took for it: less noise,
+more resolution than the eight bits of the ADC, and most of what is too fast
+for the rate is kept out. With `Sample` it is the first of them alone, as a
+scope does that only leaves samples out: the noise and the spikes there are
+show, and what is too fast shows as something slower. The header of the
+screen tells the rate; pointing at it tells what a sample is made of.
+
+From 100 ms per division on a block would take seconds. The samples are
+shown as they come then, rolling through the screen from the right, without
+a trigger: the header says `ROLL`.
+
+The device has no filter before its ADC, and its inputs let through about
+20 MHz: more than half of any rate it samples at. A signal above half of the
+rate shows as something slower. The header says `Aliasing likely` in place
+of the rate if the samples of a capture have little to do with each other,
+which such a signal makes them.
+
+`Test signal` sets the frequency of the square on the calibration output of
+the device, 32 Hz to 100 kHz.
+
+A device as it is sold is DC coupled. One that has the
+[AC modification](docs/hantek6022_protocol.md#8-acdc-coupling-hardware-modification)
+can be switched: tick `Modified for AC coupling` under `Device`, and each
+channel gets a `Coupling`. The device can not tell whether it has it.
+
+### Looking at a capture
+
+Below the screen are measurements taken from the samples on it: voltages,
+and frequency, period and duty cycle if the screen holds a whole period.
+
+`Time cursors` and `Voltage cursors` put two cursors each on the screen, to
+drag where needed. Times are read from the trigger point, voltages in the
+scale of each channel.
+
+`Retain` keeps the traces of the captures before on the screen, under the
+one of the last: for a second, for five, or with `∞` until `Clear` is
+pressed. They fade as they get old, and where they pass often they are
+brighter. With `Graded` they are in colours for how often they pass a place:
+violet where one did, over blue, green and yellow to red where most do. A
+change of the settings starts anew.
+
+`View` chooses what the screen shows of a capture. `Time` is volts over
+time. `XY` is channel 2 over channel 1. `Spectrum` is the levels of the
+frequencies in one trace, up to half the sample rate, in dB of one volt RMS,
+with a Hann window. The highest peak is marked and told below.
+
+The spectrum of noise is noise itself, each level of it as likely half as
+twice of what it should be, and so is that of a signal that looks like
+noise, as a stream of bits does. More samples do not help: they only make
+more such levels. So the block is cut into pieces of `Points` samples, each
+half over the one before, and what is shown is the mean of their spectra:
+18 pieces of 2048 as it comes. Fewer points make a calmer spectrum, more
+tell frequencies apart that are closer together; 16384 is one spectrum of
+all of the block. `Average` shows the mean of the spectra of the last 4, 16
+or 64 captures on top of that. The spectrum is of the samples as `Acquire`
+made them. Samples that roll are fewer than a block: theirs is of all there
+are.
+
+![The spectrum of the square](rusty6022_gui/screenshots/spectrum.png)
+
+`Math` adds a trace computed from both channels, in volts: their sum, their
+difference or their product.
+
+`CSV` saves the samples on the screen: the time from the trigger point in
+seconds, then the volts of each channel, then the math trace if it is on.
+`PNG` saves a picture of the screen.
+
+## Icon
+
+A window on Wayland has no icon of its own: it gets the one of the desktop
+entry of the program. To have that, and the program in the menu, with
+`rusty6022` somewhere in the `PATH`:
+
+    install -Dm644 rusty6022_gui/assets/rusty6022.desktop ~/.local/share/applications/rusty6022.desktop
+    install -Dm644 rusty6022_gui/assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/rusty6022.svg
+
+## Tested
+
+With a Hantek DSO-6022BE, on Linux. The 6022BL and the DSO-2020 get the
+firmware made for them and should work as well, but nobody tried. The AC
+coupling was not tried either: the device at hand does not have the
+modification.
+
+## Licence
+
+GPL-3.0, see [LICENSE](LICENSE).
+
+The GUI is that of [hanteker](https://github.com/hkoosha/hanteker), the
+scope for the Hantek 2xx2 handhelds, made to fit this device.
+
+The firmware images in `rusty6022_lib/firmware` are those of
+[Hantek6022API](https://github.com/Ho-Ro/Hantek6022API) by Ho-Ro, version
+0x0210, as they are in OpenHantek6022. They are GPL as well; their sources
+are there.
+
+What is known of the device and its protocol is in
+[docs/hantek6022_protocol.md](docs/hantek6022_protocol.md). For those who
+work on the code, and their agents: [AGENTS.md](AGENTS.md).
+
+Use at your own risk.
