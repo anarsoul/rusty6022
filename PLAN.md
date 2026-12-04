@@ -171,6 +171,28 @@ than one: as noisy with 64 as without. It is now of the captures that are
 drawn, and starts anew only when what it is of changes or the spectrum is
 shown again after another view.
 
+## Review
+
+A reading of all of the code found these; each is a commit of its own,
+but the first, which a pull request put right.
+
+- [x] 1. The mean of spectra: with more captures than draws it found a gap
+      between two draws, started anew and was never of more than one (seen
+      under CPU use above). Put right by pull request #1.
+- [ ] 2. `open_with` with `reload`: the device is back when one is there at
+      another address, on the same port where that is known. A fixed wait
+      and the first device of the right kind took the one that had not left
+      yet, or another scope on the bus.
+- [ ] 3. The worker: an error after which the device does not take a stop
+      either is an unplugged device, whatever the error was. Unplugged in
+      the middle of a read it may be an I/O error, and the window went on
+      saying it is connected.
+- [ ] 4. `gui.conf` is written to a file beside it and renamed over it: a
+      program ended while writing it left half of it.
+
+2 and 3 can only be checked with the device: by uploading anew and by
+plugging out.
+
 ## Not done
 
 - Checked on a DSO-6022BE only. The 6022BL, the DSO-2020 and AC coupling on

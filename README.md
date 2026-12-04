@@ -179,7 +179,8 @@ half over the one before, and what is shown is the mean of their spectra:
 18 pieces of 2048 as it comes. Fewer points make a calmer spectrum, more
 tell frequencies apart that are closer together; 16384 is one spectrum of
 all of the block. `Average` shows the mean of the spectra of the last 4, 16
-or 64 captures on top of that. The spectrum is of the samples as `Acquire`
+or 64 captures on top of that: of those shown, where more come than the
+window is drawn. The spectrum is of the samples as `Acquire`
 made them. Samples that roll are fewer than a block: theirs is of all there
 are.
 
