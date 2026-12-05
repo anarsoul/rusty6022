@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
 ### Added
 
 - A scope for the Hantek DSO-6022BE and DSO-6022BL and the Voltcraft
@@ -34,4 +36,5 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on Apple silicon and Intel, the last as an application, `Rusty6022.app`,
   and a release of them on a tag.
 
-[Unreleased]: https://github.com/anarsoul/rusty6022/commits/main
+[Unreleased]: https://github.com/anarsoul/rusty6022/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/anarsoul/rusty6022/releases/tag/v0.1.0
