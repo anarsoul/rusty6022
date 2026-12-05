@@ -201,6 +201,51 @@ but the first, which a pull request put right.
 - [x] 4. `gui.conf` is written to a file beside it and renamed over it: a
       program ended while writing it left half of it.
 
+## First release, 0.1
+
+Tested on a DSO-6022BE under Linux, macOS and Windows. On Windows Zadig had
+to install WinUSB twice, as for OpenHantek6022: for the device before it
+has the firmware and for it after.
+
+- [x] 1. README, Windows: the two steps of the driver, with the IDs of the
+      device before and after the firmware, as the images have them in
+      their device descriptors: `04B5:6022` of the 6022BE image, which the
+      DSO-2020 gets too, `04B5:602A` of the 6022BL one. Nothing to do with
+      the driver of OpenHantek6022. A device found, given the firmware and
+      lost is one without the second step.
+- [x] 2. README, Tested: Linux, Windows x86_64 and macOS on Apple silicon,
+      with a DSO-6022BE; the build for macOS on Intel, the 6022BL, the
+      DSO-2020 and the AC modification untried.
+- [x] 3. Releases from tags: under CI, 5. `CHANGELOG.md`, in the format of
+      Keep a Changelog.
+- [x] 4. Linux on Ubuntu 22.04: glibc 2.35 or newer, which the README
+      tells.
+- [x] 5. macOS: both, aarch64 and x86_64, as two archives. One universal
+      binary would be one download less and twice the size of each.
+- [x] 6. Versions: `--version`; under `Device` the version of the program
+      and, connected, the device, its firmware and its USB ID; `Copy info`
+      with these and the system. On Windows `--version` and `--help` take
+      the console of the command line, as the program has none of its own.
+      Not tried on Windows.
+- [x] 7. The firmware: the images are byte for byte those of the tag 2.10.9
+      of Hantek6022API, commit `fc1432c`. The README and `firmware.rs` say
+      so.
+- [x] 8. Discoverability. The `Cargo.toml`s have keywords, categories, the
+      repository, and `publish = false`: not on crates.io while the library
+      API changes. The GitHub topics hantek6022, hantek, oscilloscope, egui,
+      rust, usb, fx2, set on the repository by its owner.
+- [ ] 9. README: a pair of screenshots of the same PDM signal at a slow
+      time base, `Sample` against `Hi-res` with a CIC filter of order 3: the
+      sound coming out of the stream of bits. Needs the device and the
+      signal.
+- [ ] 10. Before the tag, on the device: an hour with `Retain` and
+      `Spectrum`, watching the memory; a laptop put to sleep and woken with
+      the scope connected; unplugged and plugged in again while running.
+      The results here.
+
+Then: `CHANGELOG.md`'s `Unreleased` to `0.1.0` with the date, its links,
+and the tag `v0.1.0`.
+
 ## Not done
 
 - Checked on a DSO-6022BE only. The 6022BL, the DSO-2020 and AC coupling on
