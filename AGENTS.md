@@ -15,7 +15,8 @@ A cargo workspace of two crates, edition 2024.
 No UI, no threads.
 
 - `firmware.rs`: the Intel HEX images of the firmware, in `firmware/`, and
-  their parser. `VERSION` belongs to the images: change them together.
+  their parser. `VERSION` belongs to the images: change them together,
+  and the tag of Hantek6022API they are from, in the README and the code.
 - `protocol.rs`: the numbers of the protocol. `Scale`, the eight scales of
   the four gains; `RATES`, the rates the firmware knows by their byte;
   `SAMPLINGS` and `sampling_for`, the rates in use and how many samples of

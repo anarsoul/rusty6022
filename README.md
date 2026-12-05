@@ -57,9 +57,21 @@ OpenHantek6022 does, or this in `/etc/udev/rules.d/60-hantek6022.rules`:
 
 ### Windows
 
-The program gets at the device only through the WinUSB driver: the driver
-of OpenHantek6022 is one, or [Zadig](https://zadig.akeo.ie) installs it,
-for the device without its firmware and again for the one with it.
+The program gets at the device only through the WinUSB driver, and both
+IDs of the device need it. If the driver of OpenHantek6022 is installed,
+they have it already and nothing is to be done. Otherwise
+[Zadig](https://zadig.akeo.ie) installs it, in two steps:
+
+1. With the scope plugged in, choose it in Zadig as it is before it has the
+   firmware: `04B4:6022` for a DSO-6022BE, see the table above. Install
+   WinUSB for it.
+2. Start rusty6022 and press `Connect`. The firmware is uploaded and the
+   device comes back as another: `04B5:6022` for a DSO-6022BE. Choose that
+   one in Zadig too, with `Options` → `List All Devices` if it is not
+   shown, and install WinUSB for it as well.
+
+If the program finds the scope, uploads the firmware and then loses it,
+the second step is missing.
 
 ### macOS
 
@@ -254,10 +266,13 @@ entry of the program. To have that, and the program in the menu, with
 
 ## Tested
 
-With a Hantek DSO-6022BE, on Linux, Windows and macOS (Apple silicon). The
-6022BL and the DSO-2020 get the firmware made for them and should work as
-well, but nobody tried. The AC coupling was not tried either: the device at
-hand does not have the modification.
+With a Hantek DSO-6022BE, on Linux, on Windows x86_64 and on macOS on
+Apple silicon (aarch64); on Windows and macOS with the programs the CI
+built. The build for macOS on Intel was not tried.
+
+The 6022BL and the DSO-2020 get the firmware made for them and should work
+as well, but nobody tried. The AC coupling was not tried either: the device
+at hand does not have the modification.
 
 ## Licence
 
@@ -267,9 +282,11 @@ The GUI is that of [hanteker](https://github.com/hkoosha/hanteker), the
 scope for the Hantek 2xx2 handhelds, made to fit this device.
 
 The firmware images in `rusty6022_lib/firmware` are those of
-[Hantek6022API](https://github.com/Ho-Ro/Hantek6022API) by Ho-Ro, version
-0x0210, as they are in OpenHantek6022. They are GPL as well; their sources
-are there.
+[Hantek6022API](https://github.com/Ho-Ro/Hantek6022API) by Ho-Ro, firmware
+version 0x0210, byte for byte as they are in its tag
+[2.10.9](https://github.com/Ho-Ro/Hantek6022API/tree/2.10.9) (commit
+`fc1432c`), in `PyHT6022/Firmware/HEX`. They are GPL as well; their sources
+are there, at that tag.
 
 What is known of the device and its protocol is in
 [docs/hantek6022_protocol.md](docs/hantek6022_protocol.md). For those who

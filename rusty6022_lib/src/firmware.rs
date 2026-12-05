@@ -5,7 +5,8 @@
 /// runs as its `bcdDevice`.
 pub const VERSION: u16 = 0x0210;
 
-/// From https://github.com/Ho-Ro/Hantek6022API, GPL.
+/// From https://github.com/Ho-Ro/Hantek6022API, GPL: byte for byte those of
+/// its tag 2.10.9, where their sources are.
 pub const DSO6022BE: &str = include_str!("../firmware/dso6022be-firmware.hex");
 pub const DSO6022BL: &str = include_str!("../firmware/dso6022bl-firmware.hex");
 
