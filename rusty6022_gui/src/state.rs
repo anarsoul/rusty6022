@@ -24,6 +24,8 @@ pub struct State {
     pub cursors_time: [f32; 2],
     pub cursors_level_on: bool,
     pub cursors_level: [f32; 2],
+    /// The curve of sin(x)/x between the samples.
+    pub smooth: bool,
     /// Where the last file was saved.
     pub export_dir: Option<PathBuf>,
     pub retain: Retain,
@@ -49,6 +51,7 @@ impl Default for State {
             cursors_time: [-2.0, 2.0],
             cursors_level_on: false,
             cursors_level: [-1.0, 1.0],
+            smooth: true,
             export_dir: None,
             retain: Retain::default(),
             retain_graded: false,
@@ -211,6 +214,7 @@ impl State {
                 "cursors_time" => state.cursors_time = pair(value).unwrap_or(state.cursors_time),
                 "cursors_level_on" => state.cursors_level_on = value == "true",
                 "cursors_level" => state.cursors_level = pair(value).unwrap_or(state.cursors_level),
+                "smooth" => state.smooth = value != "false",
                 "export_dir" if !value.is_empty() => state.export_dir = Some(PathBuf::from(value)),
                 "retain" => state.retain = Retain::from_name(value).unwrap_or(state.retain),
                 "retain_graded" => state.retain_graded = value == "true",
@@ -254,6 +258,7 @@ impl State {
             "cursors_level={} {}\n",
             self.cursors_level[0], self.cursors_level[1]
         );
+        text += &format!("smooth={}\n", self.smooth);
         // A path that is not text, or has a line break in it, is not kept.
         if let Some(dir) = self.export_dir.as_ref().and_then(|dir| dir.to_str())
             && !dir.contains(['\n', '\r'])
@@ -347,6 +352,7 @@ mod tests {
             cursors_time: [-1.25, 3.5],
             cursors_level_on: false,
             cursors_level: [0.04, 2.0],
+            smooth: false,
             export_dir: Some(PathBuf::from("/home/user/my captures=1")),
             retain: Retain::Secs5,
             retain_graded: true,

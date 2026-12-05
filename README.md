@@ -119,8 +119,8 @@ There are keys for what is used most, as long as nothing is being typed in:
 | `Ctrl+S` | Save as CSV |
 | `Ctrl+P` | Save as PNG |
 
-The settings, the size of the window, the cursors, `Retain` and the folder
-of the last file saved are remembered for the next start, in
+The settings, the size of the window, the cursors, `Smooth`, `Retain` and the
+folder of the last file saved are remembered for the next start, in
 `rusty6022/gui.conf` where the settings of programs are kept: `~/.config` on
 Linux. The device itself remembers nothing.
 
