@@ -36,7 +36,8 @@ the same.
 
 - `main.rs`: starts eframe with the remembered window size and the icon,
   takes `--connect`, `--run` and `--auto`. `assets/`: the icon, as SVG and
-  made from it as PNG and ICO, and the desktop entry for Linux.
+  made from it as PNG, ICO and ICNS, the desktop entry for Linux, and the
+  `Info.plist` of the `.app` the CI makes for macOS.
 - `device.rs`: the worker thread. It alone owns the USB device; the UI sends
   it `Command`s and gets `Event`s over channels, and never blocks on USB. It
   makes `Frame`s of what it reads: blocks with the trigger found in them, or

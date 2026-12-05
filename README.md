@@ -20,8 +20,8 @@ built for each system, named for the version and the system:
 | --- | --- |
 | `rusty6022-<version>-x86_64-linux.tar.gz` | Linux on x86_64, with glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later |
 | `rusty6022-<version>-x86_64-windows.exe` | Windows on x86_64 |
-| `rusty6022-<version>-aarch64-macos.tar.gz` | macOS on Apple silicon |
-| `rusty6022-<version>-x86_64-macos.tar.gz` | macOS on Intel |
+| `rusty6022-<version>-aarch64-macos.zip` | macOS 11 or newer on Apple silicon: `Rusty6022.app` |
+| `rusty6022-<version>-x86_64-macos.zip` | macOS 11 or newer on Intel: `Rusty6022.app` |
 
 What changed from one to the next is in [CHANGELOG.md](CHANGELOG.md). Every
 push builds the same, as the artifacts of the run under `Actions`, which
@@ -75,10 +75,15 @@ the second step is missing.
 
 ### macOS
 
-The program is not signed, and one that was downloaded has to be let out of
-quarantine:
+The zip has the application, `Rusty6022.app`, to put into `Applications`.
+It is not signed by a developer Apple knows, and one that was downloaded has
+to be let out of quarantine:
 
-    xattr -d com.apple.quarantine rusty6022
+    xattr -dr com.apple.quarantine Rusty6022.app
+
+The options, such as `--version`, are of the program in it:
+
+    Rusty6022.app/Contents/MacOS/rusty6022 --version
 
 ## Using it
 

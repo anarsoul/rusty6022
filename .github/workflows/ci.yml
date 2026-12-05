@@ -64,9 +64,16 @@ jobs:
           key: ${{ matrix.target }}
       - name: Build
         run: cargo build --release --workspace --target ${{ matrix.target }}
-      # Artifacts do not keep the executable bit, a tarball does. The files
-      # are named with the version and the target, as they are attached to a
-      # release: rusty6022-0.1.0-x86_64-linux.tar.gz.
+      # Artifacts do not keep the executable bit, a tarball or a zip does.
+      # The files are named with the version and the target, as they are
+      # attached to a release: rusty6022-0.1.0-x86_64-linux.tar.gz.
+      #
+      # On macOS the program is an application, Rusty6022.app: a bare one,
+      # opened from Finder, is opened in Terminal, whose window comes up
+      # beside the program's. The linker signs the program alone, ad hoc;
+      # the bundle is signed again as a whole, as one whose seal does not
+      # match what is in it is refused on Apple silicon. Info.plist wants
+      # three numbers for the version: that of Cargo.toml, not of the tag.
       - name: Package
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -76,11 +83,23 @@ jobs:
           fi
           name="rusty6022-${version#v}-${{ matrix.name }}"
           mkdir dist
-          cd target/${{ matrix.target }}/release
+          release="target/${{ matrix.target }}/release"
           if [ "$RUNNER_OS" = Windows ]; then
-            cp rusty6022.exe "$GITHUB_WORKSPACE/dist/$name.exe"
+            cp "$release/rusty6022.exe" "dist/$name.exe"
+          elif [ "$RUNNER_OS" = macOS ]; then
+            assets=rusty6022_gui/assets
+            app=bundle/Rusty6022.app
+            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+            cp "$release/rusty6022" "$app/Contents/MacOS/"
+            cp "$assets/icon.icns" "$app/Contents/Resources/"
+            plist_version="$(sed -n 's/^version = "\(.*\)"/\1/p' rusty6022_gui/Cargo.toml)"
+            sed "s/VERSION/$plist_version/" "$assets/Info.plist" > "$app/Contents/Info.plist"
+            plutil -lint "$app/Contents/Info.plist"
+            codesign --force --sign - "$app"
+            codesign --verify --strict --verbose=2 "$app"
+            ditto -c -k --keepParent "$app" "dist/$name.zip"
           else
-            tar czf "$GITHUB_WORKSPACE/dist/$name.tar.gz" rusty6022
+            tar czf "dist/$name.tar.gz" -C "$release" rusty6022
           fi
       - uses: actions/upload-artifact@v7
         with:

@@ -31,6 +31,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   versions of the program and the firmware, the USB ID of the device, and
   `Copy info` for a bug report.
 - Builds for Linux x86_64 (glibc 2.35 or newer), Windows x86_64 and macOS
-  on Apple silicon and Intel, and a release of them on a tag.
+  on Apple silicon and Intel, the last as an application, `Rusty6022.app`,
+  and a release of them on a tag.
 
 [Unreleased]: https://github.com/anarsoul/rusty6022/commits/main
