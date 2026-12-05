@@ -48,6 +48,11 @@ EEPROM of the device; the calibration in it is read and used.
     rusty6022 --connect     connect at the start
     rusty6022 --run         connect, and capture
     rusty6022 --auto        connect, and find settings that show the signal
+    rusty6022 --version     tell the versions of the program and its firmware
+
+`Device` shows the version of the program and, once connected, the device,
+its firmware and its USB ID. `Copy info` copies them with the system, for a
+bug report.
 
 `Run` captures, `Single` takes one capture and stops, and so does `Run` if
 the trigger mode is `Single`. `Auto` finds scales, positions, a time base and

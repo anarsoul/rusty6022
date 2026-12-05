@@ -144,9 +144,28 @@ pub struct Frame {
     pub clipped: [bool; 2],
 }
 
+/// What a bug report needs to know of the device.
+#[derive(Clone, PartialEq)]
+pub struct Connected {
+    pub name: String,
+    /// As `bcdDevice` has it: `0x0210`.
+    pub firmware: u16,
+    /// Vendor and product, as it runs the firmware.
+    pub usb_id: (u16, u16),
+}
+
+impl Connected {
+    /// `firmware 0x0210, USB 04B5:6022`.
+    pub fn details(&self) -> String {
+        format!(
+            "firmware 0x{:04X}, USB {:04X}:{:04X}",
+            self.firmware, self.usb_id.0, self.usb_id.1
+        )
+    }
+}
+
 pub enum Event {
-    /// The name of the device.
-    Connected(String),
+    Connected(Connected),
     /// What connecting is busy with.
     Connecting(&'static str),
     Disconnected,
@@ -516,9 +535,13 @@ impl Worker {
                     device.firmware_version(),
                     device.serial()
                 );
-                let name = device.model().name().to_owned();
+                let connected = Connected {
+                    name: device.model().name().to_owned(),
+                    firmware: device.firmware_version(),
+                    usb_id: device.usb_id(),
+                };
                 self.device = Some(device);
-                self.emit(Event::Connected(name));
+                self.emit(Event::Connected(connected));
                 // What was asked for before there was a device.
                 if let Err(error) = self.set_up() {
                     self.fail(error);

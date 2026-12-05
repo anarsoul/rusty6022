@@ -9,7 +9,7 @@ use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
 use crate::analysis::{self, Math, MathOp, Spectrum, SpectrumAverage, Volts};
 use crate::decimate::{self, CIC_ORDERS};
-use crate::device::{Acquire, AcquireMode, Command, DeviceHandle, Event, Frame};
+use crate::device::{Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
 use crate::measure;
 use crate::retain::{self, Retain, Retained};
@@ -76,7 +76,30 @@ pub enum Start {
 enum Link {
     Disconnected,
     Connecting,
-    Connected(String),
+    Connected(Connected),
+}
+
+/// Of the program: what `git describe` said of its source.
+pub const VERSION: &str = env!("VERSION");
+
+/// The program, the system, and the firmware the program brings.
+pub fn versions() -> String {
+    format!(
+        "Rusty6022 {VERSION}\n{} {}\nfirmware it brings 0x{:04X}\n",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        rusty6022_lib::firmware::VERSION,
+    )
+}
+
+/// What a bug report is to tell: the versions and the device, if one is
+/// connected.
+fn info(device: Option<&Connected>) -> String {
+    let device = match device {
+        Some(device) => format!("{}, {}", device.name, device.details()),
+        None => "no device connected".to_owned(),
+    };
+    format!("{}{device}\n", versions())
 }
 
 /// For how many captures after one that looked aliased, or was clipped,
@@ -349,8 +372,8 @@ impl App {
             .rposition(|event| matches!(event, Event::Frame(_)));
         for (idx, event) in events.into_iter().enumerate() {
             match event {
-                Event::Connected(name) => {
-                    self.link = Link::Connected(name);
+                Event::Connected(connected) => {
+                    self.link = Link::Connected(connected);
                     self.connecting = None;
                     // The device knows nothing of what it was set to: it is
                     // told all that is shown.
@@ -636,12 +659,13 @@ impl App {
                         ui.label(stage);
                     }
                 }
-                Link::Connected(info) => {
-                    let info = info.clone();
+                Link::Connected(connected) => {
+                    let connected = connected.clone();
                     if ui.button("Disconnect").clicked() {
                         self.disconnect();
                     }
-                    ui.colored_label(OK_COLOR, info);
+                    ui.colored_label(OK_COLOR, &connected.name)
+                        .on_hover_text(connected.details());
                 }
             }
 
@@ -974,10 +998,29 @@ impl App {
         });
     }
 
-    /// What the device can not tell of itself.
+    /// What the device can not tell of itself, and what the program and the
+    /// device are, for a bug report.
     fn device_controls(&mut self, ui: &mut egui::Ui) {
         let settings = &mut self.settings;
+        let connected = match &self.link {
+            Link::Connected(connected) => Some(connected),
+            _ => None,
+        };
         section(ui, "Device", None, false, |ui| {
+            ui.label(format!("Rusty6022 {VERSION}"));
+            if let Some(connected) = connected {
+                ui.label(format!("{}, {}", connected.name, connected.details()));
+            }
+            if ui
+                .button("Copy info")
+                .on_hover_text(
+                    "Copies the versions of the program and the firmware, the system and the \
+                     device, for a bug report.",
+                )
+                .clicked()
+            {
+                ui.ctx().copy_text(info(connected));
+            }
             ui.checkbox(&mut settings.ac_mod, "Modified for AC coupling")
                 .on_hover_text(
                     "A device as it is sold is DC coupled only. One that has the capacitors \

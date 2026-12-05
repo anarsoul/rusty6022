@@ -12,12 +12,32 @@ mod settings;
 mod state;
 mod trigger;
 
-const USAGE: &str = "Usage: rusty6022 [--connect] [--run]
+const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto]
 
   --connect  connect to the device at the start
   --run      connect, and capture
   --auto     connect, and find settings that show the signal
+  --version  tell the versions of the program and the firmware it brings
   --help     tell this";
+
+/// A program of the Windows subsystem has no console: what it prints goes
+/// nowhere unless it takes that of the command line it was started from.
+#[cfg(all(windows, not(debug_assertions)))]
+fn attach_console() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn AttachConsole(process: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // Without a console to take, as when started from Explorer, there is
+    // nothing to be done.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(all(windows, not(debug_assertions))))]
+fn attach_console() {}
 
 fn main() -> eframe::Result {
     pretty_env_logger::init();
@@ -29,10 +49,17 @@ fn main() -> eframe::Result {
             "--run" => start = start.max(app::Start::Run),
             "--auto" => start = app::Start::Auto,
             "--help" | "-h" => {
+                attach_console();
                 println!("{USAGE}");
                 return Ok(());
             }
+            "--version" | "-V" => {
+                attach_console();
+                print!("{}", app::versions());
+                return Ok(());
+            }
             other => {
+                attach_console();
                 eprintln!("{other}: not understood\n\n{USAGE}");
                 std::process::exit(2);
             }
@@ -44,7 +71,7 @@ fn main() -> eframe::Result {
         .expect("the icon is a PNG");
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title(concat!("Rusty6022 - ", env!("VERSION")))
+            .with_title(format!("Rusty6022 - {}", app::VERSION))
             // A window on Wayland has no icon of its own: it gets that of
             // the desktop entry named as its application, rusty6022.desktop.
             .with_app_id("rusty6022")
