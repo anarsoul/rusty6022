@@ -175,6 +175,33 @@ rate is held down less, and still shows as something slower. Where the
 device takes fewer than four samples for one, at 2 MS/s and above, it is the
 plain mean.
 
+A stream of bits, PDM of a sound, 4 Mbit/s: a bit is 250 ns, and at its
+fastest, 0101, it is a square of 2 MHz. With `Sample` and `Retain` of a
+second, without `Graded` and with it. At 1 µs per division the bits show,
+the last capture over those before. At 2 ms per division `Sample` keeps a
+bit here and there: a band from the zeros to the ones, in which the sound
+shows only where there are more of the one or the other.
+
+| | Retain | Retain, Graded |
+| --- | --- | --- |
+| 1 µs/div | ![The bits](rusty6022_gui/screenshots/pdm-bits.png) | ![The bits, graded](rusty6022_gui/screenshots/pdm-bits-graded.png) |
+| 2 ms/div | ![A band of bits](rusty6022_gui/screenshots/pdm-band.png) | ![A band of bits, graded](rusty6022_gui/screenshots/pdm-band-graded.png) |
+
+The bits are not square: that is aliasing. A square has odd harmonics
+without end, and the input lets them through up to about 20 MHz: those of
+2 MHz above 15 MHz, half of 30 MS/s, show as something slower. The
+sin(x)/x curve of `Smooth` takes the samples for a signal with nothing
+above half the rate, and rings: the wiggles before an edge and on top of a
+bit. Without `Smooth` they are gone, the overshoot after an edge is not: it
+is in the samples. A bit is seven or eight samples, an edge falls between
+two of them and slopes over one. `Freq` is of the rising edges, which come
+and go with the sound, not of the bits.
+
+`Hi-res` with a filter of order 3, at 2 ms per division, makes the sound of
+the same bits:
+
+![The same PDM with Hi-res: the sound](rusty6022_gui/screenshots/pdm-hires.png)
+
 The trigger is found in the samples as they are shown, and with `Peak
 detect` in those `Hi-res` would show: not in a stream of bits, which passes
 any level all the time. The header of the screen tells the rate; pointing

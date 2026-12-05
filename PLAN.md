@@ -234,10 +234,12 @@ has the firmware and for it after.
       repository, and `publish = false`: not on crates.io while the library
       API changes. The GitHub topics hantek6022, hantek, oscilloscope, egui,
       rust, usb, fx2, set on the repository by its owner.
-- [ ] 9. README: a pair of screenshots of the same PDM signal at a slow
+- [x] 9. README: a pair of screenshots of the same PDM signal at a slow
       time base, `Sample` against `Hi-res` with a CIC filter of order 3: the
-      sound coming out of the stream of bits. Needs the device and the
-      signal.
+      sound coming out of the stream of bits: 4 MHz PDM at 2 ms/div,
+      100 mV/div. With them `Sample` at 1 µs/div and at 2 ms/div, with
+      `Retain` and with `Retain` and `Graded`, and why the bits are not
+      square.
 - [ ] 10. Before the tag, on the device: an hour with `Retain` and
       `Spectrum`, watching the memory; unplugged and plugged in again while
       running. The results here. A laptop put to sleep with the scope
