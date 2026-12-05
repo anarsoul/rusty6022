@@ -37,18 +37,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # An older Ubuntu, for the binary to run with an older glibc too.
-          - name: linux-x86_64
+          # An older Ubuntu, for the binary to run with an older glibc too:
+          # 2.35 and newer. README.md tells it.
+          - name: x86_64-linux
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-          - name: windows-x86_64
+          - name: x86_64-windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
-          - name: macos-arm64
+          - name: aarch64-macos
             os: macos-latest
             target: aarch64-apple-darwin
           # Cross-compiled on the ARM runner.
-          - name: macos-x86_64
+          - name: x86_64-macos
             os: macos-latest
             target: x86_64-apple-darwin
     steps:
@@ -63,18 +64,73 @@ jobs:
           key: ${{ matrix.target }}
       - name: Build
         run: cargo build --release --workspace --target ${{ matrix.target }}
-      # Artifacts do not keep the executable bit, a tarball does.
+      # Artifacts do not keep the executable bit, a tarball does. The files
+      # are named with the version and the target, as they are attached to a
+      # release: rusty6022-0.1.0-x86_64-linux.tar.gz.
       - name: Package
         run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="$(git describe --tags --always)"
+          fi
+          name="rusty6022-${version#v}-${{ matrix.name }}"
           mkdir dist
           cd target/${{ matrix.target }}/release
           if [ "$RUNNER_OS" = Windows ]; then
-            cp rusty6022.exe "$GITHUB_WORKSPACE/dist/"
+            cp rusty6022.exe "$GITHUB_WORKSPACE/dist/$name.exe"
           else
-            tar czf "$GITHUB_WORKSPACE/dist/rusty6022-${{ matrix.name }}.tar.gz" rusty6022
+            tar czf "$GITHUB_WORKSPACE/dist/$name.tar.gz" rusty6022
           fi
       - uses: actions/upload-artifact@v7
         with:
           name: rusty6022-${{ matrix.name }}
           path: dist/*
           if-no-files-found: error
+
+  # A tag v* makes a release of what the build made of it, once the checks
+  # passed too.
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      # The notes are what CHANGELOG.md says of the version: a tag of a
+      # version it does not have a section for makes no release, nor one
+      # the program does not have.
+      - name: Notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          for crate in rusty6022_lib rusty6022_gui; do
+            if ! grep -qx "version = \"$version\"" "$crate/Cargo.toml"; then
+              echo "::error file=$crate/Cargo.toml::not version $version"
+              exit 1
+            fi
+          done
+          awk -v head="## [$version]" '
+            index($0, head) == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found && /^\[[^]]*\]: / { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error file=CHANGELOG.md::no section for $version"
+            exit 1
+          fi
+          printf '\nAll changes: [CHANGELOG.md](%s/%s/blob/%s/CHANGELOG.md)\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" >> notes.md
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: rusty6022-*
+          merge-multiple: true
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/* \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag --notes-file notes.md

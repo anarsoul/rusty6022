@@ -101,11 +101,20 @@ All of them are to pass, without warnings, before a change is done.
 
 `.github/workflows/ci.yml` runs the format check, clippy with warnings as
 errors and the tests on every push, and builds the program for Linux,
-Windows and macOS as artifacts. USB is nusb, all Rust: there is no libusb
-to install or build.
+Windows and macOS as artifacts. On a tag `v*` it makes a GitHub release of
+them, once all of that passed, with the section of `CHANGELOG.md` for the
+version as its notes: without one there is no release. USB is nusb, all
+Rust: there is no libusb to install or build.
 
 The tests need no device. What talks to the device can only be checked with
 one: say so when a change was not tried on hardware.
+
+## Releases
+
+`CHANGELOG.md` is in the format of Keep a Changelog. A change its user
+would notice goes under `Unreleased` in the commit that makes it. For a
+release that section gets the version and the date, the versions in the
+`Cargo.toml`s are set to it, and the tag is `v` and the version.
 
 ## Working with the device
 

@@ -1,0 +1,36 @@
+# Changelog
+
+What changed from one release of Rusty6022 to the next. The format is that
+of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
+versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- A scope for the Hantek DSO-6022BE and DSO-6022BL and the Voltcraft
+  DSO-2020, with the open firmware of Ho-Ro, uploaded at every plug-in, and
+  the calibration of the EEPROM.
+- Two channels, their scales and positions, DC and, with the AC
+  modification, AC coupling; time bases of 100 ns to 10 s, the slow ones
+  rolling; the test signal of the calibration output.
+- Trigger on either channel, on a rising, falling or either edge, in the
+  modes `Auto`, `Normal` and `Single`.
+- `Acquire`: `Sample`, `Hi-res` through a CIC filter, or `Peak detect`.
+- `Auto`, which finds settings that show the signal.
+- sin(x)/x interpolation.
+- Measurements, time and voltage cursors, and `Retain`, the traces of the
+  captures before, faded or graded in colours.
+- The views `Time`, `XY` and `Spectrum`, the last with `Points`, `Average`
+  and `Span`; a math trace of the sum, difference or product of the
+  channels.
+- Saving the screen as CSV and PNG.
+- Keys for what is used most; settings and the window remembered between
+  runs; `--connect`, `--run` and `--auto`.
+- The version in the title bar, `--version`, and under `Device` the
+  versions of the program and the firmware, the USB ID of the device, and
+  `Copy info` for a bug report.
+- Builds for Linux x86_64 (glibc 2.35 or newer), Windows x86_64 and macOS
+  on Apple silicon and Intel, and a release of them on a tag.
+
+[Unreleased]: https://github.com/anarsoul/rusty6022/commits/main

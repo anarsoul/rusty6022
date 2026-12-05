@@ -11,31 +11,62 @@ USB oscilloscopes, in Rust, for the open firmware of
 - `rusty6022_lib`: the library it is made with: the device over USB, its
   firmware, its calibration.
 
-## Building
+## Getting it
+
+[Releases](https://github.com/anarsoul/rusty6022/releases) have the program
+built for each system, named for the version and the system:
+
+| File | For |
+| --- | --- |
+| `rusty6022-<version>-x86_64-linux.tar.gz` | Linux on x86_64, with glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later |
+| `rusty6022-<version>-x86_64-windows.exe` | Windows on x86_64 |
+| `rusty6022-<version>-aarch64-macos.tar.gz` | macOS on Apple silicon |
+| `rusty6022-<version>-x86_64-macos.tar.gz` | macOS on Intel |
+
+What changed from one to the next is in [CHANGELOG.md](CHANGELOG.md). Every
+push builds the same, as the artifacts of the run under `Actions`, which
+only those logged in to GitHub can download, and only for 90 days.
+
+To build it:
 
     cargo run --release -p rusty6022_gui
 
 It needs Rust 1.88 or newer, and no library of the system: USB is done by
 [nusb](https://crates.io/crates/nusb), in Rust.
 
-Every push to GitHub builds the program for Linux, Windows and macOS: they
-are the artifacts of the run, under `Actions`. On Windows the program gets
-at the device only through the WinUSB driver: the driver of
-OpenHantek6022 is one, or [Zadig](https://zadig.akeo.ie) installs it, for
-the device without its firmware and again for the one with it. On macOS the
-program is not signed, and one that was downloaded has to be let out of
-quarantine: `xattr -d com.apple.quarantine rusty6022`.
+The device is two devices to the system: it has no firmware of its own,
+gets it from the program after every plug-in, and then leaves the bus and
+comes back as another. Both need to be let to the program:
 
-On Linux the device is for root only unless a udev rule says otherwise. The
-one of OpenHantek6022 does, or this in
-`/etc/udev/rules.d/60-hantek6022.rules`, for the device without its firmware
-and with it:
+| Device | Without the firmware | With it |
+| --- | --- | --- |
+| Hantek DSO-6022BE | `04B4:6022` | `04B5:6022` |
+| Hantek DSO-6022BL | `04B4:602A` | `04B5:602A` |
+| Voltcraft DSO-2020 | `04B4:2020` | `04B5:6022` |
+
+### Linux
+
+The device is for root only unless a udev rule says otherwise. The one of
+OpenHantek6022 does, or this in `/etc/udev/rules.d/60-hantek6022.rules`:
 
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="6022", TAG+="uaccess"
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="602a", TAG+="uaccess"
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="2020", TAG+="uaccess"
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b5", ATTR{idProduct}=="6022", TAG+="uaccess"
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b5", ATTR{idProduct}=="602a", TAG+="uaccess"
+
+### Windows
+
+The program gets at the device only through the WinUSB driver: the driver
+of OpenHantek6022 is one, or [Zadig](https://zadig.akeo.ie) installs it,
+for the device without its firmware and again for the one with it.
+
+### macOS
+
+The program is not signed, and one that was downloaded has to be let out of
+quarantine:
+
+    xattr -d com.apple.quarantine rusty6022
 
 ## Using it
 

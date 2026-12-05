@@ -112,7 +112,13 @@ it.
 - [x] 4. README: where the programs come from, and what Windows needs to
       let libusb at the device.
 
-Not planned: releases from tags, an `.app` bundle for macOS, signing.
+- [x] 5. Releases: on a tag `v*`, once all of that passed, a GitHub release
+      of the programs, named for version and target, with the section of
+      `CHANGELOG.md` for the version as notes. Artifacts are for those
+      logged in to GitHub only, and for 90 days: no link to give on a
+      forum.
+
+Not planned: an `.app` bundle for macOS, a universal binary, signing.
 
 ## CPU use
 
