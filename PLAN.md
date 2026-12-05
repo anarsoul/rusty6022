@@ -240,10 +240,25 @@ has the firmware and for it after.
       100 mV/div. With them `Sample` at 1 µs/div and at 2 ms/div, with
       `Retain` and with `Retain` and `Graded`, and why the bits are not
       square.
-- [ ] 10. Before the tag, on the device: an hour with `Retain` and
+- [x] 10. Before the tag, on the device: an hour with `Retain` and
       `Spectrum`, watching the memory; unplugged and plugged in again while
       running. The results here. A laptop put to sleep with the scope
       connected is not tried.
+
+      The hour, under Xvfb on Linux, with the PDM signal: 1 µs/div,
+      `Hi-res`, `Retain` of a second, graded, 16384 points, the view
+      turned between Time and Spectrum every five minutes. 168 captures a
+      second in Time, 146 in Spectrum, to the end. The memory of the
+      program's own, `RssAnon`, 47 to 53 MB, its heap 29 to 34 MB, 48 MB
+      at the end: nothing grows. The threads 39 all along. `VmRSS` is
+      about 365 MB, nearly all of it the libraries of the graphics
+      drivers, mapped from files: NVIDIA's, LLVM and Mesa's.
+
+      On the desktop, Wayland: `RssAnon` 38 MB, 18 threads, the same
+      libraries. Unplugged while running: the status bar says `Error: The
+      device was unplugged.`, the program goes on. Plugged in again,
+      `Connect` gave it the firmware and `Run` captured. The threads 18 and
+      the memory 36 MB after.
 
 Then: `CHANGELOG.md`'s `Unreleased` to `0.1.0` with the date, its links,
 and the tag `v0.1.0`.
