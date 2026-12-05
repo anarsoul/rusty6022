@@ -239,9 +239,9 @@ has the firmware and for it after.
       sound coming out of the stream of bits. Needs the device and the
       signal.
 - [ ] 10. Before the tag, on the device: an hour with `Retain` and
-      `Spectrum`, watching the memory; a laptop put to sleep and woken with
-      the scope connected; unplugged and plugged in again while running.
-      The results here.
+      `Spectrum`, watching the memory; unplugged and plugged in again while
+      running. The results here. A laptop put to sleep with the scope
+      connected is not tried.
 
 Then: `CHANGELOG.md`'s `Unreleased` to `0.1.0` with the date, its links,
 and the tag `v0.1.0`.
