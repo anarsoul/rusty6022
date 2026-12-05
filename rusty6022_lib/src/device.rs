@@ -382,6 +382,8 @@ pub struct Hantek6022 {
     samples: Samples,
     model: Model,
     version: u16,
+    /// Vendor and product, as it runs the firmware.
+    usb_id: (u16, u16),
     serial: String,
     calibration: Calibration,
 }
@@ -452,6 +454,7 @@ impl Hantek6022 {
             samples,
             model: found.model,
             version: found.version.unwrap_or(firmware::VERSION),
+            usb_id: (found.device.vendor_id(), found.device.product_id()),
             serial,
             calibration: Calibration::default(),
         };
@@ -466,6 +469,12 @@ impl Hantek6022 {
     /// Of the firmware, as `bcdDevice` has it: `0x0210`.
     pub fn firmware_version(&self) -> u16 {
         self.version
+    }
+
+    /// Vendor and product of the device on the bus, with the firmware:
+    /// `(0x04b5, 0x6022)`. A DSO-2020 is a 6022BE then.
+    pub fn usb_id(&self) -> (u16, u16) {
+        self.usb_id
     }
 
     /// Twelve hexadecimal digits, the same every time for a device.
