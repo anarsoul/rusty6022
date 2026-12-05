@@ -293,6 +293,11 @@ has the firmware and for it after.
         `CHANGELOG.md`: the build for macOS is an `.app`.
       - Tried: the bundle checked in the CI with `codesign --verify` and
         `plutil -lint`; a `v0.1.0-rc2` for the user to open on macOS.
+- [ ] 14. `Smooth` remembered between runs, as `Retain` is: seen on
+      Windows with `v0.1.0-rc2`, and so everywhere, as `State` did not have
+      it. `smooth` in `gui.conf`, on when it is not there; the test of the
+      state there and back with it off; the README among what is
+      remembered.
 
 Then: `CHANGELOG.md`'s `Unreleased` to `0.1.0` with the date, its links,
 and the tag `v0.1.0`.
