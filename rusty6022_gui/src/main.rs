@@ -44,7 +44,7 @@ fn main() -> eframe::Result {
         .expect("the icon is a PNG");
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Rusty6022")
+            .with_title(concat!("Rusty6022 - ", env!("VERSION")))
             // A window on Wayland has no icon of its own: it gets that of
             // the desktop entry named as its application, rusty6022.desktop.
             .with_app_id("rusty6022")

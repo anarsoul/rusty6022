@@ -53,6 +53,9 @@ jobs:
             target: x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v7
+        # The history and the tags, for git describe to give the version.
+        with:
+          fetch-depth: 0
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
       - uses: Swatinem/rust-cache@v2
