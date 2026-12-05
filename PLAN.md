@@ -260,6 +260,18 @@ has the firmware and for it after.
       `Connect` gave it the firmware and `Run` captured. The threads 18 and
       the memory 36 MB after.
 
+- [ ] 11. A release candidate first, `v0.1.0-rc1`, to try the release of
+      the CI before the one that counts. A tag with a pre-release part,
+      `-rc1`, makes a pre-release on GitHub: the `Cargo.toml`s are checked
+      for the version without it, `0.1.0`, and the notes are the section of
+      `0.1.0` or, while there is none, `Unreleased`. The program tells
+      `v0.1.0-rc1` already, from `git describe`. A plain tag is as it was.
+      `AGENTS.md`, under Releases, says so. Nothing for `CHANGELOG.md`: it
+      is not a change its user sees.
+- [ ] 12. `main` and the tag pushed; the run watched; the pre-release
+      looked at: its files, their names, the notes, and the programs from
+      it run.
+
 Then: `CHANGELOG.md`'s `Unreleased` to `0.1.0` with the date, its links,
 and the tag `v0.1.0`.
 
