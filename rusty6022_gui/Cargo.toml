@@ -4,6 +4,11 @@ description = "GUI for Hantek 6022BE/BL oscilloscopes running the open firmware"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0"
+repository = "https://github.com/anarsoul/rusty6022"
+keywords = ["hantek6022", "hantek", "oscilloscope", "usb", "scope"]
+categories = ["hardware-support", "science"]
+# Not on crates.io while the library is still changing.
+publish = false
 
 [[bin]]
 name = "rusty6022"
