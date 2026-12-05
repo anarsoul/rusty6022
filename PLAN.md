@@ -269,10 +269,10 @@ has the firmware and for it after.
       `v0.1.0-rc1` already, from `git describe`. A plain tag is as it was.
       `AGENTS.md`, under Releases, says so. Nothing for `CHANGELOG.md`: it
       is not a change its user sees.
-- [ ] 12. `main` and the tag pushed; the run watched; the pre-release
+- [x] 12. `main` and the tag pushed; the run watched; the pre-release
       looked at: its files, their names, the notes, and the programs from
       it run.
-- [ ] 13. macOS: an `.app`. The bare program, opened from Finder, is
+- [x] 13. macOS: an `.app`. The bare program, opened from Finder, is
       opened in Terminal, whose window comes up beside the program's: seen
       with `v0.1.0-rc1`. In a bundle Finder starts it as an application.
       - `rusty6022_gui/assets/Info.plist`: the name, `Rusty6022`, the
@@ -293,6 +293,14 @@ has the firmware and for it after.
         `CHANGELOG.md`: the build for macOS is an `.app`.
       - Tried: the bundle checked in the CI with `codesign --verify` and
         `plutil -lint`; a `v0.1.0-rc2` for the user to open on macOS.
+
+      `v0.1.0-rc1` to `rc3`: pre-releases with the four files, named for
+      the version and the system, and the notes of `Unreleased`. The build
+      for Linux from it run here with the device: `--version` tells
+      `v0.1.0-rc1`, glibc 2.35 is the newest it needs. `rc1` on macOS
+      opened Terminal beside it: 13. `rc2` on Windows forgot `Smooth`: 14.
+      `rc3` tried by the user on Linux, Windows and macOS: all well, the
+      `.app` opened from Finder alone.
 - [x] 14. `Smooth` remembered between runs, as `Retain` is: seen on
       Windows with `v0.1.0-rc2`, and so everywhere, as `State` did not have
       it. `smooth` in `gui.conf`, on when it is not there; the test of the
