@@ -118,7 +118,8 @@ it.
       logged in to GitHub only, and for 90 days: no link to give on a
       forum.
 
-Not planned: an `.app` bundle for macOS, a universal binary, signing.
+Not planned: a universal binary, signing. The `.app` bundle was not
+planned either, and is now: see 13 under the first release.
 
 ## CPU use
 
@@ -271,6 +272,27 @@ has the firmware and for it after.
 - [ ] 12. `main` and the tag pushed; the run watched; the pre-release
       looked at: its files, their names, the notes, and the programs from
       it run.
+- [ ] 13. macOS: an `.app`. The bare program, opened from Finder, is
+      opened in Terminal, whose window comes up beside the program's: seen
+      with `v0.1.0-rc1`. In a bundle Finder starts it as an application.
+      - `rusty6022_gui/assets/Info.plist`: the name, `Rusty6022`, the
+        identifier `io.github.anarsoul.rusty6022`, the executable, the
+        icon, high resolution, macOS 11 at least; the version put in by
+        the CI.
+      - `rusty6022_gui/assets/icon.icns`, made from the SVG at 16 to 1024
+        pixels, as the PNG and the ICO are. The PNG of 256 is too small
+        for a Dock of today.
+      - CI, the macOS builds: `Rusty6022.app/Contents/` with `MacOS/rusty6022`,
+        `Resources/icon.icns` and `Info.plist`, signed ad hoc as a whole
+        (`codesign -s -`: the linker signs only the program, and a bundle
+        whose seal does not match is refused on Apple silicon), packed with
+        `ditto` as `rusty6022-<version>-<arch>-macos.zip`, which Finder
+        opens.
+      - README: the files, the quarantine with `xattr -dr` of the bundle,
+        the options through `Rusty6022.app/Contents/MacOS/rusty6022`.
+        `CHANGELOG.md`: the build for macOS is an `.app`.
+      - Tried: the bundle checked in the CI with `codesign --verify` and
+        `plutil -lint`; a `v0.1.0-rc2` for the user to open on macOS.
 
 Then: `CHANGELOG.md`'s `Unreleased` to `0.1.0` with the date, its links,
 and the tag `v0.1.0`.
