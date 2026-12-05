@@ -193,9 +193,19 @@ without end, and the input lets them through up to about 20 MHz: those of
 sin(x)/x curve of `Smooth` takes the samples for a signal with nothing
 above half the rate, and rings: the wiggles before an edge and on top of a
 bit. Without `Smooth` they are gone, the overshoot after an edge is not: it
-is in the samples. A bit is seven or eight samples, an edge falls between
-two of them and slopes over one. `Freq` is of the rising edges, which come
-and go with the sound, not of the bits.
+is in the samples, and it is of the input of the scope, not of the signal.
+A scope of 70 MHz shows the same bits square, through the same probe at
+10x, compensated on the calibration output of this one. A bit is seven or
+eight samples, an edge falls between two of them and slopes over one.
+`Freq` is of the rising edges, which come and go with the sound, not of
+the bits.
+
+With the probe at 1x there is no overshoot: a probe at 1x lets through only
+up to about 6 MHz, and the edges come too slow for it. The same bits at
+500 ns/div, `Smooth` off, `Retain` of a second, graded; `Hi-res` at
+30 MS/s takes a sample for each, as `Sample` does:
+
+![The same PDM through a probe at 1x](rusty6022_gui/screenshots/pdm-bits-1x.png)
 
 `Hi-res` with a filter of order 3, at 2 ms per division, makes the sound of
 the same bits:
