@@ -21,6 +21,10 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_millis(1000);
 /// A device that got its firmware is back on the bus within two seconds.
 const REENUMERATION_TIMEOUT: Duration = Duration::from_secs(8);
 const REENUMERATION_POLL: Duration = Duration::from_millis(100);
+/// How long after a failed transfer an unplugged device may still be on
+/// the list of the system: macOS keeps it there for a while.
+const GONE_WAIT: Duration = Duration::from_millis(250);
+const GONE_POLL: Duration = Duration::from_millis(25);
 
 /// The samples are read by so many transfers at once, each sent again as
 /// it comes back. One big transfer has gaps: in a block of 24 KB at 30 MS/s
@@ -297,6 +301,34 @@ fn upload(device: &DeviceInfo, image: &str) -> Result<(), Error> {
     }
 }
 
+/// The error of a transfer, as `Disconnected` if the device left. Unplugged
+/// in the middle of a transfer the device need not be told of so: macOS
+/// gives codes of its own, as `kIOReturnNotResponding`. Whether it left is
+/// looked at as long as the system may take to have it off its list.
+fn gone_or(id: DeviceId, error: Error) -> Error {
+    if !matches!(
+        error,
+        Error::Transfer(TransferError::Fault | TransferError::Unknown(_))
+    ) {
+        return error;
+    }
+    let since = Instant::now();
+    loop {
+        // Taken for there if that can not be found out.
+        let present = nusb::list_devices()
+            .wait()
+            .map_or(true, |mut devices| devices.any(|device| device.id() == id));
+        if !present {
+            log::debug!("{}: the device left", error);
+            return Error::Transfer(TransferError::Disconnected);
+        }
+        if since.elapsed() >= GONE_WAIT {
+            return error;
+        }
+        thread::sleep(GONE_POLL);
+    }
+}
+
 fn is_current(found: &Found) -> bool {
     found
         .version
@@ -345,6 +377,8 @@ fn transfer_bytes(bytes: f64) -> usize {
 
 pub struct Hantek6022 {
     interface: Interface,
+    /// What the system knows the device by, to see whether it left.
+    id: DeviceId,
     samples: Samples,
     model: Model,
     version: u16,
@@ -414,6 +448,7 @@ impl Hantek6022 {
         };
         let mut device = Self {
             interface,
+            id: found.device.id(),
             samples,
             model: found.model,
             version: found.version.unwrap_or(firmware::VERSION),
@@ -460,7 +495,7 @@ impl Hantek6022 {
                 Err(Error::Timeout) if attempt < CONTROL_ATTEMPTS => {
                     log::warn!("request {:#04x} timed out, once more", request);
                 }
-                Err(error) => return Err(error),
+                Err(error) => return Err(gone_or(self.id, error)),
             }
         }
     }
@@ -479,7 +514,8 @@ impl Hantek6022 {
                 },
                 CONTROL_TIMEOUT,
             )
-            .wait()?;
+            .wait()
+            .map_err(|error| gone_or(self.id, error.into()))?;
         let Ok(bytes) = <[u8; calibration::LENGTH]>::try_from(bytes.as_slice()) else {
             log::warn!(
                 "calibration: {} bytes of {}",
@@ -575,7 +611,9 @@ impl Hantek6022 {
             let Some(completion) = queue.endpoint.wait_next_complete(left) else {
                 break;
             };
-            completion.status?;
+            if let Err(error) = completion.status {
+                return Err(gone_or(self.id, error.into()));
+            }
             let data = &completion.buffer[..];
             let take = data.len().min(samples.len() - got);
             samples[got..got + take].copy_from_slice(&data[..take]);
