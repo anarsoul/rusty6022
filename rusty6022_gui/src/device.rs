@@ -48,6 +48,13 @@ const REPAINT_DELAY: Duration = Duration::from_millis(1);
 /// on so often.
 const ROLL_READ_SECS: f64 = 0.04;
 
+/// How long `Auto` looks for a trigger before it shows a capture without.
+/// A block is shorter than the period of a slow signal: at 5 µs/div it is
+/// 0.67 ms, and of a 1 kHz square wave every other one has no edge in it.
+/// Shown at once, each such was a flat line off the triggered traces, seen
+/// in graded retention as the colour of the rare.
+const AUTO_WAIT: Duration = Duration::from_millis(100);
+
 /// The most bytes of such a read, as OpenHantek has it.
 const ROLL_READ_MOST: usize = 512 * 78;
 
@@ -387,6 +394,8 @@ struct Worker {
     sampling: bool,
     /// What is read from the device.
     raw: Vec<u8>,
+    /// Since when no trigger was found, if it is not found now.
+    untriggered_since: Option<Instant>,
 }
 
 impl Worker {
@@ -407,6 +416,7 @@ impl Worker {
             roll: None,
             sampling: false,
             raw: Vec::new(),
+            untriggered_since: None,
         }
     }
 
@@ -680,8 +690,17 @@ impl Worker {
             screen - before,
         )
         .map(|at| at - decimator().trigger_delay());
-        if found.is_none() && trigger.mode != TriggerMode::Auto {
+        if found.is_some() {
+            self.untriggered_since = None;
+        } else if trigger.mode != TriggerMode::Auto {
             self.emit_news(Event::Waiting);
+            return Ok(());
+        } else if self
+            .untriggered_since
+            .get_or_insert_with(Instant::now)
+            .elapsed()
+            < AUTO_WAIT
+        {
             return Ok(());
         }
         let [first, second] = volts;

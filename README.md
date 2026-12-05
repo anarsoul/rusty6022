@@ -86,7 +86,8 @@ chosen direction, having been a little beyond it on the other side before,
 so that noise around the level does not count. The place is found to a part
 of a sample, which keeps a trace still that has few samples. The header says
 `TRIG` if there was one, `AUTO` if the trigger mode `Auto` shows a capture
-without, and `WAIT` while `Normal` and `Single` wait for one. One block is
+without, which it does when none was found for a tenth of a second, and
+`WAIT` while `Normal` and `Single` wait for one. One block is
 not next to the one before: the device starts anew for each.
 
 Positions, scales, the trigger point and the time base are of this program
