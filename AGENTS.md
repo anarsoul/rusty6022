@@ -117,6 +117,11 @@ would notice goes under `Unreleased` in the commit that makes it. For a
 release that section gets the version and the date, the versions in the
 `Cargo.toml`s are set to it, and the tag is `v` and the version.
 
+A tag with a pre-release part, `v0.1.0-rc1`, tries the release before the
+one that counts: a pre-release on GitHub, of a program that is `0.1.0` in
+the `Cargo.toml`s and `v0.1.0-rc1` to `git describe`, with the notes of
+`0.1.0` or, before there are any, of `Unreleased`.
+
 ## Working with the device
 
 - Tested with a DSO-6022BE on Linux, Windows and macOS: on the last two

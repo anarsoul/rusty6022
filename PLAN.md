@@ -260,7 +260,7 @@ has the firmware and for it after.
       `Connect` gave it the firmware and `Run` captured. The threads 18 and
       the memory 36 MB after.
 
-- [ ] 11. A release candidate first, `v0.1.0-rc1`, to try the release of
+- [x] 11. A release candidate first, `v0.1.0-rc1`, to try the release of
       the CI before the one that counts. A tag with a pre-release part,
       `-rc1`, makes a pre-release on GitHub: the `Cargo.toml`s are checked
       for the version without it, `0.1.0`, and the notes are the section of

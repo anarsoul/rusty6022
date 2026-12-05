@@ -101,24 +101,31 @@ jobs:
       - uses: actions/checkout@v7
       # The notes are what CHANGELOG.md says of the version: a tag of a
       # version it does not have a section for makes no release, nor one
-      # the program does not have.
+      # the program does not have. A tag with a pre-release part, v0.1.0-rc1,
+      # is a try of the release of 0.1.0: a pre-release, of a program that
+      # is 0.1.0, with the notes of 0.1.0 or, before they are written, those
+      # of Unreleased.
       - name: Notes
         run: |
           version="${GITHUB_REF_NAME#v}"
+          base="${version%%-*}"
           for crate in rusty6022_lib rusty6022_gui; do
-            if ! grep -qx "version = \"$version\"" "$crate/Cargo.toml"; then
-              echo "::error file=$crate/Cargo.toml::not version $version"
+            if ! grep -qx "version = \"$base\"" "$crate/Cargo.toml"; then
+              echo "::error file=$crate/Cargo.toml::not version $base"
               exit 1
             fi
           done
-          awk -v head="## [$version]" '
-            index($0, head) == 1 { found = 1; next }
-            found && /^## \[/ { exit }
-            found && /^\[[^]]*\]: / { exit }
-            found { print }
-          ' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error file=CHANGELOG.md::no section for $version"
+          section() {
+            awk -v head="## [$1]" '
+              index($0, head) == 1 { found = 1; next }
+              found && /^## \[/ { exit }
+              found && /^\[[^]]*\]: / { exit }
+              found { print }
+            ' CHANGELOG.md > notes.md
+            grep -q '[^[:space:]]' notes.md
+          }
+          if ! section "$base" && ! { [ "$version" != "$base" ] && section Unreleased; }; then
+            echo "::error file=CHANGELOG.md::no section for $base"
             exit 1
           fi
           printf '\nAll changes: [CHANGELOG.md](%s/%s/blob/%s/CHANGELOG.md)\n' \
@@ -132,5 +139,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" artifacts/* \
+          prerelease=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            prerelease=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" artifacts/* "${prerelease[@]}" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag --notes-file notes.md
