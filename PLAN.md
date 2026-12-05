@@ -201,7 +201,6 @@ but the first, which a pull request put right.
   a modified device are as the protocol document has them, untried.
 - Calibration: the one in the EEPROM is used, there is no way to make one.
 - The isochronous interface, and capturing without gaps between blocks.
-- The Windows and macOS programs are built by the CI; nobody ran them.
 
 ## Calmer measurements
 

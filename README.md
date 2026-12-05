@@ -217,12 +217,10 @@ entry of the program. To have that, and the program in the menu, with
 
 ## Tested
 
-With a Hantek DSO-6022BE, on Linux, and on macOS (Apple silicon) as far as
-the device is found, gets its firmware and is read. The program for Windows
-is built and nobody ran it. The 6022BL and the DSO-2020 get the
-firmware made for them and should work as well, but nobody tried. The AC
-coupling was not tried either: the device at hand does not have the
-modification.
+With a Hantek DSO-6022BE, on Linux, Windows and macOS (Apple silicon). The
+6022BL and the DSO-2020 get the firmware made for them and should work as
+well, but nobody tried. The AC coupling was not tried either: the device at
+hand does not have the modification.
 
 ## Licence
 
