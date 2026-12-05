@@ -582,3 +582,18 @@ block.
       plug-in; the library's blocks, in the table of 1; the GUI at 500
       ns/div, 170.9 captures/s where the build with rusb has 165.6, and
       rolling at 200 ms/div. Unplugged while it ran, by the user.
+
+## The overshoot of the PDM edges
+
+At 10x on the 6022BE every edge of the PDM has an overshoot; at 1x there
+is none. A scope of 70 MHz (a Hantek 2C72) shows the same bits square at
+10x and as smooth at 1x, and the probe, compensated on the 6022BE's own
+calibration output, gives a flat 1 kHz square. So the overshoot is of the
+input of the 6022BE, brought out by fast edges; at 1x the probe lets
+through only up to about 6 MHz.
+
+- [x] 1. Docs: the README says so where it explains why the bits are not
+      square, with a screenshot of the same bits through a probe at 1x,
+      `Smooth` off, with the settings the user has.
+      Taken under Xvfb with the user's `gui.conf`: 1 V/div, 500 ns/div,
+      `Hi-res` of order 3, `Retain` of a second, graded.
