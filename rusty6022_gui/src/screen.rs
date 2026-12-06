@@ -803,9 +803,20 @@ pub struct Graph<'a> {
     /// Text in the top right corner.
     pub state: &'a str,
     pub state_color: Color32,
+    /// The levels on the left can be dragged.
+    pub levels_movable: bool,
 }
 
-pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) {
+/// What the user moved on a graph.
+#[derive(Default)]
+pub struct GraphAction {
+    /// While the levels on the left are dragged, by how many divisions up
+    /// since that began; `None` in it for a double click.
+    pub levels: Option<Option<f32>>,
+}
+
+pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) -> GraphAction {
+    let mut action = GraphAction::default();
     let (response, painter) = ui.allocate_painter(size, Sense::hover());
     let outer = response.rect;
     painter.rect_filled(outer, 4.0, BACKGROUND);
@@ -814,7 +825,7 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) {
     let room = Rect::from_min_max(outer.min + vec2(52.0, 22.0), outer.max - vec2(18.0, 22.0));
     let (h_divs, v_divs) = (info.h_divs.max(1) as f32, info.v_divs.max(1) as f32);
     if room.width() < 50.0 || room.height() < 50.0 {
-        return;
+        return action;
     }
     let mut div = vec2(room.width() / h_divs, room.height() / v_divs);
     if info.square {
@@ -849,9 +860,35 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) {
         let pos = at([*x, 0.0]) + vec2(0.0, 4.0);
         painter.text(pos, align, label, small.clone(), TEXT);
     }
+    let mut levels_color = TEXT;
+    if info.levels_movable {
+        let strip = Rect::from_x_y_ranges(outer.left()..=rect.left(), rect.y_range());
+        let response = ui
+            .interact(strip, ui.scope_id().with("levels"), Sense::click_and_drag())
+            .on_hover_and_drag_cursor(egui::CursorIcon::ResizeVertical);
+        if response.double_clicked() {
+            action.levels = Some(None);
+        } else if response.dragged()
+            && let (Some(from), Some(to)) = (
+                ui.input(|input| input.pointer.press_origin()),
+                response.interact_pointer_pos(),
+            )
+        {
+            action.levels = Some(Some((from.y - to.y) / div.y));
+        }
+        if response.hovered() || response.dragged() {
+            levels_color = CURSOR_COLOR;
+        }
+    }
     for (y, label) in info.y_labels {
         let pos = at([0.0, *y]) - vec2(6.0, 0.0);
-        painter.text(pos, Align2::RIGHT_CENTER, label, small.clone(), TEXT);
+        painter.text(
+            pos,
+            Align2::RIGHT_CENTER,
+            label,
+            small.clone(),
+            levels_color,
+        );
     }
 
     let clipped = painter.with_clip_rect(rect);
@@ -900,6 +937,7 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) {
         FontId::proportional(12.0),
         info.state_color,
     );
+    action
 }
 
 #[cfg(test)]

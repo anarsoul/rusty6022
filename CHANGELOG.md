@@ -12,6 +12,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   its own; dragged on the screen, and the key `Z`.
 - Measurements `AC RMS`, `Level` in dBV, dBu or dBm, `+Width`, `-Width`,
   `Rise` and `Fall`, and `Measure` to choose which a row shows.
+- The spectrum: a choice of window, `Hann` as before, `Flat top`,
+  `Blackman-Harris`, `Hamming` and `Rectangular`; its scale, 1 to 20 dB to
+  the division; the level at its top, found or set and dragged; levels in
+  dBV, dBu or dBm.
 
 ### Changed
 

@@ -300,8 +300,8 @@ another view than `Time` is shown.
 
 `View` chooses what the screen shows of a capture. `Time` is volts over
 time. `XY` is channel 2 over channel 1. `Spectrum` is the levels of the
-frequencies in one trace, up to half the sample rate, in dB of one volt RMS,
-with a Hann window. The highest peak is marked, and told in the top right
+frequencies in one trace, up to half the sample rate, in dB of the RMS
+value of a sine at each. The highest peak is marked, and told in the top right
 corner of the graph as the measurements are: three times a second, as a
 mean. `Of` chooses the trace, of the channels that are on and the math
 trace; with only one channel on there is no choice to make.
@@ -325,6 +325,30 @@ fastest time base to 50 µs/div with both channels. The span stays when the
 time base changes, and where half the rate is less, all is shown. It does
 not tell frequencies apart that are closer together, `Points` does. The
 peak told and marked is the highest in the span.
+
+A second row below the spectrum has its window and its levels:
+
+- `Window`: what the samples of a piece are weighted with. Each shows a
+  sine that fits the piece a whole number of times at its level; they
+  differ in how wide a peak is, how far a frequency spreads, and how much
+  lower a sine between two frequencies of the spectrum shows. The peak that
+  is told is set right for that, whatever the window.
+  - `Hann`, as it comes: a narrow peak and little spread, for most
+    signals. Up to 1.4 dB too low between two frequencies.
+  - `Flat top`: a sine at its level wherever it falls, within 0.02 dB, with
+    the widest peak. For the levels of sines.
+  - `Blackman-Harris`: spreads next to nothing, below -90 dB eight steps
+    off. For a weak frequency next to a strong one.
+  - `Hamming`: like Hann, the near spread lower and the far higher.
+  - `Rectangular`: no window, the narrowest peak, and what does not fit the
+    piece spreads far. For what fits it exactly.
+- `Scale`: 1, 2, 5, 10 or 20 dB to the division, 10 as it comes.
+- `Top`: the level at the top of the graph. `Auto` has the largest sine the
+  screen takes below it. The levels on the left of the graph can be
+  dragged, a division at a time; a double click there is `Auto` again.
+- `Unit`: of a volt RMS (dBV), of a milliwatt in 600 Ω (dBu) or in 50 Ω
+  (dBm); the same as of `Level` of the measurements. The spectrum of the
+  product of the math trace is in dB of one V².
 
 ![The spectrum of the square](rusty6022_gui/screenshots/spectrum.png)
 

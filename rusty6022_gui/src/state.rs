@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::cal_frequency_byte;
 
-use crate::analysis::MathOp;
-use crate::app::{SPECTRUM_POINTS, SPECTRUM_SPANS, View};
+use crate::analysis::{MathOp, Window};
+use crate::app::{SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, View};
 use crate::decimate::CIC_ORDERS;
 use crate::measure::{DbUnit, Measure};
 use crate::retain::Retain;
@@ -48,6 +48,11 @@ pub struct State {
     /// Up to what frequency the spectrum is shown, in Hz: `None` for half
     /// the sample rate.
     pub spectrum_span: Option<u32>,
+    /// What the samples of the spectrum are weighted with, its decibels to
+    /// the division, and the level at its top if it is set, not found.
+    pub spectrum_window: Window,
+    pub spectrum_db_per_div: f32,
+    pub spectrum_ref: Option<f32>,
     /// What the controls were set to: the device keeps none of it.
     pub settings: Settings,
 }
@@ -75,6 +80,9 @@ impl Default for State {
             math: MathOp::Off,
             spectrum_points: 2048,
             spectrum_span: None,
+            spectrum_window: Window::default(),
+            spectrum_db_per_div: 10.0,
+            spectrum_ref: None,
             settings: Settings::default(),
         }
     }
@@ -277,6 +285,27 @@ impl State {
                             .or(state.spectrum_span),
                     }
                 }
+                "spectrum_window" => {
+                    state.spectrum_window =
+                        Window::from_name(value).unwrap_or(state.spectrum_window)
+                }
+                "spectrum_db_per_div" => {
+                    state.spectrum_db_per_div = value
+                        .parse()
+                        .ok()
+                        .filter(|db| SPECTRUM_DB_PER_DIV.contains(db))
+                        .unwrap_or(state.spectrum_db_per_div)
+                }
+                "spectrum_top" => {
+                    state.spectrum_ref = match value {
+                        "auto" => None,
+                        value => value
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|db| (-200.0..=100.0).contains(db))
+                            .or(state.spectrum_ref),
+                    }
+                }
                 key => take_setting(&mut state.settings, key, value),
             }
         }
@@ -319,6 +348,12 @@ impl State {
         match self.spectrum_span {
             Some(span) => text += &format!("spectrum_span={span}\n"),
             None => text += "spectrum_span=full\n",
+        }
+        text += &format!("spectrum_window={}\n", self.spectrum_window.name());
+        text += &format!("spectrum_db_per_div={}\n", self.spectrum_db_per_div);
+        match self.spectrum_ref {
+            Some(top) => text += &format!("spectrum_top={top}\n"),
+            None => text += "spectrum_top=auto\n",
         }
         text += &settings_text(&self.settings);
         text
@@ -413,6 +448,9 @@ mod tests {
             math: MathOp::SubReverse,
             spectrum_points: 8192,
             spectrum_span: Some(200_000),
+            spectrum_window: Window::FlatTop,
+            spectrum_db_per_div: 2.0,
+            spectrum_ref: Some(-14.0),
             settings,
         };
         assert_eq!(State::from_text(&state.to_text()), state);
@@ -458,7 +496,8 @@ mod tests {
             "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\nspectrum_span=3000\n\
              ch1_scale=8\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
              time_position=nan\ntrigger_source=3\ntrigger_mode=Never\ncal_frequency=7\n\
-             zoom_scale=99\nzoom_position=7\ndb_unit=dBW\n",
+             zoom_scale=99\nzoom_position=7\ndb_unit=dBW\n\
+             spectrum_window=kaiser\nspectrum_db_per_div=3\nspectrum_top=nan\n",
         );
         assert_eq!(state, State::default());
     }

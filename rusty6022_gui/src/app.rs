@@ -253,6 +253,17 @@ pub struct App {
     /// the sample rate. Kept as chosen when that is not below half the
     /// rate, for when it is again.
     spectrum_span: Option<u32>,
+    /// What the samples of the spectrum are weighted with.
+    spectrum_window: analysis::Window,
+    /// Decibels to the division of the spectrum, and the level at its top
+    /// in the unit of `db_unit` if it is set, not found to fit the scale
+    /// of the trace.
+    spectrum_db_per_div: f32,
+    spectrum_ref: Option<f32>,
+    /// The level at the top of the spectrum as it was drawn last, and as
+    /// it was when the levels began to be dragged.
+    spectrum_top: f32,
+    spectrum_drag_from: Option<f32>,
     spectrum_average: SpectrumAverage,
     /// The spectrum of the last capture alone, and what it was made of:
     /// the capture, by `captures`, the settings its traces were decoded
@@ -262,7 +273,7 @@ pub struct App {
     /// The capture the last spectrum in the mean is of, by `captures`, and
     /// what it was made of: the channel, its volts to the division, and the
     /// math trace if it was that.
-    spectrum_averaged: Option<(u64, (usize, u32, MathOp))>,
+    spectrum_averaged: Option<(u64, (usize, u32, MathOp, analysis::Window))>,
     /// How many captures have come.
     captures: u64,
 
@@ -344,6 +355,11 @@ impl App {
             spectrum_captures: 1,
             spectrum_points: state.spectrum_points,
             spectrum_span: state.spectrum_span,
+            spectrum_window: state.spectrum_window,
+            spectrum_db_per_div: state.spectrum_db_per_div,
+            spectrum_ref: state.spectrum_ref,
+            spectrum_top: 0.0,
+            spectrum_drag_from: None,
             spectrum_average: SpectrumAverage::default(),
             spectrum_averaged: None,
             spectrum_last: None,
@@ -837,6 +853,9 @@ impl App {
             math: self.math,
             spectrum_points: self.spectrum_points,
             spectrum_span: self.spectrum_span,
+            spectrum_window: self.spectrum_window,
+            spectrum_db_per_div: self.spectrum_db_per_div,
+            spectrum_ref: self.spectrum_ref,
             // Not what Auto is trying.
             settings: if self.auto.is_some() {
                 self.saved.settings.clone()
@@ -1407,7 +1426,8 @@ impl App {
         // The measurements, the two rows of cursors and the row of the
         // views.
         let table = self.readout_table(ui, math.as_ref(), ui.available_width());
-        let lines = self.readout_lines(&table) + 3;
+        // The spectrum has a second row of its own.
+        let lines = self.readout_lines(&table) + 3 + (self.view == View::Spectrum) as usize;
         let readout_height = 24.0 * lines as f32;
         let mut size = ui.available_size();
         size.y = (size.y - readout_height).max(100.0);
@@ -1478,6 +1498,9 @@ impl App {
         self.readout(ui, math.as_ref(), &table);
         self.cursor_readout(ui);
         self.analysis_row(ui);
+        if self.view == View::Spectrum {
+            self.spectrum_row(ui);
+        }
     }
 
     /// What the colours of the graded picture stand for, in the header of
@@ -1833,6 +1856,7 @@ impl App {
                 caption: &caption,
                 state,
                 state_color,
+                levels_movable: false,
             },
         );
     }
@@ -1846,7 +1870,8 @@ impl App {
         state: &str,
         state_color: Color32,
     ) {
-        const DB_PER_DIV: f32 = 10.0;
+        let db_per_div = self.spectrum_db_per_div;
+        let window = self.spectrum_window;
 
         // Out of `self` while `source` has the traces of it.
         let mut average = std::mem::take(&mut self.spectrum_average);
@@ -1869,12 +1894,17 @@ impl App {
         let points = self.spectrum_points;
         let of_capture = |(trace, per_div, _): (&Trace, f32, &str)| {
             let values: Vec<f32> = trace.whole.iter().map(|div| div * per_div).collect();
-            analysis::spectrum_of_pieces(&values, trace.per_div as f64 / time_scale, points)
+            analysis::spectrum_of_pieces(
+                &values,
+                trace.per_div as f64 / time_scale,
+                points,
+                self.spectrum_window,
+            )
         };
         let spectrum = if self.spectrum_captures <= 1 {
             average.clear();
             averaged = None;
-            let made_of = (self.captures, self.spectrum_of, self.math, points);
+            let made_of = (self.captures, self.spectrum_of, self.math, points, window);
             match kept.take() {
                 Some(((of, settings), spectrum)) if of == made_of && settings == self.settings => {
                     kept = Some(((of, settings), spectrum.clone()));
@@ -1889,7 +1919,7 @@ impl App {
         } else if let Some(source) = source {
             // Each capture that is drawn goes into the mean once. It starts
             // anew only when it would be of something else.
-            let made_of = (source.0.channel, source.1.to_bits(), self.math);
+            let made_of = (source.0.channel, source.1.to_bits(), self.math, window);
             let (last, last_made_of) = averaged.unzip();
             let new = last != Some(self.captures);
             let other = last_made_of != Some(made_of);
@@ -1915,23 +1945,29 @@ impl App {
         let mut caption = "Spectrum".to_owned();
         // The unit of the levels, what the spectrum is of and its peak.
         let mut peak = None;
+        let mut drawn_top = None;
         if let (Some((trace, per_div, unit)), Some(spectrum)) = (source, &spectrum) {
             let name = if trace.channel == MATH_CHANNEL {
                 "Math".to_owned()
             } else {
                 format!("CH{}", trace.channel)
             };
-            // dB of one volt RMS only if it is volts.
-            let db = if unit == "V" { "dBV" } else { "dB" };
+            // The levels are of one volt RMS. In the unit chosen only if
+            // it is volts.
+            let (db, shift) = self.db_of(unit);
             // The largest sine the screen takes, four divisions of
             // amplitude, is to stay below the top.
-            let full = 20.0 * (V_DIVS / 2.0 * per_div * std::f32::consts::FRAC_1_SQRT_2).log10();
-            let top = (full / DB_PER_DIV).ceil() * DB_PER_DIV;
-            let bottom = top - V_DIVS * DB_PER_DIV;
+            let full =
+                20.0 * (V_DIVS / 2.0 * per_div * std::f32::consts::FRAC_1_SQRT_2).log10() + shift;
+            let top = self
+                .spectrum_ref
+                .unwrap_or((full / db_per_div).ceil() * db_per_div);
+            drawn_top = Some(top);
+            let bottom = top - V_DIVS * db_per_div;
             let nyquist = spectrum.step * (spectrum.db.len() - 1) as f64;
             let span = self.span_below(nyquist).map_or(nyquist, f64::from);
             let x_of = |frequency: f64| (frequency / span) as f32 * H_DIVS;
-            let y_of = |level: f32| (level - bottom) / DB_PER_DIV;
+            let y_of = |level: f32| (level + shift - bottom) / db_per_div;
 
             // Up to the first level past the span: the graph is clipped at
             // its edge.
@@ -1954,13 +1990,13 @@ impl App {
                 x_labels.push((div as f32, label));
             }
             for div in 0..=V_DIVS as usize {
-                let level = bottom + div as f32 * DB_PER_DIV;
+                let level = bottom + div as f32 * db_per_div;
                 y_labels.push((div as f32, format!("{:.0}", level)));
             }
             caption = format!(
                 "Spectrum of {}    {} dB/div, in {}    {}",
                 name,
-                DB_PER_DIV,
+                db_per_div,
                 db,
                 format_si(nyquist * 2.0, "Sa/s"),
             );
@@ -1986,17 +2022,21 @@ impl App {
                 self.spectrum_captures,
                 points,
                 span.to_bits(),
+                window,
             );
-            peak = Some((db, made_of, highest));
+            peak = Some((db, shift, made_of, highest));
         }
 
+        if let Some(top) = drawn_top {
+            self.spectrum_top = top;
+        }
         self.spectrum_average = average;
         self.spectrum_averaged = averaged;
         self.spectrum_last = kept;
 
         // Told as the measurements are, three times a second: the mark on
         // the graph stays with the line drawn.
-        let told = peak.and_then(|(db, made_of, peak)| {
+        let told = peak.and_then(|(db, shift, made_of, peak)| {
             let of = (self.captures, self.settings.clone(), made_of);
             if self.peak_readout_of.as_ref() != Some(&of) {
                 if self
@@ -2020,12 +2060,12 @@ impl App {
             Some(format!(
                 "Peak {}   {:.1} {}",
                 format_si(values[0]?, "Hz"),
-                values[1]?,
+                values[1]? + shift as f64,
                 db
             ))
         });
 
-        screen::show_graph(
+        let action = screen::show_graph(
             ui,
             size,
             &Graph {
@@ -2042,8 +2082,100 @@ impl App {
                 caption: &caption,
                 state,
                 state_color,
+                levels_movable: !lines.is_empty(),
             },
         );
+        // The levels are dragged in steps of a division, from where they
+        // were when that began; a double click has them fit the trace.
+        match action.levels {
+            Some(Some(divs)) => {
+                let from = *self.spectrum_drag_from.get_or_insert(self.spectrum_top);
+                self.spectrum_ref = Some(from - divs.round() * db_per_div);
+            }
+            Some(None) => {
+                self.spectrum_ref = None;
+                self.spectrum_drag_from = None;
+            }
+            None => self.spectrum_drag_from = None,
+        }
+    }
+
+    /// The unit of levels of the spectrum of what is in `unit`, and what is
+    /// added to those in dB of one of it to have them so: of volts in the
+    /// one chosen, of anything else in dB of one of it.
+    fn db_of(&self, unit: &str) -> (&'static str, f32) {
+        if unit == "V" {
+            (self.db_unit.label(), self.db_unit.of_dbv() as f32)
+        } else {
+            ("dB", 0.0)
+        }
+    }
+
+    /// The second row of the spectrum: its window and its levels.
+    fn spectrum_row(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Window");
+            egui::ComboBox::from_id_salt("spectrum_window")
+                .selected_text(self.spectrum_window.label())
+                .show_ui(ui, |ui| {
+                    for window in analysis::Window::ALL {
+                        ui.selectable_value(&mut self.spectrum_window, window, window.label())
+                            .on_hover_text(window.hint());
+                    }
+                })
+                .response
+                .on_hover_text(self.spectrum_window.hint());
+            ui.separator();
+            ui.label("Scale");
+            egui::ComboBox::from_id_salt("spectrum_db_per_div")
+                .width(64.0)
+                .selected_text(format!("{} dB/div", self.spectrum_db_per_div))
+                .show_ui(ui, |ui| {
+                    for db in SPECTRUM_DB_PER_DIV {
+                        ui.selectable_value(
+                            &mut self.spectrum_db_per_div,
+                            db,
+                            format!("{db} dB/div"),
+                        );
+                    }
+                });
+            ui.separator();
+            let hint = "The level at the top of the graph. Auto has the largest sine the \
+                        screen takes below it. Drag the levels on the left of the graph to \
+                        move them; a double click there is Auto.";
+            ui.label("Top").on_hover_text(hint);
+            let mut auto = self.spectrum_ref.is_none();
+            if ui.checkbox(&mut auto, "Auto").on_hover_text(hint).changed() {
+                self.spectrum_ref = (!auto).then_some(self.spectrum_top);
+            }
+            if let Some(top) = &mut self.spectrum_ref {
+                let step = self.spectrum_db_per_div as f64;
+                ui.add(
+                    egui::DragValue::new(top)
+                        .speed(step / 4.0)
+                        .range(-200.0..=100.0)
+                        .custom_formatter(|value, _| format!("{value:.0}"))
+                        .custom_parser(|text| text.trim().parse().ok()),
+                )
+                .on_hover_text(hint);
+            }
+            ui.separator();
+            ui.label("Unit");
+            egui::ComboBox::from_id_salt("db_unit")
+                .width(56.0)
+                .selected_text(self.db_unit.label())
+                .show_ui(ui, |ui| {
+                    for unit in DbUnit::ALL {
+                        ui.selectable_value(&mut self.db_unit, unit, unit.label())
+                            .on_hover_text(db_unit_hint(unit));
+                    }
+                })
+                .response
+                .on_hover_text(
+                    "What the levels of the spectrum of volts are of, and those the \
+                     measurements tell.",
+                );
+        });
     }
 
     /// The span chosen, if it is below `nyquist`: else all is shown.
@@ -2621,15 +2753,7 @@ impl App {
             ui.label("Level in");
             for unit in DbUnit::ALL {
                 ui.radio_value(&mut self.db_unit, unit, unit.label())
-                    .on_hover_text(format!(
-                        "0 {} is {}",
-                        unit.label(),
-                        match unit {
-                            DbUnit::Dbv => "1 V RMS.",
-                            DbUnit::Dbu => "a milliwatt in 600 Ω: 775 mV RMS.",
-                            DbUnit::Dbm => "a milliwatt in 50 Ω: 224 mV RMS.",
-                        }
-                    ));
+                    .on_hover_text(db_unit_hint(unit));
             }
         })
         .response
@@ -2647,12 +2771,12 @@ impl Drop for App {
 }
 
 /// What a spectrum is of: see `App::spectrum_last`.
-type SpectrumOf = ((u64, usize, MathOp, usize), Settings);
+type SpectrumOf = ((u64, usize, MathOp, usize, analysis::Window), Settings);
 
 /// What the peak of a spectrum is of: the channel, or `MATH_CHANNEL`, its
 /// volts to the division as bits, the math, of how many captures the
 /// spectrum is the mean, the samples to the piece and the span as bits.
-type PeakOf = (usize, u32, MathOp, usize, usize, u64);
+type PeakOf = (usize, u32, MathOp, usize, usize, u64, analysis::Window);
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -2733,6 +2857,18 @@ fn auto_scale(volts: &[f32]) -> (Scale, f32) {
 /// Of how many samples the spectra can be that a capture is cut into. The
 /// most is all of the 20000 of a block that the fast transform takes.
 pub const SPECTRUM_POINTS: [usize; 5] = [1024, 2048, 4096, 8192, 16384];
+
+/// The scales of the spectrum, in dB to the division.
+pub const SPECTRUM_DB_PER_DIV: [f32; 5] = [1.0, 2.0, 5.0, 10.0, 20.0];
+
+/// What 0 dB of a unit is.
+fn db_unit_hint(unit: DbUnit) -> &'static str {
+    match unit {
+        DbUnit::Dbv => "0 dBV is 1 V RMS.",
+        DbUnit::Dbu => "0 dBu is a milliwatt in 600 Ω: 775 mV RMS.",
+        DbUnit::Dbm => "0 dBm is a milliwatt in 50 Ω: 224 mV RMS.",
+    }
+}
 
 const SPECTRUM_POINTS_HINT: &str = "The capture is cut into pieces of so many samples, each \
      half over the one before, and what is shown is the mean of their spectra. The \

@@ -742,21 +742,25 @@ sine the screen takes, and the window is always Hann. Too coarse to see a
 small difference, and Hann tells the level of a sine between two bins up
 to 1.4 dB too low.
 
-- [ ] 1. `dB/div` next to `Points`: 1, 2, 5, 10, 20; 10 as it comes. `Ref`:
-      the level at the top, `Auto` as now, or one set, in steps of the
-      division; dragged on the left edge as a channel's position is.
-- [ ] 2. The unit: dBV as now, dBu and dBm of 50 Ω, the same choice as in
+- [x] 1. `Scale`: 1, 2, 5, 10, 20 dB/div; 10 as it comes. `Top`: the
+      level at the top, `Auto` as before, or one set; dragged on the
+      left edge in steps of the division, a double click there is `Auto`.
+      A second row below that of the views, for there is no room left in
+      it: `Window`, `Scale`, `Top`, `Unit`.
+- [x] 2. The unit: dBV as now, dBu and dBm of 50 Ω, the same choice as in
       `Measure`; one setting for both.
-- [ ] 3. `Window`: `Hann` as it comes, `Rectangular`, `Hamming`,
+- [x] 3. `Window`: `Hann` as it comes, `Rectangular`, `Hamming`,
       `Blackman-Harris`, `Flat top`. Each scaled so that a sine shows at its
       level whatever the window: then only the floor of the noise and the
       width of a peak differ. The tables made for a count and a window.
       Tests: a sine in the middle of a bin and between two, each window; the
-      sum of a Hann as before.
-- [ ] 4. A change of any of them starts the peak readout and `Average`
+      sum of a Hann as before. The peak told is set right by the shape of
+      the peak of each window, which was of Hann alone: where the ratio of
+      the two highest bins puts the sine, and what it lost there.
+- [x] 4. A change of any of them starts the peak readout and `Average`
       anew where it is of something else: the window does, the scale and the
       unit do not. Remembered in `gui.conf`.
-- [ ] 5. README: which window for what: `Flat top` for levels, `Hann` and
+- [x] 5. README: which window for what: `Flat top` for levels, `Hann` and
       `Blackman-Harris` for frequencies close together, `Rectangular` for
       what fits the piece exactly.
 

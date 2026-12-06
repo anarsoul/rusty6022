@@ -257,6 +257,11 @@ impl DbUnit {
     pub fn level(self, volts: f64) -> Option<f64> {
         (volts > 0.0).then(|| 20.0 * (volts / self.volts()).log10())
     }
+
+    /// What is added to a level in dBV to have it in this unit.
+    pub fn of_dbv(self) -> f64 {
+        -20.0 * self.volts().log10()
+    }
 }
 
 /// What can be shown of a trace, in the order it is shown in.
@@ -633,6 +638,10 @@ mod tests {
         assert!(close(DbUnit::Dbu.level(1.0).unwrap() as f32, 2.218, 0.001));
         assert!(close(DbUnit::Dbm.level(1.0).unwrap() as f32, 13.01, 0.01));
         assert_eq!(DbUnit::Dbv.level(0.0), None);
+        // 1 V RMS is more than 0 dBu and 0 dBm.
+        assert_eq!(DbUnit::Dbv.of_dbv(), 0.0);
+        assert!(close(DbUnit::Dbu.of_dbv() as f32, 2.218, 0.001));
+        assert!(close(DbUnit::Dbm.of_dbv() as f32, 13.01, 0.01));
     }
 
     #[test]
