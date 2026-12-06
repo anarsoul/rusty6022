@@ -131,9 +131,9 @@ pub struct App {
     /// What `Acquire` was before Auto made it `Sample` to find the scales,
     /// to have it so again.
     auto_acquisition: Option<Acquisition>,
-    /// The channel of the trigger, its position and its volts to the
-    /// division as of the last frame: see [`App::keep_trigger_level`].
-    trigger_of: Option<(usize, f32, f32)>,
+    /// What the trigger level was of as of the last frame: see
+    /// [`App::keep_trigger_level`].
+    trigger_of: Option<TriggerOf>,
 
     mode: AcquireMode,
     sent_acquire: Option<Acquire>,
@@ -151,11 +151,11 @@ pub struct App {
     /// The measurements below the screen, and the capture, settings and
     /// math they were last added of: other settings start them anew.
     readout: measure::Readout,
-    readout_of: Option<(u64, Settings, MathOp)>,
+    readout_of: Option<(u64, ReadoutOf)>,
     /// The same for the highest peak of the spectrum, and what the spectrum
     /// was of.
     peak_readout: measure::Readout,
-    peak_readout_of: Option<(u64, Settings, PeakOf)>,
+    peak_readout_of: Option<(u64, PeakOf)>,
     error: Option<String>,
     /// What went well, for the status bar.
     notice: Option<String>,
@@ -185,7 +185,7 @@ pub struct App {
     /// The traces of the zoom, and the capture, by `captures`, and the
     /// settings and zoom they are of.
     zoom_traces: Vec<Trace>,
-    zoom_decoded: Option<(u64, Settings, Zoom)>,
+    zoom_decoded: Option<ZoomOf>,
     /// The traces of the captures before, as a picture.
     retained: Retained,
     /// How often the place passed most was passed, for the legend of the
@@ -194,11 +194,11 @@ pub struct App {
     /// What the retained traces are of: the settings they were captured at,
     /// and how they were drawn. Captures of anything else do not belong
     /// next to them.
-    retained_of: Option<(Settings, bool, MathOp)>,
+    retained_of: Option<RetainedOf>,
     /// The histogram of the levels, gathered of the captures at the
     /// settings, math and window it is of.
     histogram: Histogram,
-    histogram_of: Option<(Settings, MathOp, Option<[f32; 2]>)>,
+    histogram_of: Option<HistogramOf>,
     /// The retained traces as the screen draws them, and whether they
     /// changed since that was made.
     retained_texture: Option<egui::TextureHandle>,
@@ -224,7 +224,7 @@ pub struct App {
     /// The capture the last spectrum in the mean is of, by `captures`, and
     /// what it was made of: the channel, its volts to the division, and the
     /// math trace if it was that.
-    spectrum_averaged: Option<(u64, (usize, u32, MathOp, analysis::Window))>,
+    spectrum_averaged: Option<(u64, AverageOf)>,
     /// How many captures have come.
     captures: u64,
 
@@ -513,14 +513,18 @@ impl App {
     fn keep_trigger_level(&mut self) {
         let source = self.prefs.settings.trigger_channel();
         let channel = &self.prefs.settings.channels[source - 1];
-        let now = (source, channel.offset_div, channel.scale.volts());
+        let now = TriggerOf {
+            channel: source,
+            offset_div: channel.offset_div,
+            volts: channel.scale.volts(),
+        };
         if let Some(was) = self.trigger_of
-            && was.0 == source
-            && (was.1 != now.1 || was.2 != now.2)
+            && was.channel == source
+            && was != now
         {
-            let volts = (self.prefs.settings.trigger_level_div - was.1) * was.2;
+            let volts = (self.prefs.settings.trigger_level_div - was.offset_div) * was.volts;
             let limit = V_DIVS / 2.0;
-            let level = now.1 + volts / now.2;
+            let level = now.offset_div + volts / now.volts;
             self.prefs.settings.trigger_level_div =
                 ((level * UNITS_PER_DIV).round() / UNITS_PER_DIV).clamp(-limit, limit);
         }
@@ -1374,24 +1378,14 @@ impl App {
     /// captured now: at other settings the traces are elsewhere on the
     /// screen, and mean something else.
     fn keep_retained(&mut self) {
-        let same = self.prefs.retain != Retain::Off
-            && self
-                .retained_of
-                .as_ref()
-                .is_some_and(|(settings, smooth, math)| {
-                    *settings == self.prefs.settings
-                        && *smooth == self.prefs.smooth
-                        && *math == self.prefs.math
-                });
-        if !same {
+        let of = (self.prefs.retain != Retain::Off).then(|| RetainedOf {
+            settings: self.prefs.settings.clone(),
+            smooth: self.prefs.smooth,
+            math: self.prefs.math,
+        });
+        if of != self.retained_of {
             self.clear_retained();
-            self.retained_of = (self.prefs.retain != Retain::Off).then(|| {
-                (
-                    self.prefs.settings.clone(),
-                    self.prefs.smooth,
-                    self.prefs.math,
-                )
-            });
+            self.retained_of = of;
         }
     }
 
@@ -1413,12 +1407,10 @@ impl App {
     /// Keeps the histogram only as long as it is of what is captured now,
     /// as the retained traces are, and of the same window.
     fn keep_histogram(&mut self) {
-        let of = self.gathers().then(|| {
-            (
-                self.prefs.settings.clone(),
-                self.prefs.math,
-                self.histogram_window(),
-            )
+        let of = self.gathers().then(|| HistogramOf {
+            settings: self.prefs.settings.clone(),
+            math: self.prefs.math,
+            window: self.histogram_window(),
         });
         if of != self.histogram_of {
             self.histogram.clear();
@@ -1539,7 +1531,11 @@ impl App {
         let zoom = self.zoom_shown();
         match (zoom, &self.frame) {
             (Some(zoom), Some(frame)) => {
-                let of = (self.captures, self.prefs.settings.clone(), zoom);
+                let of = ZoomOf {
+                    capture: self.captures,
+                    settings: self.prefs.settings.clone(),
+                    zoom,
+                };
                 if self.zoom_decoded.as_ref() != Some(&of) {
                     self.zoom_traces = screen::decode_zoom(frame, &self.prefs.settings, Some(zoom));
                     self.zoom_decoded = Some(of);
@@ -2099,35 +2095,34 @@ impl App {
         let spectrum = if self.spectrum_captures <= 1 {
             average.clear();
             averaged = None;
-            let made_of = (
-                self.captures,
-                self.spectrum_of,
-                self.prefs.math,
+            let made_of = SpectrumOf {
+                capture: self.captures,
+                channel: self.spectrum_of,
+                math: self.prefs.math,
                 points,
                 window,
-            );
+                settings: self.prefs.settings.clone(),
+            };
             match kept.take() {
-                Some(((of, settings), spectrum))
-                    if of == made_of && settings == self.prefs.settings =>
-                {
-                    kept = Some(((of, settings), spectrum.clone()));
+                Some((of, spectrum)) if of == made_of => {
+                    kept = Some((of, spectrum.clone()));
                     spectrum
                 }
                 _ => {
                     let spectrum = source.and_then(of_capture);
-                    kept = Some(((made_of, self.prefs.settings.clone()), spectrum.clone()));
+                    kept = Some((made_of, spectrum.clone()));
                     spectrum
                 }
             }
         } else if let Some(source) = source {
             // Each capture that is drawn goes into the mean once. It starts
             // anew only when it would be of something else.
-            let made_of = (
-                source.0.channel,
-                source.1.to_bits(),
-                self.prefs.math,
+            let made_of = AverageOf {
+                channel: source.0.channel,
+                per_div: source.1,
+                math: self.prefs.math,
                 window,
-            );
+            };
             let (last, last_made_of) = averaged.unzip();
             let new = last != Some(self.captures);
             let other = last_made_of != Some(made_of);
@@ -2257,20 +2252,20 @@ impl App {
                     .unwrap_or([top - 2.0 * db_per_div, top - 5.0 * db_per_div]);
                 cursors_level = Some(levels.map(|level| (level - bottom) / db_per_div));
             }
-            let made_of = (
-                trace.channel,
-                per_div.to_bits(),
-                self.prefs.math,
-                self.spectrum_captures,
+            let made_of = PeakOf {
+                channel: trace.channel,
+                per_div,
+                math: self.prefs.math,
+                captures: self.spectrum_captures,
                 points,
-                span.to_bits(),
+                span,
                 window,
-                self.prefs.cursors_time_on.then(|| {
-                    self.prefs
-                        .spectrum_markers
-                        .map(|places| places.map(f64::to_bits))
-                }),
-            );
+                markers: self
+                    .prefs
+                    .cursors_time_on
+                    .then_some(self.prefs.spectrum_markers),
+                settings: self.prefs.settings.clone(),
+            };
             peak = Some((db, shift, made_of, highest));
         }
 
@@ -2284,12 +2279,13 @@ impl App {
         // Told as the measurements are, three times a second: the mark on
         // the graph stays with the line drawn.
         let told = peak.and_then(|(db, shift, made_of, peak)| {
-            let of = (self.captures, self.prefs.settings.clone(), made_of);
+            let channel = made_of.channel;
+            let of = (self.captures, made_of);
             if self.peak_readout_of.as_ref() != Some(&of) {
                 if self
                     .peak_readout_of
                     .as_ref()
-                    .is_none_or(|(_, settings, made_of)| (settings, made_of) != (&of.1, &of.2))
+                    .is_none_or(|(_, made_of)| *made_of != of.1)
                 {
                     self.peak_readout.clear();
                 }
@@ -2301,13 +2297,13 @@ impl App {
                         None => [None, None],
                     })
                     .collect();
-                self.peak_readout.add(vec![(made_of.0, values)]);
+                self.peak_readout.add(vec![(channel, values)]);
                 self.peak_readout_of = Some(of);
             }
             if let Some(due) = self.peak_readout.update(Instant::now()) {
                 ui.ctx().request_repaint_after(due);
             }
-            let values = self.peak_readout.row(made_of.0)?;
+            let values = self.peak_readout.row(channel)?;
             let reads = |at: usize| {
                 self.prefs
                     .cursors_time_on
@@ -2752,12 +2748,18 @@ impl App {
     /// Adds the measurements of a capture that is new, or of the last one
     /// at settings that are, to what is shown.
     fn measure(&mut self, ctx: &egui::Context, math: Option<&Math>) {
-        let of = (self.captures, self.prefs.settings.clone(), self.prefs.math);
+        let of = (
+            self.captures,
+            ReadoutOf {
+                settings: self.prefs.settings.clone(),
+                math: self.prefs.math,
+            },
+        );
         if self.readout_of.as_ref() != Some(&of) {
             if self
                 .readout_of
                 .as_ref()
-                .is_none_or(|(_, settings, math)| (settings, *math) != (&of.1, of.2))
+                .is_none_or(|(_, readout_of)| *readout_of != of.1)
             {
                 self.readout.clear();
             }
@@ -2771,32 +2773,32 @@ impl App {
     }
 
     /// Simple measurements of what is on screen: a row for each trace, in
-    /// volts and seconds, `MEASURE_*` being where each is in it.
+    /// volts and seconds, each where [`Value`] has it.
     fn measurements(&self, math: Option<&Math>) -> Vec<measure::Row> {
         // Of a trace with zero at `zero` divisions and `per_div` to the
         // division.
         let min_max_mean = |trace: &Trace, zero: f32, per_div: f32| {
             let (min, max, mean) = trace.min_max_mean()?;
             let level = |div: f32| Some(((div - zero) * per_div) as f64);
-            Some(vec![
-                Some(((max - min) * per_div) as f64),
-                level(mean),
-                level(min),
-                level(max),
+            Some([
+                (Value::Pp, Some(((max - min) * per_div) as f64)),
+                (Value::Mean, level(mean)),
+                (Value::Min, level(min)),
+                (Value::Max, level(max)),
             ])
         };
         let mut rows = Vec::new();
         if let Some(math) = math
-            && let Some(values) = min_max_mean(&math.trace, 0.0, math.per_div)
+            && let Some(levels) = min_max_mean(&math.trace, 0.0, math.per_div)
         {
-            rows.push((MATH_CHANNEL, values));
+            rows.push((MATH_CHANNEL, Value::row(levels)));
         }
         for trace in &self.traces {
             let secs_per_sample = self.prefs.settings.time_scale.secs() / trace.per_div as f64;
             let channel = &self.prefs.settings.channels[trace.channel - 1];
             let volts_per_div = channel.volts_per_div();
             let volts = |div: f32| (div - channel.offset_div) * volts_per_div;
-            let Some(mut values) = min_max_mean(trace, channel.offset_div, volts_per_div) else {
+            let Some(levels) = min_max_mean(trace, channel.offset_div, volts_per_div) else {
                 continue;
             };
             let cycles = measure::cycles(&trace.divs);
@@ -2837,16 +2839,18 @@ impl App {
                         })
                     })
                 });
-            values.extend([
-                rms.map(f64::from),
-                cycles.as_ref().map(|cycles| secs(cycles.period)),
-                cycles.as_ref().map(|cycles| cycles.duty as f64),
-                ac_rms.map(f64::from),
-                edges.rise.map(secs),
-                edges.fall.map(secs),
-                distortion.map(|distortion| distortion.thd),
-                distortion.map(|distortion| distortion.thd_n),
-            ]);
+            let period = cycles.as_ref().map(|cycles| secs(cycles.period));
+            let duty = cycles.as_ref().map(|cycles| cycles.duty as f64);
+            let values = Value::row(levels.into_iter().chain([
+                (Value::Rms, rms.map(f64::from)),
+                (Value::Period, period),
+                (Value::Duty, duty),
+                (Value::AcRms, ac_rms.map(f64::from)),
+                (Value::Rise, edges.rise.map(secs)),
+                (Value::Fall, edges.fall.map(secs)),
+                (Value::Thd, distortion.map(|distortion| distortion.thd)),
+                (Value::ThdN, distortion.map(|distortion| distortion.thd_n)),
+            ]));
             rows.push((trace.channel, values));
         }
         rows
@@ -2887,8 +2891,7 @@ impl App {
             .iter()
             .map(|&measure| {
                 let mut widest = width_of(measure.label()).max(width_of(widest(measure)));
-                if let Some(math_widest) = math_widest.filter(|_| MATH_MEASURES.contains(&measure))
-                {
+                if let Some(math_widest) = math_widest.filter(|_| math_value(measure).is_some()) {
                     widest = widest.max(width_of(math_widest));
                 }
                 widest + READOUT_GAP
@@ -2936,7 +2939,7 @@ impl App {
     ) -> impl Iterator<Item = usize> + 'a {
         let math = self.prefs.measures[block.clone()]
             .iter()
-            .any(|measure| MATH_MEASURES.contains(measure));
+            .any(|measure| math_value(*measure).is_some());
         table
             .rows
             .iter()
@@ -3015,18 +3018,11 @@ impl App {
                         let width = table.columns[idx];
                         if row == MATH_CHANNEL {
                             // Of the math trace, only its levels.
-                            let value =
-                                MATH_MEASURES
-                                    .iter()
-                                    .position(|of| *of == measure)
-                                    .map(|at| {
-                                        values[at].map_or(NO_VALUE.to_owned(), |v| {
-                                            format_math(
-                                                v as f32,
-                                                math.map_or("V", |math| math.unit),
-                                            )
-                                        })
-                                    });
+                            let value = math_value(measure).map(|value| {
+                                value.of(values).map_or(NO_VALUE.to_owned(), |v| {
+                                    format_math(v as f32, math.map_or("V", |math| math.unit))
+                                })
+                            });
                             cell(ui, width, value.as_deref().unwrap_or(""), text_color);
                             continue;
                         }
@@ -3036,17 +3032,19 @@ impl App {
                             | Measure::Period
                             | Measure::Duty
                             | Measure::HighWidth
-                            | Measure::LowWidth => values[MEASURE_PERIOD].is_none().then_some(
+                            | Measure::LowWidth => Value::Period.of(values).is_none().then_some(
                                 "Needs at least one whole period of the signal on the screen.",
                             ),
-                            Measure::Rise => values[MEASURE_RISE]
+                            Measure::Rise => Value::Rise
+                                .of(values)
                                 .is_none()
                                 .then_some("Needs a rising edge on the screen, from base to top."),
-                            Measure::Fall => values[MEASURE_FALL]
+                            Measure::Fall => Value::Fall
+                                .of(values)
                                 .is_none()
                                 .then_some("Needs a falling edge on the screen, from top to base."),
                             Measure::Thd | Measure::ThdN => {
-                                values[MEASURE_THD].is_none().then_some(DISTORTION_NEEDS)
+                                Value::Thd.of(values).is_none().then_some(DISTORTION_NEEDS)
                             }
                             _ => None,
                         };
@@ -3068,14 +3066,14 @@ impl App {
         values: &[Option<f64>],
         secs_per_sample: f64,
     ) -> Option<String> {
-        let volts = |idx: usize| values[idx].map(|v| format_volts(v as f32));
-        let period = values[MEASURE_PERIOD];
-        let duty = values[MEASURE_DUTY];
+        let volts = |value: Value| value.of(values).map(|v| format_volts(v as f32));
+        let period = Value::Period.of(values);
+        let duty = Value::Duty.of(values);
         // What took less than two samples was not measured: the samples
         // are too far apart to tell.
-        let edge = |idx: usize| {
+        let edge = |value: Value| {
             let least = 2.0 * secs_per_sample;
-            values[idx].map(|secs| {
+            value.of(values).map(|secs| {
                 if secs < least {
                     format!("< {}", format_si(least, "s"))
                 } else {
@@ -3084,13 +3082,14 @@ impl App {
             })
         };
         match measure {
-            Measure::Vpp => volts(MEASURE_PP),
-            Measure::Mean => volts(MEASURE_MEAN),
-            Measure::Min => volts(MEASURE_MIN),
-            Measure::Max => volts(MEASURE_MAX),
-            Measure::Rms => volts(MEASURE_RMS),
-            Measure::AcRms => volts(MEASURE_AC_RMS),
-            Measure::Level => values[MEASURE_AC_RMS]
+            Measure::Vpp => volts(Value::Pp),
+            Measure::Mean => volts(Value::Mean),
+            Measure::Min => volts(Value::Min),
+            Measure::Max => volts(Value::Max),
+            Measure::Rms => volts(Value::Rms),
+            Measure::AcRms => volts(Value::AcRms),
+            Measure::Level => Value::AcRms
+                .of(values)
                 .and_then(|volts| self.prefs.db_unit.level(volts))
                 .map(|level| format!("{level:.1} {}", self.prefs.db_unit.label())),
             // Of the mean period: the mean of frequencies is not the
@@ -3104,10 +3103,10 @@ impl App {
             Measure::LowWidth => period
                 .zip(duty)
                 .map(|(period, duty)| format_si(period * (1.0 - duty), "s")),
-            Measure::Rise => edge(MEASURE_RISE),
-            Measure::Fall => edge(MEASURE_FALL),
-            Measure::Thd => values[MEASURE_THD].map(format_distortion),
-            Measure::ThdN => values[MEASURE_THD_N].map(format_distortion),
+            Measure::Rise => edge(Value::Rise),
+            Measure::Fall => edge(Value::Fall),
+            Measure::Thd => Value::Thd.of(values).map(format_distortion),
+            Measure::ThdN => Value::ThdN.of(values).map(format_distortion),
         }
     }
 
@@ -3176,22 +3175,86 @@ impl Drop for App {
     }
 }
 
-/// What a spectrum is of: see `App::spectrum_last`.
-type SpectrumOf = ((u64, usize, MathOp, usize, analysis::Window), Settings);
+/// What the trigger level is of: the channel of the trigger, its position
+/// and its volts to the division.
+#[derive(Clone, Copy, PartialEq)]
+struct TriggerOf {
+    channel: usize,
+    offset_div: f32,
+    volts: f32,
+}
 
-/// What the peak of a spectrum is of: the channel, or `MATH_CHANNEL`, its
-/// volts to the division as bits, the math, of how many captures the
-/// spectrum is the mean, the samples to the piece and the span as bits.
-type PeakOf = (
-    usize,
-    u32,
-    MathOp,
-    usize,
-    usize,
-    u64,
-    analysis::Window,
-    Option<Option<[u64; 2]>>,
-);
+/// What the measurements are of, whatever the capture.
+#[derive(Clone, PartialEq)]
+struct ReadoutOf {
+    settings: Settings,
+    math: MathOp,
+}
+
+/// What the traces of the zoom are of: the capture, by `App::captures`.
+#[derive(Clone, PartialEq)]
+struct ZoomOf {
+    capture: u64,
+    settings: Settings,
+    zoom: Zoom,
+}
+
+/// What the retained traces are of: the settings they were captured at,
+/// and how they were drawn.
+#[derive(Clone, PartialEq)]
+struct RetainedOf {
+    settings: Settings,
+    smooth: bool,
+    math: MathOp,
+}
+
+/// What the histogram is of: `window` as `App::histogram_window` has it.
+#[derive(Clone, PartialEq)]
+struct HistogramOf {
+    settings: Settings,
+    math: MathOp,
+    window: Option<[f32; 2]>,
+}
+
+/// What the spectrum of one capture is of: the capture, by
+/// `App::captures`, the channel chosen, or `MATH_CHANNEL`, the math, the
+/// samples to the piece, the window and the settings its traces were
+/// decoded with.
+#[derive(Clone, PartialEq)]
+struct SpectrumOf {
+    capture: u64,
+    channel: usize,
+    math: MathOp,
+    points: usize,
+    window: analysis::Window,
+    settings: Settings,
+}
+
+/// What the spectra in a mean are of: the channel, or `MATH_CHANNEL`, its
+/// volts to the division, the math and the window.
+#[derive(Clone, Copy, PartialEq)]
+struct AverageOf {
+    channel: usize,
+    per_div: f32,
+    math: MathOp,
+    window: analysis::Window,
+}
+
+/// What the peak of a spectrum and the readings of its markers are of,
+/// whatever the capture: what the spectrum is of, of how many captures it
+/// is the mean, the span shown, and where the markers are if they are on.
+#[derive(Clone, PartialEq)]
+struct PeakOf {
+    channel: usize,
+    per_div: f32,
+    math: MathOp,
+    captures: usize,
+    points: usize,
+    span: f64,
+    window: analysis::Window,
+    markers: Option<Option<[f64; 2]>>,
+    settings: Settings,
+}
 
 /// What the markers of the spectrum read, as told: frequency and level in
 /// `unit`; and the levels of its cursors.
@@ -3323,20 +3386,54 @@ const WIDEST_MATH: &str = "-88.8888 V²";
 const WIDEST_HZ: &str = "888.888 kHz";
 const WIDEST_SECS: &str = "888.888 ms";
 const WIDEST_EDGE: &str = "< 888.888 ns";
-/// Where each measurement is in a row of `App::measurements`. The math
-/// trace has the first four.
-const MEASURE_PP: usize = 0;
-const MEASURE_MEAN: usize = 1;
-const MEASURE_MIN: usize = 2;
-const MEASURE_MAX: usize = 3;
-const MEASURE_RMS: usize = 4;
-const MEASURE_PERIOD: usize = 5;
-const MEASURE_DUTY: usize = 6;
-const MEASURE_AC_RMS: usize = 7;
-const MEASURE_RISE: usize = 8;
-const MEASURE_FALL: usize = 9;
-const MEASURE_THD: usize = 10;
-const MEASURE_THD_N: usize = 11;
+/// What is measured of a trace, by its place in a row of
+/// `App::measurements`.
+#[derive(Clone, Copy)]
+enum Value {
+    Pp,
+    Mean,
+    Min,
+    Max,
+    Rms,
+    Period,
+    Duty,
+    AcRms,
+    Rise,
+    Fall,
+    Thd,
+    ThdN,
+}
+
+impl Value {
+    const COUNT: usize = Self::ThdN as usize + 1;
+
+    /// A row of these; what is not among them there is none of.
+    fn row(values: impl IntoIterator<Item = (Self, Option<f64>)>) -> Vec<Option<f64>> {
+        let mut row = vec![None; Self::COUNT];
+        for (value, measured) in values {
+            row[value as usize] = measured;
+        }
+        row
+    }
+
+    /// This one of a row, if it has it.
+    fn of(self, row: &[Option<f64>]) -> Option<f64> {
+        row.get(self as usize).copied().flatten()
+    }
+}
+
+/// The value of a row that a measurement of the math trace shows: it has
+/// its levels only.
+fn math_value(measure: Measure) -> Option<Value> {
+    match measure {
+        Measure::Vpp => Some(Value::Pp),
+        Measure::Mean => Some(Value::Mean),
+        Measure::Min => Some(Value::Min),
+        Measure::Max => Some(Value::Max),
+        _ => None,
+    }
+}
+
 /// In place of a measurement there is none of.
 const NO_VALUE: &str = "—";
 
@@ -3350,9 +3447,6 @@ struct ReadoutTable {
 
 /// Room between the columns of the measurements.
 const READOUT_GAP: f32 = 12.0;
-
-/// The measurements the math trace has, in the order of its row.
-const MATH_MEASURES: [Measure; 4] = [Measure::Vpp, Measure::Mean, Measure::Min, Measure::Max];
 
 /// As wide as the text of a measurement of a channel gets.
 fn widest(measure: Measure) -> &'static str {

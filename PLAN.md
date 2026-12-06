@@ -1120,7 +1120,7 @@ move what it draws.
       copied in `App::new` and back in `App::state`, and in `from_text`,
       `to_text` and the test: one more of it is seven places. `App` holds
       the one struct, as `prefs`: three places.
-- [ ] 9. The keys of what is made once are tuples without names, `PeakOf`
+- [x] 9. The keys of what is made once are tuples without names, `PeakOf`
       of eight; the measurements of a row are a `Vec` by `MEASURE_*`.
       Structs with names for the keys; the places of a row an enum.
 - [ ] 10. `app.rs` is 3586 lines and `App` some 90 fields. Modules below
