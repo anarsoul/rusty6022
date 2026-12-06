@@ -1079,7 +1079,7 @@ have tests that say what they are to do.
       and the end of any but the last one sent is not passed on.
       `run_while_single_is_under_way` failed before, with the virtual
       device: captures went on after the window was told of the end.
-- [ ] 2. `Samples::cancel` waits for ever for a transfer that does not
+- [x] 2. `Samples::cancel` waits for ever for a transfer that does not
       come back, a warning each second: it is before every request, the
       stop of `Drop` too, and the window waits for the worker to end. It
       gives up after one wait, and the request fails with `Timeout`.

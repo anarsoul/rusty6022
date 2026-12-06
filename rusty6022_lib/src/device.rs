@@ -18,6 +18,10 @@ const CONTROL_TIMEOUT: Duration = Duration::from_millis(500);
 /// A request that timed out is tried so often, as OpenHantek does.
 const CONTROL_ATTEMPTS: usize = 3;
 const UPLOAD_TIMEOUT: Duration = Duration::from_millis(1000);
+/// How long a transfer that was taken back gets to come back.
+const CANCEL_TIMEOUT: Duration = Duration::from_millis(1000);
+/// How often they are taken back before that is given up.
+const CANCEL_ATTEMPTS: usize = 2;
 /// A device that got its firmware is back on the bus within two seconds.
 const REENUMERATION_TIMEOUT: Duration = Duration::from_secs(8);
 const REENUMERATION_POLL: Duration = Duration::from_millis(100);
@@ -359,14 +363,31 @@ impl Samples {
 
     /// Takes back all transfers and forgets what came: it is of a sampling
     /// that ended.
-    fn cancel(&mut self) {
+    ///
+    /// A transfer that was taken back comes back at once. If none does
+    /// within `CANCEL_TIMEOUT` they are taken back once more, and then not
+    /// waited for any longer: that is a `Timeout`, and whoever has the
+    /// device goes on, to end if nothing else. They are waited for again
+    /// by the next request.
+    fn cancel(&mut self) -> Result<(), Error> {
+        self.rest.clear();
+        let mut attempt = 0;
         self.endpoint.cancel_all();
         while self.endpoint.pending() > 0 {
-            if self.endpoint.wait_next_complete(UPLOAD_TIMEOUT).is_none() {
-                log::warn!("a cancelled read did not come back");
+            if self.endpoint.wait_next_complete(CANCEL_TIMEOUT).is_some() {
+                continue;
             }
+            attempt += 1;
+            log::warn!(
+                "{} cancelled reads did not come back",
+                self.endpoint.pending()
+            );
+            if attempt >= CANCEL_ATTEMPTS {
+                return Err(Error::Timeout);
+            }
+            self.endpoint.cancel_all();
         }
-        self.rest.clear();
+        Ok(())
     }
 }
 
@@ -493,14 +514,17 @@ impl Hantek6022 {
     fn request(&mut self, request: u8, byte: u8) -> Result<(), Error> {
         // What is read after it would be cut short by it: the device ends
         // what it sends with the packet it has.
-        self.samples.cancel();
+        let taken_back = self.samples.cancel();
+        // The device is told whatever came of that: the request is what
+        // stops its sampling, and one that left is known by the error of
+        // it. Transfers that stayed out are an error only after.
         let mut attempt = 0;
         loop {
             attempt += 1;
             match control_out(&self.interface, request, 0, &[byte], CONTROL_TIMEOUT)
                 .map_err(Error::from)
             {
-                Ok(()) => return Ok(()),
+                Ok(()) => return taken_back,
                 Err(Error::Timeout) if attempt < CONTROL_ATTEMPTS => {
                     log::warn!("request {:#04x} timed out, once more", request);
                 }
