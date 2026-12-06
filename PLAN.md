@@ -1032,9 +1032,9 @@ sine of known harmonics; and for trying the program out.
 On Windows the program is of the Windows subsystem: it has no console, and
 an error that ends it, of `run_native` or a panic, is printed to nowhere.
 For its user nothing happens. What can end it before a window opens is
-above all the renderer: wgpu, which on Windows wants Direct3D 12 or
-Vulkan, which a virtual machine, a remote desktop or a graphics card with
-no driver of its maker do not have.
+the renderer: wgpu may find no adapter it can use, in a virtual machine
+of no 3D, or fail with the one it finds, with a driver at fault. Windows
+11 itself has Direct3D 12 on every computer it runs on.
 
 - `report.rs`: `fatal(text)` writes the versions, the time and the text to
   `error.log`, and on Windows shows them in a `MessageBoxW` that names the

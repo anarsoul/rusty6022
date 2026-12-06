@@ -99,9 +99,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, state, start, virtual_device)))),
     );
-    // Most often wgpu finds no adapter: on Windows it wants Direct3D 12 or
-    // Vulkan, which a virtual machine, a remote desktop or a graphics
-    // card with no driver of its maker do not have.
+    // As when wgpu finds no adapter it can use, or fails with the one it
+    // finds: in a virtual machine of no 3D, or with a driver at fault.
     if let Err(error) = &result {
         report::fatal(&format!("The window could not be made: {error}"), "");
     }
