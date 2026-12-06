@@ -219,9 +219,9 @@ impl DeviceHandle {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (event_tx, event_rx) = mpsc::channel();
         let done = Arc::new(AtomicBool::new(false));
-        let ended = done.clone();
         let waiting = Arc::new(AtomicUsize::new(0));
         let sent = waiting.clone();
+        let ended = done.clone();
         let thread = thread::Builder::new()
             .name("hantek-usb".to_string())
             .spawn(move || {
@@ -914,6 +914,86 @@ mod tests {
     use rusty6022_lib::protocol::SAMPLINGS;
 
     use crate::settings::Settings;
+
+    /// The events of a worker as the window gets them, for as long as
+    /// `more` says there are more to wait for, or none came in time.
+    fn events(handle: &DeviceHandle, mut more: impl FnMut(&[Event]) -> bool) -> Vec<Event> {
+        let mut events = Vec::new();
+        let until = Instant::now() + Duration::from_secs(5);
+        while more(&events) && Instant::now() < until {
+            events.extend(handle.poll());
+            thread::sleep(Duration::from_millis(1));
+        }
+        events
+    }
+
+    fn frames(events: &[Event]) -> Vec<&Frame> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                Event::Frame(frame) => Some(frame),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn stopped(events: &[Event]) -> usize {
+        events
+            .iter()
+            .filter(|event| matches!(event, Event::AcquireStopped))
+            .count()
+    }
+
+    /// A worker with the virtual device, which gives a sine of 1 kHz from
+    /// -0.5 to 0.5 V on both channels.
+    fn virtual_scope() -> DeviceHandle {
+        let handle = DeviceHandle::spawn(egui::Context::default());
+        handle.send(Command::ConnectVirtual);
+        handle
+    }
+
+    #[test]
+    fn captures_with_the_trigger() {
+        let handle = virtual_scope();
+        let config = Settings::default().config();
+        handle.send(Command::Acquire(Acquire {
+            mode: AcquireMode::Run,
+            config: config.clone(),
+        }));
+        let events = events(&handle, |events| frames(events).is_empty());
+        assert!(matches!(&events[0], Event::Connected(connected) if connected.is_virtual()));
+        let frame = frames(&events)[0];
+        assert!(frame.triggered);
+        assert_eq!(frame.config, config);
+        assert_eq!(frame.clipped, [false; 2]);
+        let [(channel, volts)] = &frame.channels[..] else {
+            panic!("one channel is on");
+        };
+        assert_eq!((*channel, volts.len()), (1, BLOCK_SAMPLES));
+        // Rising through 0 V at the trigger point, with half a screen
+        // before it; a quarter of a period on, 250 samples at 1 MS/s, at
+        // the top.
+        let at = frame.trigger_at;
+        assert!((5000.0..15_000.0).contains(&at), "{at}");
+        let at = at.round() as usize;
+        assert!(volts[at].abs() < 0.02, "{}", volts[at]);
+        assert!(volts[at - 250] < -0.45 && volts[at + 250] > 0.45);
+    }
+
+    #[test]
+    fn single_ends() {
+        let handle = virtual_scope();
+        handle.send(Command::Acquire(Acquire {
+            mode: AcquireMode::Single,
+            config: Settings::default().config(),
+        }));
+        let events = events(&handle, |events| stopped(events) == 0);
+        assert_eq!(frames(&events).len(), 1);
+        assert_eq!(stopped(&events), 1);
+        // And nothing after it.
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(handle.poll().count(), 0);
+    }
 
     #[test]
     fn roll_reads() {

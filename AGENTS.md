@@ -45,7 +45,9 @@ the same.
   it `Command`s and gets `Event`s over channels, and never blocks on USB. It
   makes `Frame`s of what it reads: blocks with the trigger found in them, or
   the last screen of the samples that roll. Volts at the inputs, no probe,
-  no position.
+  no position. Its tests have it capture from the virtual device, through
+  `DeviceHandle` as the window does: what it does between a command and
+  an event can be tried there without a device.
 - `generator.rs`: the virtual device, which the worker has in place of the
   USB one: told the same, it makes the bytes of the ADC of `Signal`s at
   the rate it is set to, and takes as long as the device to give them.

@@ -1053,3 +1053,73 @@ of no 3D, or fail with the one it finds, with a driver at fault. Windows
 - [x] 2. README (where the log is, for a bug report), CHANGELOG.
 - [ ] 3. Tried: on Linux, a panic forced and no display; on Windows,
       by the user.
+
+## Review of the architecture and the code
+
+A reading of all of both crates, but the tests and the drawing of
+`screen.rs`; tests, clippy and the format check passed before it. Nothing
+of it was tried on a device, and no fault was seen happening: they are
+what the code says.
+
+What is well as it is: the library has no UI and no threads, and reads
+the EEPROM only; one thread has the device and the window talks to it over
+channels; the virtual device stands in for the real one below all that is
+done with samples; the numbers (CIC, trigger, spectrum, THD, measurements)
+have tests that say what they are to do.
+
+### Faults, likely
+
+- [ ] 1. `Single`, then `Run` while the capture is under way: the window
+      says STOP and the worker goes on capturing. The worker ends the
+      single capture and says so, then takes the `Run` that was waiting;
+      the window takes the word of the end for an answer to its `Run`,
+      and has `sent_acquire` say the worker was told to stop. Nothing
+      tells either otherwise after.
+      Each `Acquire` gets a number, the worker says which one it ended,
+      and the end of any but the last one sent is not passed on.
+- [ ] 2. `Samples::cancel` waits for ever for a transfer that does not
+      come back, a warning each second: it is before every request, the
+      stop of `Drop` too, and the window waits for the worker to end. It
+      gives up after one wait, and the request fails with `Timeout`.
+      Not tried: it takes a device, and one that does it.
+- [ ] 3. A panic of the worker is in the log and nowhere in the window,
+      which goes on saying it is connected and running. The thread tells
+      the window as it ends: not connected, and an error that names the
+      log. `Connect` after it says the same and does not wait.
+- [ ] 4. A block that comes short is a warning in the log, again and
+      again, and a window that says it is running with nothing new on it.
+      The third in a row is an error, as a read of nothing is.
+
+### What helps with them
+
+- [x] 5. Tests of the worker with the virtual device, through
+      `DeviceHandle` as the window has it: a capture with its trigger
+      where the signal passes the level, a single one that ends, and
+      fault 1. Before the faults are put right, to see 1 happen.
+
+### For later
+
+- `app.rs` is 3586 lines and `App` some 90 fields. What comes out of it by
+  itself: the spectrum, 17 fields and a `spectrum_view` of 300 lines; Auto,
+  which is of the settings and a capture and could be tested then; the
+  table of the measurements; the `format_*`.
+- What is remembered is in `State`, again in the fields of `App`, copied
+  in `App::new` and back in `App::state`, and in `from_text`, `to_text`
+  and the test: one more of it is seven places. `App` holding the one
+  struct leaves three.
+- The keys of what is made once are tuples without names, `PeakOf` of
+  eight; the measurements of a row are a `Vec` by `MEASURE_*`. Structs
+  with names.
+- `state.rs` takes `View` and `SPECTRUM_*` from `app.rs`, which takes
+  `State` from it.
+- Of the protocol in the GUI: the 512 of a packet and `ROLL_READ_MOST` in
+  the worker; `rate >= 30_000_000` in `generator.rs` and `record.rs`, which
+  is `Sampling::high_speed`. `Hantek6022::set_sample_rate` is `rate_of`
+  again.
+- The library gives bytes, and has `Sampling::oversampling`: `decimate.rs`
+  and `trigger.rs` need no UI, and `probe.rs` takes the mean by hand.
+- Small: `Generator::set_sample_rate` fails with `Timeout`, the device with
+  a stall; `set_scale` takes any channel but 0 for the second;
+  `SpectrumAverage::spectrum` is made with every draw; `untriggered_since`
+  stays over a change of the trigger mode; clippy runs on Linux only, so
+  not on what is for Windows.
