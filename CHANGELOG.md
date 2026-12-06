@@ -13,6 +13,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Measurements `AC RMS`, `Level` in dBV, dBu or dBm, `+Width`, `-Width`,
   `Rise` and `Fall`, and `Measure` to choose which a row shows.
 
+### Changed
+
+- The measurements are a table, a column for each, that goes on below
+  where the window is too narrow.
+
 ### Fixed
 
 - No trigger point marker on the samples that roll: they have no trigger.

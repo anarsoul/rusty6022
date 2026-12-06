@@ -251,8 +251,11 @@ channel gets a `Coupling`. The device can not tell whether it has it.
 Below the screen are measurements taken from the samples on it. They
 change three times a second, to be read: each is the mean of the captures
 shown since the last change. A change of the settings shows the new values
-at once. `Measure` chooses which a row shows; pointing at one tells what
-it is. The math trace has `Vpp`, `Mean`, `Min` and `Max` of them.
+at once. They are a table, a column for each measurement and a row for
+each trace; the columns that do not fit the width of the window go to a
+block of their own below. `Measure` chooses which there are; pointing at
+the name of one tells what it is. The math trace has `Vpp`, `Mean`, `Min`
+and `Max` of them.
 
 - `Vpp`, `Mean`, `Min`, `Max`: of the samples on the screen.
 - `RMS`: the root mean square, over the whole periods on the screen if

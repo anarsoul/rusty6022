@@ -1404,10 +1404,11 @@ impl App {
             caption += &format!("    M {}/div", format_math(math.per_div, math.unit));
         }
 
-        // The measurements of each trace, the two rows of cursors and the
-        // row of the views.
-        let rows = self.traces.len().max(1) + math.is_some() as usize + 3;
-        let readout_height = 24.0 * rows as f32;
+        // The measurements, the two rows of cursors and the row of the
+        // views.
+        let table = self.readout_table(ui, math.as_ref(), ui.available_width());
+        let lines = self.readout_lines(&table) + 3;
+        let readout_height = 24.0 * lines as f32;
         let mut size = ui.available_size();
         size.y = (size.y - readout_height).max(100.0);
 
@@ -1474,7 +1475,7 @@ impl App {
         }
 
         self.measure(ui.ctx(), math.as_ref());
-        self.readout(ui, math.as_ref());
+        self.readout(ui, math.as_ref(), &table);
         self.cursor_readout(ui);
         self.analysis_row(ui);
     }
@@ -2341,87 +2342,218 @@ impl App {
         rows
     }
 
-    /// The measurements as `measure` has them shown.
-    fn readout(&self, ui: &mut egui::Ui, math: Option<&Math>) {
+    /// What the table of the measurements is: the rows, of the channels
+    /// and the math trace, and the widths of its columns, the first that of
+    /// the names of the rows; and the columns in each block, as many as fit
+    /// `width` side by side. A block that does not fit goes below the one
+    /// before. All of it as wide as the values get, not as they are: the
+    /// table is not to change with each capture.
+    fn readout_table(&self, ui: &egui::Ui, math: Option<&Math>, width: f32) -> ReadoutTable {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let width_of = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE)
+                .size()
+                .x
+        };
+        let mut rows: Vec<usize> = self.traces.iter().map(|trace| trace.channel).collect();
+        if math.is_some() {
+            rows.push(MATH_CHANNEL);
+        }
+        let label = ["CH1", "CH2", "M"]
+            .into_iter()
+            .map(width_of)
+            .fold(0.0, f32::max);
+        let math_widest = math.map(|math| {
+            if math.unit == "V" {
+                WIDEST_VOLTS
+            } else {
+                WIDEST_MATH
+            }
+        });
+        let columns: Vec<f32> = self
+            .measures
+            .iter()
+            .map(|&measure| {
+                let mut widest = width_of(measure.label()).max(width_of(widest(measure)));
+                if let Some(math_widest) = math_widest.filter(|_| MATH_MEASURES.contains(&measure))
+                {
+                    widest = widest.max(width_of(math_widest));
+                }
+                widest + READOUT_GAP
+            })
+            .collect();
+        let spacing = ui.spacing().item_spacing.x;
+        let mut blocks: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut used = label + spacing;
+        for (idx, column) in columns.iter().enumerate() {
+            match blocks.last_mut() {
+                Some(block) if used + column + spacing <= width => block.end = idx + 1,
+                _ => {
+                    blocks.push(idx..idx + 1);
+                    used = label + spacing;
+                }
+            }
+            used += column + spacing;
+        }
+        ReadoutTable {
+            rows,
+            label,
+            columns,
+            blocks,
+        }
+    }
+
+    /// How many lines the measurements take.
+    fn readout_lines(&self, table: &ReadoutTable) -> usize {
+        if self.traces.is_empty() || table.blocks.is_empty() {
+            return 1;
+        }
+        table
+            .blocks
+            .iter()
+            .map(|block| 1 + self.block_rows(table, block).count())
+            .sum()
+    }
+
+    /// The rows of a block of the table: not that of the math trace if it
+    /// has none of the measurements there.
+    fn block_rows<'a>(
+        &self,
+        table: &'a ReadoutTable,
+        block: &std::ops::Range<usize>,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let math = self.measures[block.clone()]
+            .iter()
+            .any(|measure| MATH_MEASURES.contains(measure));
+        table
+            .rows
+            .iter()
+            .copied()
+            .filter(move |row| *row != MATH_CHANNEL || math)
+    }
+
+    /// The measurements as `measure` has them shown: a table with a column
+    /// for each, a row for each trace.
+    fn readout(&self, ui: &mut egui::Ui, math: Option<&Math>, table: &ReadoutTable) {
         if self.traces.is_empty() {
             ui.weak("No data captured yet.");
             return;
         }
-        // Each has its place whether there is a value or not: one that
-        // comes and goes with the captures is not to move the others, nor
-        // to make the row longer and shorter.
-        let or_none = |value: Option<String>| value.unwrap_or(NO_VALUE.to_owned());
-        if let Some(math) = math
-            && let Some(values) = self.readout.row(MATH_CHANNEL)
-        {
-            let value = |idx: usize| or_none(values[idx].map(|v| format_math(v as f32, math.unit)));
-            ui.horizontal(|ui| {
-                ui.colored_label(screen::MATH_COLOR, RichText::new("M").strong());
-                ui.label(self.math.label());
-                let widest = if math.unit == "V" {
-                    WIDEST_VOLTS
-                } else {
-                    WIDEST_MATH
-                };
-                // Those of the trace it has.
-                for (measure, name, idx) in [
-                    (Measure::Vpp, "Peak to peak", MEASURE_PP),
-                    (Measure::Mean, "Mean", MEASURE_MEAN),
-                    (Measure::Min, "Min", MEASURE_MIN),
-                    (Measure::Max, "Max", MEASURE_MAX),
-                ] {
-                    if self.measures.contains(&measure) {
-                        ui.separator();
-                        measurement(ui, name, &value(idx), widest).on_hover_text(measure.hint());
-                    }
-                }
-            });
+        if table.blocks.is_empty() {
+            ui.weak("Nothing to measure is chosen: see Measure.");
+            return;
         }
-        for trace in &self.traces {
-            let Some(values) = self.readout.row(trace.channel) else {
-                continue;
-            };
-            let secs_per_sample = self.settings.time_scale.secs() / trace.per_div as f64;
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let height = ui.spacing().interact_size.y;
+        let text_color = ui.visuals().text_color();
+        let weak = ui.visuals().weak_text_color();
+        // A cell, the text at its right: a value that gets longer or
+        // shorter from one capture to the next, a sign coming and going,
+        // is not to move its last digits.
+        let cell = |ui: &mut egui::Ui, width: f32, text: &str, color: Color32| {
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+            ui.painter().text(
+                rect.right_center(),
+                egui::Align2::RIGHT_CENTER,
+                text,
+                font.clone(),
+                color,
+            );
+            response
+        };
+        let label = |ui: &mut egui::Ui, text: &str, color: Color32| {
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(table.label, height), egui::Sense::hover());
+            ui.painter().text(
+                rect.left_center(),
+                egui::Align2::LEFT_CENTER,
+                text,
+                font.clone(),
+                color,
+            );
+            response
+        };
+        for block in &table.blocks {
             ui.horizontal(|ui| {
-                ui.colored_label(
-                    CHANNEL_COLORS[trace.channel - 1],
-                    RichText::new(format!("CH{}", trace.channel)).strong(),
-                );
-                for &measure in &self.measures {
-                    ui.separator();
-                    let (value, widest) = self.measured(measure, values, secs_per_sample);
-                    let response = measurement(ui, measure.label(), &or_none(value), widest);
-                    let needs = match measure {
-                        Measure::Freq
-                        | Measure::Period
-                        | Measure::Duty
-                        | Measure::HighWidth
-                        | Measure::LowWidth => values[MEASURE_PERIOD].is_none().then_some(
-                            "Needs at least one whole period of the signal on the screen.",
-                        ),
-                        Measure::Rise | Measure::Fall => values[MEASURE_RISE]
-                            .or(values[MEASURE_FALL])
-                            .is_none()
-                            .then_some("Needs an edge on the screen, from base to top."),
-                        _ => None,
-                    };
-                    response.on_hover_text(match needs {
-                        Some(needs) => format!("{} {needs}", measure.hint()),
-                        None => measure.hint().to_owned(),
-                    });
+                label(ui, "", weak);
+                for idx in block.clone() {
+                    let measure = self.measures[idx];
+                    cell(ui, table.columns[idx], measure.label(), weak)
+                        .on_hover_text(measure.hint());
                 }
             });
+            for row in self.block_rows(table, block) {
+                let Some(values) = self.readout.row(row) else {
+                    // Its place is kept: the table is not to jump.
+                    ui.allocate_space(egui::vec2(0.0, height));
+                    continue;
+                };
+                ui.horizontal(|ui| {
+                    if row == MATH_CHANNEL {
+                        label(ui, "M", screen::MATH_COLOR).on_hover_text(self.math.label());
+                    } else {
+                        label(ui, &format!("CH{row}"), CHANNEL_COLORS[row - 1]);
+                    }
+                    let secs_per_sample = self.trace_of(row).map_or(1.0, |trace| {
+                        self.settings.time_scale.secs() / trace.per_div as f64
+                    });
+                    for idx in block.clone() {
+                        let measure = self.measures[idx];
+                        let width = table.columns[idx];
+                        if row == MATH_CHANNEL {
+                            // Of the math trace, only its levels.
+                            let value =
+                                MATH_MEASURES
+                                    .iter()
+                                    .position(|of| *of == measure)
+                                    .map(|at| {
+                                        values[at].map_or(NO_VALUE.to_owned(), |v| {
+                                            format_math(
+                                                v as f32,
+                                                math.map_or("V", |math| math.unit),
+                                            )
+                                        })
+                                    });
+                            cell(ui, width, value.as_deref().unwrap_or(""), text_color);
+                            continue;
+                        }
+                        let value = self.measured(measure, values, secs_per_sample);
+                        let needs = match measure {
+                            Measure::Freq
+                            | Measure::Period
+                            | Measure::Duty
+                            | Measure::HighWidth
+                            | Measure::LowWidth => values[MEASURE_PERIOD].is_none().then_some(
+                                "Needs at least one whole period of the signal on the screen.",
+                            ),
+                            Measure::Rise => values[MEASURE_RISE]
+                                .is_none()
+                                .then_some("Needs a rising edge on the screen, from base to top."),
+                            Measure::Fall => values[MEASURE_FALL]
+                                .is_none()
+                                .then_some("Needs a falling edge on the screen, from top to base."),
+                            _ => None,
+                        };
+                        let response =
+                            cell(ui, width, value.as_deref().unwrap_or(NO_VALUE), text_color);
+                        if let Some(needs) = needs {
+                            response.on_hover_text(needs);
+                        }
+                    }
+                });
+            }
         }
     }
 
-    /// The text of a measurement of a row, if it has a value, and as wide
-    /// as it gets.
+    /// The text of a measurement of a row, if it has a value.
     fn measured(
         &self,
         measure: Measure,
         values: &[Option<f64>],
         secs_per_sample: f64,
-    ) -> (Option<String>, &'static str) {
+    ) -> Option<String> {
         let volts = |idx: usize| values[idx].map(|v| format_volts(v as f32));
         let period = values[MEASURE_PERIOD];
         let duty = values[MEASURE_DUTY];
@@ -2438,40 +2570,28 @@ impl App {
             })
         };
         match measure {
-            Measure::Vpp => (volts(MEASURE_PP), WIDEST_VOLTS_POSITIVE),
-            Measure::Mean => (volts(MEASURE_MEAN), WIDEST_VOLTS),
-            Measure::Min => (volts(MEASURE_MIN), WIDEST_VOLTS),
-            Measure::Max => (volts(MEASURE_MAX), WIDEST_VOLTS),
-            Measure::Rms => (volts(MEASURE_RMS), WIDEST_VOLTS_POSITIVE),
-            Measure::AcRms => (volts(MEASURE_AC_RMS), WIDEST_VOLTS_POSITIVE),
-            Measure::Level => (
-                values[MEASURE_AC_RMS]
-                    .and_then(|volts| self.db_unit.level(volts))
-                    .map(|level| format!("{level:.1} {}", self.db_unit.label())),
-                "-88.8 dBV",
-            ),
+            Measure::Vpp => volts(MEASURE_PP),
+            Measure::Mean => volts(MEASURE_MEAN),
+            Measure::Min => volts(MEASURE_MIN),
+            Measure::Max => volts(MEASURE_MAX),
+            Measure::Rms => volts(MEASURE_RMS),
+            Measure::AcRms => volts(MEASURE_AC_RMS),
+            Measure::Level => values[MEASURE_AC_RMS]
+                .and_then(|volts| self.db_unit.level(volts))
+                .map(|level| format!("{level:.1} {}", self.db_unit.label())),
             // Of the mean period: the mean of frequencies is not the
             // frequency of it.
-            Measure::Freq => (
-                period.map(|period| format_si(1.0 / period, "Hz")),
-                WIDEST_HZ,
-            ),
-            Measure::Period => (period.map(|period| format_si(period, "s")), WIDEST_SECS),
-            Measure::Duty => (duty.map(|duty| format!("{:.1} %", duty * 100.0)), "100.0 %"),
-            Measure::HighWidth => (
-                period
-                    .zip(duty)
-                    .map(|(period, duty)| format_si(period * duty, "s")),
-                WIDEST_SECS,
-            ),
-            Measure::LowWidth => (
-                period
-                    .zip(duty)
-                    .map(|(period, duty)| format_si(period * (1.0 - duty), "s")),
-                WIDEST_SECS,
-            ),
-            Measure::Rise => (edge(MEASURE_RISE), WIDEST_EDGE),
-            Measure::Fall => (edge(MEASURE_FALL), WIDEST_EDGE),
+            Measure::Freq => period.map(|period| format_si(1.0 / period, "Hz")),
+            Measure::Period => period.map(|period| format_si(period, "s")),
+            Measure::Duty => duty.map(|duty| format!("{:.1} %", duty * 100.0)),
+            Measure::HighWidth => period
+                .zip(duty)
+                .map(|(period, duty)| format_si(period * duty, "s")),
+            Measure::LowWidth => period
+                .zip(duty)
+                .map(|(period, duty)| format_si(period * (1.0 - duty), "s")),
+            Measure::Rise => edge(MEASURE_RISE),
+            Measure::Fall => edge(MEASURE_FALL),
         }
     }
 
@@ -2669,38 +2789,31 @@ const MEASURE_FALL: usize = 9;
 /// In place of a measurement there is none of.
 const NO_VALUE: &str = "—";
 
-/// A measurement in a row of them, in room enough for `widest`, the name at
-/// the left of it and the value at the right: a value that gets longer or
-/// shorter from one capture to the next, a sign coming and going, is neither
-/// to push the ones after it about nor to move its own last digits.
-fn measurement(ui: &mut egui::Ui, name: &str, value: &str, widest: &str) -> egui::Response {
-    let font = egui::TextStyle::Body.resolve(ui.style());
-    let color = ui.visuals().text_color();
-    let width_of = |text: String| {
-        ui.painter()
-            .layout_no_wrap(text, font.clone(), color)
-            .size()
-            .x
-    };
-    let width = width_of(format!("{name} {widest}")).max(width_of(format!("{name} {value}")));
-    let size = egui::vec2(width, ui.spacing().interact_size.y);
-    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    let painter = ui.painter();
-    painter.text(
-        rect.left_center(),
-        egui::Align2::LEFT_CENTER,
-        name,
-        font.clone(),
-        color,
-    );
-    painter.text(
-        rect.right_center(),
-        egui::Align2::RIGHT_CENTER,
-        value,
-        font,
-        color,
-    );
-    response
+/// What the table of the measurements is: see `App::readout_table`.
+struct ReadoutTable {
+    rows: Vec<usize>,
+    label: f32,
+    columns: Vec<f32>,
+    blocks: Vec<std::ops::Range<usize>>,
+}
+
+/// Room between the columns of the measurements.
+const READOUT_GAP: f32 = 12.0;
+
+/// The measurements the math trace has, in the order of its row.
+const MATH_MEASURES: [Measure; 4] = [Measure::Vpp, Measure::Mean, Measure::Min, Measure::Max];
+
+/// As wide as the text of a measurement of a channel gets.
+fn widest(measure: Measure) -> &'static str {
+    match measure {
+        Measure::Vpp | Measure::Rms | Measure::AcRms => WIDEST_VOLTS_POSITIVE,
+        Measure::Mean | Measure::Min | Measure::Max => WIDEST_VOLTS,
+        Measure::Level => "-88.8 dBV",
+        Measure::Freq => WIDEST_HZ,
+        Measure::Period | Measure::HighWidth | Measure::LowWidth => WIDEST_SECS,
+        Measure::Duty => "100.0 %",
+        Measure::Rise | Measure::Fall => WIDEST_EDGE,
+    }
 }
 
 /// Formats a value in a base unit with a fitting prefix: `0.0123` V as

@@ -725,6 +725,15 @@ shown is chosen.
       `Smooth`, `AC RMS` as √(RMS² − Mean²), the levels in each unit of
       it, the widths adding up to the period; a rise of about 2.3 samples,
       the falls under two, told as `< 66.67 ns`. 2 ms/div in Hi-res.
+- [x] 9. A row of all of them is wider than most windows. The
+      measurements are a table: a column for each, its name once on top, a
+      row for each trace, the values of one measurement under each other.
+      What does not fit the width goes to a block of columns below, with
+      its own names; the math row only in a block that has one of its
+      four. The widths are of the widest values, not of those shown: the
+      blocks change only with the window and the choice, and the screen
+      above gets the height that is left. Not a scroll, nor buttons to
+      move the row: what was chosen is all to be seen at once.
 
 ### The scale and window of the spectrum
 
