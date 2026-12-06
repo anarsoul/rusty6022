@@ -41,6 +41,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A fault in the part of the program that has the device is told in the
   window, which says it is not connected: before, it went on saying it was
   running.
+- Blocks that come short again and again are an error, not a window that
+  says it is running and shows nothing new.
 - A read the system does not give back when it is taken back no longer
   keeps the program from going on, or from ending.
 

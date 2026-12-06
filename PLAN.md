@@ -1089,9 +1089,10 @@ have tests that say what they are to do.
       the window as it ends: not connected, and an error that names the
       log. `Connect` after it says the same and does not wait.
       A test of a thread that panics; not seen in the window.
-- [ ] 4. A block that comes short is a warning in the log, again and
+- [x] 4. A block that comes short is a warning in the log, again and
       again, and a window that says it is running with nothing new on it.
       The third in a row is an error, as a read of nothing is.
+      Not tried: the virtual device gives all that is asked for.
 
 ### What helps with them
 

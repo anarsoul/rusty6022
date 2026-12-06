@@ -60,6 +60,11 @@ const AUTO_WAIT: Duration = Duration::from_millis(100);
 /// The most bytes of such a read, as OpenHantek has it.
 const ROLL_READ_MOST: usize = 512 * 78;
 
+/// So many blocks in a row that came short are an error. One may be of a
+/// system that was busy; with each of them the window has nothing new to
+/// show, and says it is running.
+const SHORT_READS_MOST: u8 = 3;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AcquireMode {
     Stop,
@@ -566,6 +571,8 @@ struct Worker {
     raw: Vec<u8>,
     /// Since when no trigger was found, if it is not found now.
     untriggered_since: Option<Instant>,
+    /// How many blocks in a row came short.
+    short_reads: u8,
 }
 
 impl Worker {
@@ -589,6 +596,7 @@ impl Worker {
             sampling: false,
             raw: Vec::new(),
             untriggered_since: None,
+            short_reads: 0,
         }
     }
 
@@ -665,6 +673,9 @@ impl Worker {
             Command::Acquire(serial, acquire) => {
                 self.serial = serial;
                 self.acquire = Some(acquire);
+                // In a row is of one capturing: not over a stop, or what
+                // was asked for before.
+                self.short_reads = 0;
                 if let Err(error) = self.set_up() {
                     self.fail(error);
                 }
@@ -677,6 +688,7 @@ impl Worker {
         self.told = Told::default();
         self.roll = None;
         self.sampling = false;
+        self.short_reads = 0;
     }
 
     fn connect(&mut self) {
@@ -853,8 +865,14 @@ impl Worker {
         let read = device.read(&mut self.raw, Duration::from_secs_f64(2.0 * secs + 1.0))?;
         if read < self.raw.len() {
             warn!("{} bytes of {}", read, self.raw.len());
+            self.short_reads += 1;
+            if self.short_reads >= SHORT_READS_MOST {
+                self.short_reads = 0;
+                return Err(Error::Timeout);
+            }
             return Ok(());
         }
+        self.short_reads = 0;
 
         // What comes first is of no use: see `protocol::SETTLE_BYTES`.
         let good = &self.raw[(gross - net) * channels..];
