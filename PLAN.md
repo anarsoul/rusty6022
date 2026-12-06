@@ -858,3 +858,17 @@ strip of its own beside the graticule.
 Left for later: the histogram across, of the times the edges pass a level,
 for their jitter; a window of levels; the median, the mode and the parts
 within one, two and three spreads of the mean.
+
+## A shorter README
+
+The README grew with each feature, one paragraph after another, and says
+some things twice: the firmware upload in `Getting it` and in `Using it`,
+the 20 MHz of the inputs in three places. Fewer words, the same facts.
+
+- [x] 1. The same sections and pictures, in the same order; the stream of
+      bits gets a section of its own after what the device does, since
+      the spectrum refers to it.
+- [x] 2. What is said twice, once; long sentences cut, lists kept as
+      lists. Nothing the user should know is dropped.
+- [x] 3. The stream of bits, in time and its spectrum, with what they show,
+      goes to `docs/pdm.md`; the README keeps a link to it.
