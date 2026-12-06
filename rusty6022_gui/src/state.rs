@@ -8,6 +8,7 @@ use rusty6022_lib::protocol::cal_frequency_byte;
 use crate::analysis::MathOp;
 use crate::app::{SPECTRUM_POINTS, SPECTRUM_SPANS, View};
 use crate::decimate::CIC_ORDERS;
+use crate::measure::{DbUnit, Measure};
 use crate::retain::Retain;
 use crate::screen::Zoom;
 use crate::settings::{
@@ -25,6 +26,10 @@ pub struct State {
     pub cursors_time: [f32; 2],
     pub cursors_level_on: bool,
     pub cursors_level: [f32; 2],
+    /// What the rows of the traces show, in the order of `Measure::ALL`,
+    /// and what a level in decibels is of.
+    pub measures: Vec<Measure>,
+    pub db_unit: DbUnit,
     /// The part of the screen shown larger below it.
     pub zoom_on: bool,
     pub zoom: Zoom,
@@ -55,6 +60,8 @@ impl Default for State {
             cursors_time: [-2.0, 2.0],
             cursors_level_on: false,
             cursors_level: [-1.0, 1.0],
+            measures: Measure::DEFAULT.to_vec(),
+            db_unit: DbUnit::default(),
             zoom_on: false,
             zoom: Zoom {
                 time_scale: TimeScale::at_least(100e-6),
@@ -223,6 +230,19 @@ impl State {
                 "cursors_time" => state.cursors_time = pair(value).unwrap_or(state.cursors_time),
                 "cursors_level_on" => state.cursors_level_on = value == "true",
                 "cursors_level" => state.cursors_level = pair(value).unwrap_or(state.cursors_level),
+                // None is a choice too. What is not known is left out.
+                "measures" => {
+                    let named: Vec<Measure> =
+                        value.split(',').filter_map(Measure::from_name).collect();
+                    state.measures = Measure::ALL
+                        .into_iter()
+                        .filter(|measure| named.contains(measure))
+                        .collect();
+                }
+                "db_unit" => {
+                    state.db_unit =
+                        named(&DbUnit::ALL, DbUnit::label, value).unwrap_or(state.db_unit)
+                }
                 "zoom_on" => state.zoom_on = value == "true",
                 "zoom_scale" => {
                     if let Some(scale) = value.parse().ok().and_then(TimeScale::from_index) {
@@ -278,6 +298,9 @@ impl State {
             "cursors_level={} {}\n",
             self.cursors_level[0], self.cursors_level[1]
         );
+        let measures: Vec<&str> = self.measures.iter().map(|measure| measure.name()).collect();
+        text += &format!("measures={}\n", measures.join(","));
+        text += &format!("db_unit={}\n", self.db_unit.label());
         text += &format!("zoom_on={}\n", self.zoom_on);
         text += &format!("zoom_scale={}\n", self.zoom.time_scale.index());
         text += &format!("zoom_position={}\n", self.zoom.centre_div);
@@ -375,6 +398,8 @@ mod tests {
             cursors_time: [-1.25, 3.5],
             cursors_level_on: false,
             cursors_level: [0.04, 2.0],
+            measures: vec![Measure::Vpp, Measure::Level, Measure::Rise],
+            db_unit: DbUnit::Dbm,
             zoom_on: true,
             zoom: Zoom {
                 time_scale: TimeScale::at_least(2e-6),
@@ -417,12 +442,23 @@ mod tests {
     }
 
     #[test]
+    fn measures() {
+        // In their own order whatever the order written, what is not known
+        // left out; none is a choice.
+        let state = State::from_text("measures=rise,nonsense,vpp\n");
+        assert_eq!(state.measures, [Measure::Vpp, Measure::Rise]);
+        let state = State::from_text("measures=\n");
+        assert!(state.measures.is_empty());
+        assert_eq!(State::from_text(&state.to_text()), state);
+    }
+
+    #[test]
     fn bad_text() {
         let state = State::from_text(
             "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\nspectrum_span=3000\n\
              ch1_scale=8\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
              time_position=nan\ntrigger_source=3\ntrigger_mode=Never\ncal_frequency=7\n\
-             zoom_scale=99\nzoom_position=7\n",
+             zoom_scale=99\nzoom_position=7\ndb_unit=dBW\n",
         );
         assert_eq!(state, State::default());
     }

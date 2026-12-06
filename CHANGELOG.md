@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `Zoom`: a part of the screen larger, below it, at a faster time base of
   its own; dragged on the screen, and the key `Z`.
+- Measurements `AC RMS`, `Level` in dBV, dBu or dBm, `+Width`, `-Width`,
+  `Rise` and `Fall`, and `Measure` to choose which a row shows.
 
 ### Fixed
 

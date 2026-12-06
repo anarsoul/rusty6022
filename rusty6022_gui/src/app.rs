@@ -11,7 +11,7 @@ use crate::analysis::{self, Math, MathOp, Spectrum, SpectrumAverage, Volts};
 use crate::decimate::{self, CIC_ORDERS};
 use crate::device::{Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
-use crate::measure;
+use crate::measure::{self, DbUnit, Measure};
 use crate::retain::{self, Retain, Retained};
 use crate::screen::{
     self, CHANNEL_COLORS, Graph, GraphLine, MATH_CHANNEL, Marker, ScreenAction, ScreenInfo, Trace,
@@ -205,6 +205,10 @@ pub struct App {
     cursors_time: [f32; 2],
     cursors_level_on: bool,
     cursors_level: [f32; 2],
+    /// What the row of a trace shows, in the order of `Measure::ALL`, and
+    /// what its level in decibels is of.
+    measures: Vec<Measure>,
+    db_unit: DbUnit,
     /// Show a part of the screen larger, below it.
     zoom_on: bool,
     /// What it shows, kept also where there is no zoom.
@@ -319,6 +323,8 @@ impl App {
             cursors_time: state.cursors_time,
             cursors_level_on: state.cursors_level_on,
             cursors_level: state.cursors_level,
+            measures: state.measures,
+            db_unit: state.db_unit,
             zoom_on: state.zoom_on,
             zoom: state.zoom,
             zoom_of_scale: saved_scale,
@@ -819,6 +825,8 @@ impl App {
             cursors_time: self.cursors_time,
             cursors_level_on: self.cursors_level_on,
             cursors_level: self.cursors_level,
+            measures: self.measures.clone(),
+            db_unit: self.db_unit,
             zoom_on: self.zoom_on,
             zoom: self.zoom,
             smooth: self.smooth,
@@ -2248,6 +2256,9 @@ impl App {
                     ui.add_space(12.0);
                 }
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.measure_menu(ui);
+            });
         });
     }
 
@@ -2303,12 +2314,27 @@ impl App {
             };
             let cycles = measure::cycles(&trace.divs);
             let rms = measure::rms(&trace.divs, cycles.as_ref(), volts);
+            let ac_rms = measure::ac_rms(&trace.divs, cycles.as_ref(), volts);
+            // Of the curve where it is drawn: an edge of few samples is
+            // more of it than of them.
+            let edges = if self.smooth && !trace.curve.is_empty() {
+                let step = trace.curve_step as f32;
+                let edges = measure::edges(&trace.curve);
+                measure::Edges {
+                    rise: edges.rise.map(|rise| rise / step),
+                    fall: edges.fall.map(|fall| fall / step),
+                }
+            } else {
+                measure::edges(&trace.divs)
+            };
+            let secs = |samples: f32| samples as f64 * secs_per_sample;
             values.extend([
                 rms.map(f64::from),
-                cycles
-                    .as_ref()
-                    .map(|cycles| cycles.period as f64 * secs_per_sample),
+                cycles.as_ref().map(|cycles| secs(cycles.period)),
                 cycles.as_ref().map(|cycles| cycles.duty as f64),
+                ac_rms.map(f64::from),
+                edges.rise.map(secs),
+                edges.fall.map(secs),
             ]);
             rows.push((trace.channel, values));
         }
@@ -2332,62 +2358,162 @@ impl App {
             ui.horizontal(|ui| {
                 ui.colored_label(screen::MATH_COLOR, RichText::new("M").strong());
                 ui.label(self.math.label());
-                ui.separator();
                 let widest = if math.unit == "V" {
                     WIDEST_VOLTS
                 } else {
                     WIDEST_MATH
                 };
-                measurement(ui, "Peak to peak", &value(MEASURE_PP), widest);
-                ui.separator();
-                measurement(ui, "Mean", &value(MEASURE_MEAN), widest);
-                ui.separator();
-                measurement(ui, "Min", &value(MEASURE_MIN), widest);
-                ui.separator();
-                measurement(ui, "Max", &value(MEASURE_MAX), widest);
+                // Those of the trace it has.
+                for (measure, name, idx) in [
+                    (Measure::Vpp, "Peak to peak", MEASURE_PP),
+                    (Measure::Mean, "Mean", MEASURE_MEAN),
+                    (Measure::Min, "Min", MEASURE_MIN),
+                    (Measure::Max, "Max", MEASURE_MAX),
+                ] {
+                    if self.measures.contains(&measure) {
+                        ui.separator();
+                        measurement(ui, name, &value(idx), widest).on_hover_text(measure.hint());
+                    }
+                }
             });
         }
         for trace in &self.traces {
             let Some(values) = self.readout.row(trace.channel) else {
                 continue;
             };
-            let volts = |idx: usize| or_none(values[idx].map(|v| format_volts(v as f32)));
+            let secs_per_sample = self.settings.time_scale.secs() / trace.per_div as f64;
             ui.horizontal(|ui| {
                 ui.colored_label(
                     CHANNEL_COLORS[trace.channel - 1],
                     RichText::new(format!("CH{}", trace.channel)).strong(),
                 );
-                measurement(ui, "Vpp", &volts(MEASURE_PP), WIDEST_VOLTS_POSITIVE);
-                ui.separator();
-                measurement(ui, "Mean", &volts(MEASURE_MEAN), WIDEST_VOLTS);
-                ui.separator();
-                measurement(ui, "Min", &volts(MEASURE_MIN), WIDEST_VOLTS);
-                ui.separator();
-                measurement(ui, "Max", &volts(MEASURE_MAX), WIDEST_VOLTS);
-                ui.separator();
-                measurement(ui, "RMS", &volts(MEASURE_RMS), WIDEST_VOLTS_POSITIVE);
-
-                let period = values[MEASURE_PERIOD];
-                let no_period = |response: egui::Response| {
-                    if period.is_none() {
-                        response.on_hover_text(
+                for &measure in &self.measures {
+                    ui.separator();
+                    let (value, widest) = self.measured(measure, values, secs_per_sample);
+                    let response = measurement(ui, measure.label(), &or_none(value), widest);
+                    let needs = match measure {
+                        Measure::Freq
+                        | Measure::Period
+                        | Measure::Duty
+                        | Measure::HighWidth
+                        | Measure::LowWidth => values[MEASURE_PERIOD].is_none().then_some(
                             "Needs at least one whole period of the signal on the screen.",
-                        );
-                    }
-                };
-                ui.separator();
-                // Of the mean period: the mean of frequencies is not the
-                // frequency of it.
-                let freq = period.map(|period| format_si(1.0 / period, "Hz"));
-                no_period(measurement(ui, "Freq", &or_none(freq), "888.888 kHz"));
-                ui.separator();
-                let time = period.map(|period| format_si(period, "s"));
-                no_period(measurement(ui, "Period", &or_none(time), "888.888 ms"));
-                ui.separator();
-                let duty = values[MEASURE_DUTY].map(|duty| format!("{:.1} %", duty * 100.0));
-                no_period(measurement(ui, "Duty", &or_none(duty), "100.0 %"));
+                        ),
+                        Measure::Rise | Measure::Fall => values[MEASURE_RISE]
+                            .or(values[MEASURE_FALL])
+                            .is_none()
+                            .then_some("Needs an edge on the screen, from base to top."),
+                        _ => None,
+                    };
+                    response.on_hover_text(match needs {
+                        Some(needs) => format!("{} {needs}", measure.hint()),
+                        None => measure.hint().to_owned(),
+                    });
+                }
             });
         }
+    }
+
+    /// The text of a measurement of a row, if it has a value, and as wide
+    /// as it gets.
+    fn measured(
+        &self,
+        measure: Measure,
+        values: &[Option<f64>],
+        secs_per_sample: f64,
+    ) -> (Option<String>, &'static str) {
+        let volts = |idx: usize| values[idx].map(|v| format_volts(v as f32));
+        let period = values[MEASURE_PERIOD];
+        let duty = values[MEASURE_DUTY];
+        // What took less than two samples was not measured: the samples
+        // are too far apart to tell.
+        let edge = |idx: usize| {
+            let least = 2.0 * secs_per_sample;
+            values[idx].map(|secs| {
+                if secs < least {
+                    format!("< {}", format_si(least, "s"))
+                } else {
+                    format_si(secs, "s")
+                }
+            })
+        };
+        match measure {
+            Measure::Vpp => (volts(MEASURE_PP), WIDEST_VOLTS_POSITIVE),
+            Measure::Mean => (volts(MEASURE_MEAN), WIDEST_VOLTS),
+            Measure::Min => (volts(MEASURE_MIN), WIDEST_VOLTS),
+            Measure::Max => (volts(MEASURE_MAX), WIDEST_VOLTS),
+            Measure::Rms => (volts(MEASURE_RMS), WIDEST_VOLTS_POSITIVE),
+            Measure::AcRms => (volts(MEASURE_AC_RMS), WIDEST_VOLTS_POSITIVE),
+            Measure::Level => (
+                values[MEASURE_AC_RMS]
+                    .and_then(|volts| self.db_unit.level(volts))
+                    .map(|level| format!("{level:.1} {}", self.db_unit.label())),
+                "-88.8 dBV",
+            ),
+            // Of the mean period: the mean of frequencies is not the
+            // frequency of it.
+            Measure::Freq => (
+                period.map(|period| format_si(1.0 / period, "Hz")),
+                WIDEST_HZ,
+            ),
+            Measure::Period => (period.map(|period| format_si(period, "s")), WIDEST_SECS),
+            Measure::Duty => (duty.map(|duty| format!("{:.1} %", duty * 100.0)), "100.0 %"),
+            Measure::HighWidth => (
+                period
+                    .zip(duty)
+                    .map(|(period, duty)| format_si(period * duty, "s")),
+                WIDEST_SECS,
+            ),
+            Measure::LowWidth => (
+                period
+                    .zip(duty)
+                    .map(|(period, duty)| format_si(period * (1.0 - duty), "s")),
+                WIDEST_SECS,
+            ),
+            Measure::Rise => (edge(MEASURE_RISE), WIDEST_EDGE),
+            Measure::Fall => (edge(MEASURE_FALL), WIDEST_EDGE),
+        }
+    }
+
+    /// The menu of what the rows of the traces show.
+    fn measure_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("Measure", |ui| {
+            for measure in Measure::ALL {
+                let mut on = self.measures.contains(&measure);
+                if ui
+                    .checkbox(&mut on, measure.label())
+                    .on_hover_text(measure.hint())
+                    .changed()
+                {
+                    self.measures = Measure::ALL
+                        .into_iter()
+                        .filter(|of| {
+                            if *of == measure {
+                                on
+                            } else {
+                                self.measures.contains(of)
+                            }
+                        })
+                        .collect();
+                }
+            }
+            ui.separator();
+            ui.label("Level in");
+            for unit in DbUnit::ALL {
+                ui.radio_value(&mut self.db_unit, unit, unit.label())
+                    .on_hover_text(format!(
+                        "0 {} is {}",
+                        unit.label(),
+                        match unit {
+                            DbUnit::Dbv => "1 V RMS.",
+                            DbUnit::Dbu => "a milliwatt in 600 Ω: 775 mV RMS.",
+                            DbUnit::Dbm => "a milliwatt in 50 Ω: 224 mV RMS.",
+                        }
+                    ));
+            }
+        })
+        .response
+        .on_hover_text("What the rows of the channels show.");
     }
 }
 
@@ -2523,6 +2649,11 @@ fn spectrum_captures_label(captures: usize) -> String {
 const WIDEST_VOLTS: &str = "-888 mV";
 const WIDEST_VOLTS_POSITIVE: &str = "888 mV";
 const WIDEST_MATH: &str = "-88.8888 V²";
+/// The same of `format_si` in hertz and in seconds, and of an edge that is
+/// too fast to measure.
+const WIDEST_HZ: &str = "888.888 kHz";
+const WIDEST_SECS: &str = "888.888 ms";
+const WIDEST_EDGE: &str = "< 888.888 ns";
 /// Where each measurement is in a row of `App::measurements`. The math
 /// trace has the first four.
 const MEASURE_PP: usize = 0;
@@ -2532,6 +2663,9 @@ const MEASURE_MAX: usize = 3;
 const MEASURE_RMS: usize = 4;
 const MEASURE_PERIOD: usize = 5;
 const MEASURE_DUTY: usize = 6;
+const MEASURE_AC_RMS: usize = 7;
+const MEASURE_RISE: usize = 8;
+const MEASURE_FALL: usize = 9;
 /// In place of a measurement there is none of.
 const NO_VALUE: &str = "—";
 

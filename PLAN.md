@@ -694,30 +694,37 @@ Missing are those of the AC part of a signal, of its edges, and some for
 audio. More of them do not fit the row: what is
 shown is chosen.
 
-- [ ] 1. `Measure`, a menu of checkboxes: which measurements a row has. As
-      it comes the ones there are now; remembered in `gui.conf`. Each keeps
-      its width, as now; the row is as long as those chosen.
-- [ ] 2. `AC RMS`: the RMS of the signal less its mean, over whole periods
+- [x] 1. `Measure`, a menu of checkboxes: which measurements a row has. As
+      it comes the ones there were and `AC RMS`; remembered in `gui.conf`.
+      Each keeps its width, as now; the row is as long as those chosen.
+      The math row has those of its four that are chosen. The menu is at
+      the right end of the row of the voltage cursors.
+- [x] 2. `AC RMS`: the RMS of the signal less its mean, over whole periods
       as `RMS` is. `measure::rms` gets the mean taken off. Chosen as it
       comes. Tests: a sine with an offset, a square.
-- [ ] 3. `dBV`: of `AC RMS`, 0 dBV a volt RMS; dBu and dBm of 50 Ω as a
-      choice in the menu. Not chosen as it
+- [x] 3. `Level`: of `AC RMS`, 0 dBV a volt RMS; dBu and dBm of 50 Ω as a
+      choice in the menu. Of the mean `AC RMS`, not the mean of levels. Not chosen as it
       comes.
-- [ ] 4. `Rise` and `Fall`: 10 to 90 % between the base and the top, the
+- [x] 4. `Rise` and `Fall`: 10 to 90 % between the base and the top, the
       most common levels of the lower and the upper half of the samples, or
       the least and the most if there are none; the crossings between
       samples, of the curve where `Smooth` has one. The mean of the edges on
       the screen. An edge of less than two samples is told as `< ` the time
       of two: it is not measured, the rate is too low. Tests: an edge of
       known slope, a sine, too fast an edge.
-- [ ] 5. `+Width` and `-Width`, from the same crossings as `Duty`: the
-      width of the parts above and below the middle.
-- [ ] 6. To be asked before: `THD`, of the spectrum of the block, the
+- [x] 5. `+Width` and `-Width`, from the same crossings as `Duty`: the
+      width of the parts above and below the middle, of the mean period
+      and duty.
+- [ ] 6. Not done, the user chose to leave it out: `THD`, of the spectrum of the block, the
       harmonics up to half the rate against the fundamental at the
       frequency measured; `Power` in a load of 1 to 1000 Ω, of `RMS`; and
       `Note`, the note of the frequency and how many cents off. These are
       used less.
-- [ ] 7. README: what each is and when it has no value.
+- [x] 7. README: what each is and when it has no value.
+- [x] 8. Tried on the device, with the PDM: 2 µs/div with and without
+      `Smooth`, `AC RMS` as √(RMS² − Mean²), the levels in each unit of
+      it, the widths adding up to the period; a rise of about 2.3 samples,
+      the falls under two, told as `< 66.67 ns`. 2 ms/div in Hi-res.
 
 ### The scale and window of the spectrum
 

@@ -248,11 +248,29 @@ channel gets a `Coupling`. The device can not tell whether it has it.
 
 ### Looking at a capture
 
-Below the screen are measurements taken from the samples on it: voltages,
-and frequency, period and duty cycle if the screen holds a whole period.
-They change three times a second, to be read: each is the mean of the
-captures shown since the last change. A change of the settings shows the
-new values at once.
+Below the screen are measurements taken from the samples on it. They
+change three times a second, to be read: each is the mean of the captures
+shown since the last change. A change of the settings shows the new values
+at once. `Measure` chooses which a row shows; pointing at one tells what
+it is. The math trace has `Vpp`, `Mean`, `Min` and `Max` of them.
+
+- `Vpp`, `Mean`, `Min`, `Max`: of the samples on the screen.
+- `RMS`: the root mean square, over the whole periods on the screen if
+  there are any. `AC RMS`: the same with the mean taken off, what a
+  multimeter set to AC shows. `Level`: that in decibels, of a volt RMS
+  (dBV), of a milliwatt in 600 Ω (dBu) or in 50 Ω (dBm), as chosen in
+  `Measure`.
+- `Freq`, `Period`, `Duty`, `+Width`, `-Width`: of the periods, from one
+  rising pass of the middle between the least and the most to the next;
+  only if the screen holds a whole period.
+- `Rise`, `Fall`: how long an edge takes from 10 % to 90 % of the way from
+  the base to the top, the levels the signal is at most often, and back:
+  the mean of the edges on the screen, on the curve of `Smooth` where it
+  is drawn. An edge of less than two samples can not be told apart from a
+  faster one: it shows as `<` the time of two. The inputs let through about
+  20 MHz: an edge faster than about 20 ns is shown slower than it is.
+
+As it comes a row has all but `Level`, the widths and the edges.
 
 `Time cursors` and `Voltage cursors` put two cursors each on the screen, to
 drag where needed. Times are read from the trigger point, voltages in the
