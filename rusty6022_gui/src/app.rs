@@ -14,7 +14,8 @@ use crate::export::{self, Saved};
 use crate::measure;
 use crate::retain::{self, Retain, Retained};
 use crate::screen::{
-    self, CHANNEL_COLORS, Graph, GraphLine, MATH_CHANNEL, Marker, ScreenInfo, Trace,
+    self, CHANNEL_COLORS, Graph, GraphLine, MATH_CHANNEL, Marker, ScreenAction, ScreenInfo, Trace,
+    Zoom,
 };
 use crate::settings::{
     Acquisition, BANDWIDTH_HZ, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale,
@@ -204,6 +205,17 @@ pub struct App {
     cursors_time: [f32; 2],
     cursors_level_on: bool,
     cursors_level: [f32; 2],
+    /// Show a part of the screen larger, below it.
+    zoom_on: bool,
+    /// What it shows, kept also where there is no zoom.
+    zoom: Zoom,
+    /// The time base of the screen the zoom was last kept for: see
+    /// [`App::keep_zoom`].
+    zoom_of_scale: TimeScale,
+    /// The traces of the zoom, and the capture, by `captures`, and the
+    /// settings and zoom they are of.
+    zoom_traces: Vec<Trace>,
+    zoom_decoded: Option<(u64, Settings, Zoom)>,
     /// Draw a curve through the samples where they are far apart.
     smooth: bool,
     /// How long the traces of past captures stay on the screen.
@@ -278,6 +290,7 @@ impl App {
             log::warn!("can not catch signals: {}", error);
         }
 
+        let saved_scale = state.settings.time_scale;
         let mut app = Self {
             device,
             saved: state.clone(),
@@ -306,6 +319,11 @@ impl App {
             cursors_time: state.cursors_time,
             cursors_level_on: state.cursors_level_on,
             cursors_level: state.cursors_level,
+            zoom_on: state.zoom_on,
+            zoom: state.zoom,
+            zoom_of_scale: saved_scale,
+            zoom_traces: Vec::new(),
+            zoom_decoded: None,
             smooth: state.smooth,
             retain: state.retain,
             retain_graded: state.retain_graded,
@@ -801,6 +819,8 @@ impl App {
             cursors_time: self.cursors_time,
             cursors_level_on: self.cursors_level_on,
             cursors_level: self.cursors_level,
+            zoom_on: self.zoom_on,
+            zoom: self.zoom,
             smooth: self.smooth,
             export_dir: self.export_dir.clone(),
             retain: self.retain,
@@ -878,6 +898,12 @@ impl App {
             }
             if pressed(plain, egui::Key::ArrowLeft) && at + 1 < scales.len() {
                 self.settings.time_scale = scales[at + 1];
+            }
+        }
+        if pressed(plain, egui::Key::Z) {
+            self.zoom_on = !self.zoom_on;
+            if self.zoom_on {
+                self.view = View::Time;
             }
         }
         for (key, channel) in [egui::Key::Num1, egui::Key::Num2].into_iter().zip(0..) {
@@ -1098,6 +1124,8 @@ impl App {
 
     fn horizontal_controls(&mut self, ui: &mut egui::Ui) {
         let settings = &mut self.settings;
+        let (zoom_on, zoom) = (&mut self.zoom_on, &mut self.zoom);
+        let view = &mut self.view;
         section(ui, "Horizontal", None, true, |ui| {
             grid(ui, "horizontal", |ui| {
                 ui.label("Time base");
@@ -1117,6 +1145,30 @@ impl App {
                         .fixed_decimals(2)
                         .suffix(" div"),
                 );
+                ui.end_row();
+
+                ui.label("Zoom").on_hover_text(ZOOM_HINT);
+                let faster: Vec<TimeScale> = TimeScale::all()
+                    .take_while(|scale| *scale != settings.time_scale)
+                    .collect();
+                ui.add_enabled_ui(!faster.is_empty(), |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(zoom_on, "").on_hover_text(ZOOM_HINT).changed() && *zoom_on {
+                            *view = View::Time;
+                        }
+                        ui.add_enabled_ui(*zoom_on, |ui| {
+                            stepper(
+                                ui,
+                                "zoom_scale",
+                                &mut zoom.time_scale,
+                                faster.into_iter(),
+                                |v| format!("{}/div", v.label()),
+                            );
+                        });
+                    });
+                })
+                .response
+                .on_disabled_hover_text("There is no time base faster than that of the screen.");
                 ui.end_row();
 
                 ui.label("Acquire").on_hover_text(ACQUIRE_HINT);
@@ -1288,6 +1340,21 @@ impl App {
             }
             self.decoded = Some(self.settings.clone());
         }
+        self.keep_zoom();
+        let zoom = self.zoom_shown();
+        match (zoom, &self.frame) {
+            (Some(zoom), Some(frame)) => {
+                let of = (self.captures, self.settings.clone(), zoom);
+                if self.zoom_decoded.as_ref() != Some(&of) {
+                    self.zoom_traces = screen::decode_zoom(frame, &self.settings, Some(zoom));
+                    self.zoom_decoded = Some(of);
+                }
+            }
+            _ => {
+                self.zoom_traces.clear();
+                self.zoom_decoded = None;
+            }
+        }
 
         let settings = &self.settings;
 
@@ -1347,9 +1414,15 @@ impl App {
                 self.spectrum_view(ui, size, math.as_ref(), state, state_color);
             }
             View::Time => {
+                // The zoom takes two thirds of the height, the screen above
+                // it the rest.
+                let mut screen_size = size;
+                if zoom.is_some() {
+                    screen_size.y = (size.y / 3.0).floor();
+                }
                 let action = screen::show(
                     ui,
-                    size,
+                    screen_size,
                     &ScreenInfo {
                         traces: &self.traces,
                         math: math.as_ref().map(|math| &math.trace),
@@ -1361,6 +1434,10 @@ impl App {
                             div: settings.trigger_level_div,
                         }),
                         time_div: settings.time_offset_div,
+                        zoom: zoom.map(|zoom| {
+                            let half = zoom.half_width(settings.time_scale);
+                            [zoom.centre_div - half, zoom.centre_div + half]
+                        }),
                         cursors_time: self.cursors_time_on.then_some(self.cursors_time),
                         cursors_level: self.cursors_level_on.then_some(self.cursors_level),
                         smooth: self.smooth,
@@ -1372,23 +1449,11 @@ impl App {
                     },
                 );
 
-                // What was dragged on the screen. The sync that follows every frame
-                // sends it to the worker.
-                if let Some((channel, div)) = action.channel_offset {
-                    self.settings.channels[channel - 1].offset_div = div;
-                }
-                if let Some(div) = action.trigger_level {
-                    self.settings.trigger_level_div = div;
-                }
-                if let Some(div) = action.time_div {
-                    self.settings.time_offset_div = div;
-                }
-
-                if let Some((idx, div)) = action.cursor_time {
-                    self.cursors_time[idx] = div;
-                }
-                if let Some((idx, div)) = action.cursor_level {
-                    self.cursors_level[idx] = div;
+                self.screen_action(action, |div| div);
+                if let Some(zoom) = zoom {
+                    let size =
+                        egui::vec2(size.x, size.y - screen_size.y - ui.spacing().item_spacing.y);
+                    self.zoom_view(ui, size, zoom, &offsets);
                 }
             }
         }
@@ -1596,6 +1661,44 @@ impl App {
             .on_hover_text(hover);
     }
 
+    /// The part of the screen the zoom shows, larger.
+    fn zoom_view(&mut self, ui: &mut egui::Ui, size: egui::Vec2, zoom: Zoom, offsets: &[Marker]) {
+        let settings = &self.settings;
+        // Divisions of the zoom from those of the screen and back.
+        let ratio = zoom.half_width(settings.time_scale) / (H_DIVS / 2.0);
+        let of_screen = |div: f32| (div - zoom.centre_div) / ratio;
+        let math = self.math_of(&self.zoom_traces);
+        let mut caption = format!("Zoom    H {}/div", zoom.time_scale.label());
+        if let Some(math) = &math {
+            caption += &format!("    M {}/div", format_math(math.per_div, math.unit));
+        }
+        // Its markers are those of the screen again: other ids.
+        let info = ScreenInfo {
+            traces: &self.zoom_traces,
+            math: math.as_ref().map(|math| &math.trace),
+            h_divs: H_DIVS as usize,
+            offsets,
+            trigger: (!settings.roll()).then(|| Marker {
+                channel: settings.trigger_channel(),
+                div: settings.trigger_level_div,
+            }),
+            time_div: of_screen(settings.time_offset_div),
+            zoom: None,
+            cursors_time: self
+                .cursors_time_on
+                .then(|| self.cursors_time.map(of_screen)),
+            cursors_level: self.cursors_level_on.then_some(self.cursors_level),
+            smooth: self.smooth,
+            retained: None,
+            retained_alone: false,
+            caption: &caption,
+            state: "",
+            state_color: IDLE_COLOR,
+        };
+        let action = ui.push_id("zoom", |ui| screen::show(ui, size, &info)).inner;
+        self.screen_action(action, |div| zoom.centre_div + div * ratio);
+    }
+
     /// How the samples of a channel, 1 or 2, become volts.
     fn volts_of(&self, channel: usize) -> Volts {
         let settings = &self.settings.channels[channel - 1];
@@ -1611,13 +1714,69 @@ impl App {
 
     /// The math trace, if it is on and both channels are captured.
     fn math_trace(&self) -> Option<Math> {
+        self.math_of(&self.traces)
+    }
+
+    /// The math trace of these traces of the channels.
+    fn math_of(&self, traces: &[Trace]) -> Option<Math> {
+        let of = |channel: usize| traces.iter().find(|trace| trace.channel == channel);
         analysis::math(
             self.math,
-            [
-                (self.trace_of(1)?, self.volts_of(1)),
-                (self.trace_of(2)?, self.volts_of(2)),
-            ],
+            [(of(1)?, self.volts_of(1)), (of(2)?, self.volts_of(2))],
         )
+    }
+
+    /// The zoom, if it is shown: in the time view, with a time base faster
+    /// than that of the screen.
+    fn zoom_shown(&self) -> Option<Zoom> {
+        (self.zoom_on
+            && self.view == View::Time
+            && self.zoom.time_scale.index() < self.settings.time_scale.index())
+        .then_some(self.zoom)
+    }
+
+    /// The zoom keeps its place in time from the trigger point when the
+    /// time base of the screen changes, and a time base faster than it;
+    /// and it stays on the screen.
+    fn keep_zoom(&mut self) {
+        let screen = self.settings.time_scale;
+        if screen != self.zoom_of_scale {
+            let offset = self.settings.time_offset_div;
+            let secs = (self.zoom.centre_div - offset) as f64 * self.zoom_of_scale.secs();
+            self.zoom.centre_div = (secs / screen.secs()) as f32 + offset;
+            if self.zoom.time_scale.index() >= screen.index()
+                && let Some(faster) = screen.index().checked_sub(1)
+            {
+                self.zoom.time_scale = TimeScale::from_index(faster).unwrap_or(screen);
+            }
+            self.zoom_of_scale = screen;
+        }
+        let limit = (H_DIVS / 2.0 - self.zoom.half_width(screen)).max(0.0);
+        self.zoom.centre_div = self.zoom.centre_div.clamp(-limit, limit);
+    }
+
+    /// What was dragged on a screen, in divisions of the screen: `to_screen`
+    /// makes those of the zoom so. The sync that follows every frame sends
+    /// it to the worker.
+    fn screen_action(&mut self, action: ScreenAction, to_screen: impl Fn(f32) -> f32) {
+        if let Some((channel, div)) = action.channel_offset {
+            self.settings.channels[channel - 1].offset_div = div;
+        }
+        if let Some(div) = action.trigger_level {
+            self.settings.trigger_level_div = div;
+        }
+        if let Some(div) = action.time_div {
+            self.settings.time_offset_div = to_screen(div).clamp(-H_DIVS / 2.0, H_DIVS / 2.0);
+        }
+        if let Some(div) = action.zoom_centre {
+            self.zoom.centre_div = div;
+        }
+        if let Some((idx, div)) = action.cursor_time {
+            self.cursors_time[idx] = to_screen(div);
+        }
+        if let Some((idx, div)) = action.cursor_level {
+            self.cursors_level[idx] = div;
+        }
     }
 
     /// Channel 2 over channel 1.
@@ -2281,6 +2440,9 @@ impl eframe::App for App {
 }
 
 // ------------------------------------------------------------------ helpers
+
+const ZOOM_HINT: &str = "Shows a part of the screen larger, below it, at a faster time base. \
+     What it shows is marked on the screen: drag it there, double click to centre it. Key Z.";
 
 const ACQUIRE_HINT: &str = "What a sample is made of at the time bases the device samples \
      faster for than they need, up to 200 times: the slower ones, from 500 ns per division \

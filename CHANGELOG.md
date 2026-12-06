@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `Zoom`: a part of the screen larger, below it, at a faster time base of
+  its own; dragged on the screen, and the key `Z`.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

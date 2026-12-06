@@ -5,7 +5,7 @@ use eframe::egui::{
 };
 
 use crate::device::Frame;
-use crate::settings::{H_DIVS, Settings, UNITS_PER_DIV, V_DIVS};
+use crate::settings::{H_DIVS, Settings, TimeScale, UNITS_PER_DIV, V_DIVS};
 
 pub const CHANNEL_COLORS: [Color32; 2] = [
     Color32::from_rgb(0xf5, 0xd5, 0x47),
@@ -175,8 +175,35 @@ impl Trace {
 /// A capture is more than the screen shows: what is beyond is left out,
 /// but for its part in the curve through the samples that are on it.
 /// Samples that roll end at the right edge.
+/// A part of the screen shown larger below it, as a faster time base.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Zoom {
+    pub time_scale: TimeScale,
+    /// Where its centre is, in divisions of the screen from its centre.
+    pub centre_div: f32,
+}
+
+impl Zoom {
+    /// How many divisions of the screen it shows to the side of its
+    /// centre, at the time base of the screen.
+    pub fn half_width(self, screen: TimeScale) -> f32 {
+        H_DIVS / 2.0 * (self.time_scale.secs() / screen.secs()) as f32
+    }
+}
+
+/// The traces of the screen.
 pub fn decode(frame: &Frame, settings: &Settings) -> Vec<Trace> {
-    let per_div = (frame.config.sampling.rate as f64 * settings.time_scale.secs()) as f32;
+    decode_zoom(frame, settings, None)
+}
+
+/// The traces of the screen, or of the part of it the zoom shows.
+pub fn decode_zoom(frame: &Frame, settings: &Settings, zoom: Option<Zoom>) -> Vec<Trace> {
+    let rate = frame.config.sampling.rate as f64;
+    let screen_per_div = (rate * settings.time_scale.secs()) as f32;
+    let per_div = (rate
+        * zoom
+            .map_or(settings.time_scale, |zoom| zoom.time_scale)
+            .secs()) as f32;
     frame
         .channels
         .iter()
@@ -199,11 +226,14 @@ pub fn decode(frame: &Frame, settings: &Settings) -> Vec<Trace> {
                 .map(|(_, extremes)| extremes);
             // In samples, the edges of the screen need not be on one, nor
             // the left one in the capture.
-            let left = if frame.config.roll {
-                divs.len() as f32 - 1.0 - H_DIVS * per_div
+            let screen_left = if frame.config.roll {
+                divs.len() as f32 - 1.0 - H_DIVS * screen_per_div
             } else {
-                frame.trigger_at - (H_DIVS / 2.0 + settings.time_offset_div) * per_div
+                frame.trigger_at - (H_DIVS / 2.0 + settings.time_offset_div) * screen_per_div
             };
+            let centre = screen_left
+                + (H_DIVS / 2.0 + zoom.map_or(0.0, |zoom| zoom.centre_div)) * screen_per_div;
+            let left = centre - H_DIVS / 2.0 * per_div;
             let right = left + H_DIVS * per_div;
             let end = (right.ceil().max(0.0) as usize + 1).min(divs.len());
             let first = (left.floor().max(0.0) as usize).min(end);
@@ -248,8 +278,11 @@ pub struct ScreenInfo<'a> {
     /// Trigger level, shown on the right edge.
     pub trigger: Option<Marker>,
     /// Horizontal position of the trigger point, in divisions from the
-    /// centre, shown on the top edge.
+    /// centre, shown on the top edge if it is on the screen.
     pub time_div: f32,
+    /// The part of the screen the zoom shows, from and to, in divisions
+    /// from the centre.
+    pub zoom: Option<[f32; 2]>,
     /// Time cursors, in divisions from the centre, if shown.
     pub cursors_time: Option<[f32; 2]>,
     /// Voltage cursors, in divisions from the centre, if shown.
@@ -278,6 +311,9 @@ pub struct ScreenAction {
     pub channel_offset: Option<(usize, f32)>,
     pub trigger_level: Option<f32>,
     pub time_div: Option<f32>,
+    /// Where the part the zoom shows was dragged to: its centre, in
+    /// divisions from that of the screen.
+    pub zoom_centre: Option<f32>,
     /// Which of the time cursors and its new position.
     pub cursor_time: Option<(usize, f32)>,
     /// Which of the voltage cursors and its new position.
@@ -440,6 +476,30 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
     }
     painter.rect_stroke(rect, 0.0, axis, StrokeKind::Outside);
 
+    // What the zoom shows: under the traces, and dragged where the
+    // cursors are not.
+    if let Some([from, to]) = info.zoom {
+        let band = Rect::from_x_y_ranges(
+            (centre.x + from * div_w).max(rect.left())..=(centre.x + to * div_w).min(rect.right()),
+            rect.y_range(),
+        );
+        let response = ui
+            .interact(band, ui.scope_id().with("zoom"), Sense::click_and_drag())
+            .on_hover_cursor(egui::CursorIcon::Grab);
+        if response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if response.double_clicked() {
+            action.zoom_centre = Some(0.0);
+        } else if response.dragged() {
+            action.zoom_centre = Some((from + to) / 2.0 + response.drag_delta().x / div_w);
+        }
+        painter.rect_filled(band, 0.0, Color32::from_white_alpha(18));
+        let edge = Stroke::new(1.0, TEXT.gamma_multiply(0.6));
+        painter.vline(band.left(), rect.y_range(), edge);
+        painter.vline(band.right(), rect.y_range(), edge);
+    }
+
     // Trigger level.
     if let Some(trigger) = &info.trigger {
         let color = color_of(trigger.channel);
@@ -485,8 +545,9 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
         );
     }
 
-    // Trigger point.
-    {
+    // Trigger point: the zoom need not have it.
+    let h_limit = h_divs as f32 / 2.0;
+    if info.time_div.abs() <= h_limit + 1e-3 {
         let color = info.trigger.as_ref().map_or(TEXT, |t| color_of(t.channel));
         let x = (centre.x + info.time_div * div_w).clamp(rect.left(), rect.right());
         let (scale, moved) = handle(
@@ -499,9 +560,8 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
             false,
         );
         if let Some(pos) = moved {
-            action.time_div = Some(pos.map_or(0.0, |pos| {
-                snap((pos.x - centre.x) / div_w, h_divs as f32 / 2.0)
-            }));
+            action.time_div =
+                Some(pos.map_or(0.0, |pos| snap((pos.x - centre.x) / div_w, h_limit)));
         }
         if moved.is_some() {
             painter.vline(
@@ -626,8 +686,12 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
         )
     };
     if let Some(cursors) = info.cursors_time {
-        let limit = h_divs as f32 / 2.0;
+        let limit = h_limit;
         for (idx, div) in cursors.into_iter().enumerate() {
+            // Not on the zoom.
+            if div.abs() > limit + 1e-3 {
+                continue;
+            }
             let x = (centre.x + div * div_w).clamp(rect.left(), rect.right());
             let (scale, moved) = handle(
                 ui,
@@ -938,6 +1002,45 @@ mod tests {
         let trace = &decode(&frame, &settings)[0];
         assert_eq!(trace.divs.len(), 10_001);
         assert_eq!(trace.start_div, 0.0);
+    }
+
+    #[test]
+    fn decode_zoomed() {
+        // 100 µs per division of 1 ms: 100 samples to it, the screen is the
+        // 1000 around its centre, and one more.
+        let (frame, mut settings) = frame(&[1, 2], 20_000, TimeScale::MS1);
+        let fast = TimeScale::at_least(100e-6);
+        let mut zoom = Zoom {
+            time_scale: fast,
+            centre_div: 0.0,
+        };
+        assert_eq!(zoom.half_width(settings.time_scale), 0.5);
+        let traces = decode_zoom(&frame, &settings, Some(zoom));
+        assert_eq!(traces.len(), 2);
+        assert_eq!(traces[0].per_div, 100.0);
+        assert_eq!(traces[0].divs.len(), 1001);
+        assert_eq!(traces[0].divs[0], (9500 % 7) as f32);
+        assert_eq!(traces[0].start_div, 0.0);
+        assert_eq!(traces[0].whole.len(), 20_000);
+
+        // Two divisions right of the centre of the screen, which has the
+        // trigger point a division left of its own.
+        zoom.centre_div = 2.0;
+        settings.time_offset_div = -1.0;
+        let trace = &decode_zoom(&frame, &settings, Some(zoom))[0];
+        assert_eq!(trace.divs[0], (12_500 % 7) as f32);
+
+        // Rolling: of the screen that ends with the last sample.
+        let slow = TimeScale::at_least(1.0);
+        let (frame, settings) = frame_of(10_001, slow);
+        let zoom = Zoom {
+            time_scale: TimeScale::at_least(0.1),
+            centre_div: -4.5,
+        };
+        let trace = &decode_zoom(&frame, &settings, Some(zoom))[0];
+        assert_eq!(trace.per_div, 100.0);
+        assert_eq!(trace.divs.len(), 1001);
+        assert_eq!(trace.divs[0], 0.0);
     }
 
     fn frame_of(samples: usize, time_scale: TimeScale) -> (Frame, Settings) {

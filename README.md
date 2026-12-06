@@ -116,11 +116,12 @@ There are keys for what is used most, as long as nothing is being typed in:
 | `A` | Auto |
 | `←` `→` | Slower or faster time base |
 | `1` `2` | Channel on or off |
+| `Z` | Zoom on or off |
 | `Ctrl+S` | Save as CSV |
 | `Ctrl+P` | Save as PNG |
 
-The settings, the size of the window, the cursors, `Smooth`, `Retain` and the
-folder of the last file saved are remembered for the next start, in
+The settings, the size of the window, the cursors, the zoom, `Smooth`,
+`Retain` and the folder of the last file saved are remembered for the next start, in
 `rusty6022/gui.conf` where the settings of programs are kept: `~/.config` on
 Linux. The device itself remembers nothing.
 
@@ -256,6 +257,17 @@ new values at once.
 `Time cursors` and `Voltage cursors` put two cursors each on the screen, to
 drag where needed. Times are read from the trigger point, voltages in the
 scale of each channel.
+
+`Zoom`, under `Horizontal`, shows a part of the screen larger: below it,
+at a time base of its own, faster than that of the screen. The screen
+takes a third of the height then, the zoom the rest. What the zoom shows
+is marked on the screen, to be dragged there; a double click centres it.
+When the time base of the screen changes, the zoom stays at the same time
+from the trigger point. At the slow time bases a block has more samples
+than the screen shows, and the zoom has them; at the fast ones it has the
+sin(x)/x curve of `Smooth`. The cursors are on both and can be dragged on
+either; the measurements, the retained traces and the CSV are of the
+screen, a PNG has both.
 
 `Retain` keeps the traces of the captures before on the screen, under the
 one of the last: for a second, for five, or with `∞` until `Clear` is

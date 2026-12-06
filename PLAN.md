@@ -654,11 +654,12 @@ base. A block is 20000 samples and the screen shows 10000 at most: at the
 slow time bases the zoom has samples of its own to show, at the fast ones
 the sin(x)/x curve.
 
-- [ ] 1. `screen::decode` takes the time base and the place of the screen
-      as arguments, not from `Settings`: the zoom is the same capture
-      decoded once more, with its own. Tests: the same traces as before
+- [x] 1. `screen::decode_zoom` takes the time base and the place of the
+      zoom as arguments, not from `Settings`: the zoom is the same capture
+      decoded once more, with its own. `decode` is it without a zoom. Tests: the same traces as before
       for the settings; a zoom of the middle has the samples of the middle.
-- [ ] 2. `Zoom` under `View`, for `Time` alone, and the key `Z`. The screen
+- [x] 2. `Zoom` under `Horizontal`, next to the time base it goes with,
+      for `Time` alone, and the key `Z`. The screen
       is shared: the whole above, the zoom below, a third of the height and
       two thirds, as the scopes have it. The zoom has its own time base,
       1-2-5 from the one faster than that of the screen down to 100 ns, and
@@ -666,20 +667,25 @@ the sin(x)/x curve.
       the zoom shows is a band, brighter than the rest, to be dragged; a
       double click centres it. What is beyond the screen above is not
       shown: the band stays on it.
-- [ ] 3. In the zoom the traces as on the screen: the math trace, the band
+- [x] 3. In the zoom the traces as on the screen: the math trace, the band
       of `Peak detect`, the dots of the samples, `Smooth`. The time cursors
-      where their times fall, the voltage cursors as on the screen; they are
-      dragged on the screen above. Not the retained traces: their picture
+      where their times fall, the voltage cursors as on the screen; they
+      can be dragged on either, and so can the trigger point and the
+      markers of the channels. Not the retained traces: their picture
       is of the screen above.
-- [ ] 4. Rolling too: the same decode, the screen from the end.
-- [ ] 5. The measurements stay of the screen above. The PNG is of both, the
+- [x] 4. Rolling too: the same decode, the screen from the end.
+- [x] 5. The measurements stay of the screen above. The PNG is of both, the
       CSV of the screen above, as before.
-- [ ] 6. `Zoom`, its time base and its place remembered in `gui.conf`. When
+- [x] 6. `Zoom`, its time base and its place remembered in `gui.conf`. When
       the time base of the screen changes, the zoom keeps its own if it is
       still faster, else the next faster; its place stays in time from the
       trigger point.
-- [ ] 7. Tried on the device: slow time bases with a block, rolling, and
-      the fastest, under xvfb with `--run` and by the user.
+- [x] 7. Tried on the device: slow time bases with a block, rolling, and
+      the fastest, under xvfb with `--run` and by the user. With the PDM:
+      the bits at 2 µs/div zoomed to 500 ns, the cursors where their times
+      are; 200 ns zoomed to 100 ns, the curve and the trigger point where
+      the edge passes the level; the sound in Hi-res at 2 ms zoomed to
+      100 µs; rolling at 200 ms zoomed to 5 ms.
 
 ### More measurements
 
