@@ -38,6 +38,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - No trigger point marker on the samples that roll: they have no trigger.
 - `Run` pressed while a single capture was under way could leave the
   window saying it had stopped, with the captures going on.
+- A fault in the part of the program that has the device is told in the
+  window, which says it is not connected: before, it went on saying it was
+  running.
 - A read the system does not give back when it is taken back no longer
   keeps the program from going on, or from ending.
 

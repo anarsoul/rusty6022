@@ -95,7 +95,10 @@ its firmware and its USB ID; `Copy info` copies them, for a bug report.
 An error that stops the program is written, with the versions, to
 `error.log` in `%LOCALAPPDATA%\rusty6022` on Windows, where it is also
 shown in a message box, `~/Library/Logs/rusty6022` on macOS and
-`~/.local/state/rusty6022` elsewhere: attach it to a bug report.
+`~/.local/state/rusty6022` elsewhere: attach it to a bug report. A fault
+of the part that has the device is written there too; the window stays,
+says it is not connected and where the log is, and the program is to be
+started again.
 
 `Virtual` connects to a device made in the program, without one on USB. It
 takes the same settings and gives samples of eight bits, as the device

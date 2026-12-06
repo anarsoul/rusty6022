@@ -9,7 +9,7 @@ use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
 use crate::analysis::{self, Math, MathOp, Spectrum, SpectrumAverage, Volts};
 use crate::decimate::{self, CIC_ORDERS};
-use crate::device::{Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
+use crate::device::{self, Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
 use crate::generator::{
     ADC_NOISE, FREQUENCIES, Signal, Waveform, format_frequency, parse_frequency,
@@ -425,6 +425,11 @@ impl App {
 
     /// To the device on USB, or to the one made in the program.
     fn connect(&mut self, virtual_device: bool) {
+        // Nothing is there to connect, and to say so, after a panic of it.
+        if !self.device.alive() {
+            self.error = Some(device::failed());
+            return;
+        }
         self.error = None;
         self.link = Link::Connecting;
         self.connecting = None;

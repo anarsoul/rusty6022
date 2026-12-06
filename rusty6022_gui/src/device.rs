@@ -212,6 +212,44 @@ pub struct DeviceHandle {
     acquires: Cell<u64>,
 }
 
+/// What the thread leaves behind when it ends, however it ends: that it
+/// did, and, if it was a panic, word of it for the window. Without, the
+/// window went on saying it is connected and running, with nothing to
+/// take what it sends.
+struct Ending {
+    tx: Sender<Event>,
+    waiting: Arc<AtomicUsize>,
+    done: Arc<AtomicBool>,
+    ctx: egui::Context,
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Relaxed);
+        if !thread::panicking() {
+            return;
+        }
+        for event in [Event::Disconnected, Event::Error(failed())] {
+            self.waiting.fetch_add(1, Ordering::Relaxed);
+            let _ = self.tx.send(event);
+        }
+        self.ctx.request_repaint();
+    }
+}
+
+/// What is told of a thread that ended with a panic. The panic itself is
+/// in the log: see [`crate::report`].
+pub fn failed() -> String {
+    let log = match crate::report::log_path() {
+        Some(path) => format!(" What happened is written in {}.", path.display()),
+        None => String::new(),
+    };
+    format!(
+        "The part of the program that has the device failed: the program is to be started \
+         again.{log}"
+    )
+}
+
 impl Drop for DeviceHandle {
     /// Waits until the device is left in order: not sampling.
     fn drop(&mut self) {
@@ -221,6 +259,10 @@ impl Drop for DeviceHandle {
         }
     }
 }
+
+/// The name of the worker's thread: [`crate::report`] knows its panics by
+/// it.
+pub const THREAD: &str = "hantek-usb";
 
 /// How long [`DeviceHandle::quitter`] waits for the device to be left in
 /// order. Longer than the longest read.
@@ -233,12 +275,19 @@ impl DeviceHandle {
         let done = Arc::new(AtomicBool::new(false));
         let waiting = Arc::new(AtomicUsize::new(0));
         let sent = waiting.clone();
-        let ended = done.clone();
+        // Dropped after the worker, which leaves the device in order as
+        // it is dropped.
+        let ending = Ending {
+            tx: event_tx.clone(),
+            waiting: waiting.clone(),
+            done: done.clone(),
+            ctx: ctx.clone(),
+        };
         let thread = thread::Builder::new()
-            .name("hantek-usb".to_string())
+            .name(THREAD.to_string())
             .spawn(move || {
+                let _ending = ending;
                 Worker::new(cmd_rx, event_tx, sent, ctx).run();
-                ended.store(true, Ordering::Relaxed);
             })
             .expect("failed to spawn the device thread");
         Self {
@@ -249,6 +298,12 @@ impl DeviceHandle {
             waiting,
             acquires: Cell::new(0),
         }
+    }
+
+    /// Whether the thread is there to take what is sent. It is until the
+    /// program ends, unless it failed.
+    pub fn alive(&self) -> bool {
+        !self.done.load(Ordering::Relaxed)
     }
 
     /// Asks to set the device up, and to capture or stop.
@@ -1020,6 +1075,39 @@ mod tests {
         assert_eq!(stopped(&events), 1);
         // And nothing after it.
         thread::sleep(Duration::from_millis(100));
+        assert_eq!(handle.poll().count(), 0);
+    }
+
+    #[test]
+    fn panic_is_told() {
+        let (tx, rx) = mpsc::channel();
+        let done = Arc::new(AtomicBool::new(false));
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let ending = Ending {
+            tx,
+            waiting: waiting.clone(),
+            done: done.clone(),
+            ctx: egui::Context::default(),
+        };
+        let thread = thread::spawn(move || {
+            let _ending = ending;
+            panic!("as the worker might");
+        });
+        assert!(thread.join().is_err());
+        assert!(done.load(Ordering::Relaxed));
+        assert_eq!(waiting.load(Ordering::Relaxed), 2);
+        assert!(matches!(rx.try_recv(), Ok(Event::Disconnected)));
+        assert!(matches!(rx.try_recv(), Ok(Event::Error(text)) if text == failed()));
+
+        // One that ends as it is to says nothing.
+        let handle = DeviceHandle::spawn(egui::Context::default());
+        assert!(handle.alive());
+        handle.send(Command::Quit);
+        let since = Instant::now();
+        while handle.alive() && since.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert!(!handle.alive());
         assert_eq!(handle.poll().count(), 0);
     }
 

@@ -1084,10 +1084,11 @@ have tests that say what they are to do.
       stop of `Drop` too, and the window waits for the worker to end. It
       gives up after one wait, and the request fails with `Timeout`.
       Not tried: it takes a device, and one that does it.
-- [ ] 3. A panic of the worker is in the log and nowhere in the window,
+- [x] 3. A panic of the worker is in the log and nowhere in the window,
       which goes on saying it is connected and running. The thread tells
       the window as it ends: not connected, and an error that names the
       log. `Connect` after it says the same and does not wait.
+      A test of a thread that panics; not seen in the window.
 - [ ] 4. A block that comes short is a warning in the log, again and
       again, and a window that says it is running with nothing new on it.
       The third in a row is an error, as a read of nothing is.

@@ -1,11 +1,13 @@
 //! An error that ends the program, told where its user can see it: on
 //! Windows the program has no console, and what it prints goes nowhere.
+//! A panic of the thread that has the device does not end it: that one is
+//! written here and told by the window.
 
 use std::io::Write;
 use std::path::PathBuf;
 
 /// Where the logs of the user's programs go.
-fn log_path() -> Option<PathBuf> {
+pub fn log_path() -> Option<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     let dir = if cfg!(windows) {
         PathBuf::from(var("LOCALAPPDATA")?)
@@ -113,7 +115,11 @@ pub fn fatal(text: &str, details: &str) {
 }
 
 /// After the hook of the standard library, which prints the panic where
-/// there is a console to print to, the panic goes to `fatal`.
+/// there is a console to print to, the panic goes to `fatal`. That of the
+/// worker goes to the log alone: the window is still there and tells of
+/// it, see `device::failed`, and a box that says the program stopped
+/// would be wrong, and would keep the thread from ending until it is
+/// closed.
 pub fn install_panic_hook() {
     let print = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -125,10 +131,12 @@ pub fn install_panic_hook() {
         let thread = std::thread::current();
         let thread = thread.name().unwrap_or("a thread of no name");
         let backtrace = std::backtrace::Backtrace::force_capture();
-        fatal(
-            &format!("{message}\n\nin {thread}{place}"),
-            &backtrace.to_string(),
-        );
+        let text = format!("{message}\n\nin {thread}{place}");
+        if thread == crate::device::THREAD {
+            write_log(&text, &backtrace.to_string());
+        } else {
+            fatal(&text, &backtrace.to_string());
+        }
     }));
 }
 
