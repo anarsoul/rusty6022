@@ -22,6 +22,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Markers on the spectrum, that read the frequency and the level of the
   peak they are near, and cursors of levels.
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
+- `Virtual` and `--virtual`: a device made in the program, of a sine, a
+  square, the calibration output or a recorded PDM, chosen under `Signal`.
 
 ### Changed
 

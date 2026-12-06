@@ -16,6 +16,7 @@ use rusty6022_lib::protocol::{self, Sampling, Scale};
 use rusty6022_lib::{Calibration, Error, Hantek6022, Stage};
 
 use crate::decimate::{Decimated, Decimator};
+use crate::generator::{Generator, Signal};
 use crate::settings::{Acquisition, TriggerMode, TriggerSlope};
 use crate::trigger;
 
@@ -119,7 +120,11 @@ pub enum Command {
     /// Leave the device in order and end.
     Quit,
     Connect,
+    /// To the device made in the program.
+    ConnectVirtual,
     Disconnect,
+    /// What the channels of the virtual device get.
+    Signals([Signal; 2]),
     /// Set the device up, and capture or stop.
     Acquire(Acquire),
 }
@@ -155,8 +160,16 @@ pub struct Connected {
 }
 
 impl Connected {
+    /// The device made in the program.
+    pub fn is_virtual(&self) -> bool {
+        self.usb_id == (0, 0)
+    }
+
     /// `firmware 0x0210, USB 04B5:6022`.
     pub fn details(&self) -> String {
+        if self.is_virtual() {
+            return "made in the program".to_owned();
+        }
         format!(
             "firmware 0x{:04X}, USB {:04X}:{:04X}",
             self.firmware, self.usb_id.0, self.usb_id.1
@@ -399,13 +412,70 @@ impl Roll {
     }
 }
 
+/// The device the worker has: the one on USB, or the one made here.
+enum Scope {
+    Usb(Hantek6022),
+    Virtual(Generator),
+}
+
+/// What both do, as the device does it.
+macro_rules! either {
+    ($scope:expr, $device:ident => $call:expr) => {
+        match $scope {
+            Scope::Usb($device) => $call,
+            Scope::Virtual($device) => $call,
+        }
+    };
+}
+
+impl Scope {
+    fn set_scale(&mut self, channel: usize, scale: Scale) -> Result<(), Error> {
+        either!(self, device => device.set_scale(channel, scale))
+    }
+
+    fn set_channels(&mut self, channels: u8) -> Result<(), Error> {
+        either!(self, device => device.set_channels(channels))
+    }
+
+    fn set_sample_rate(&mut self, id: u8) -> Result<(), Error> {
+        either!(self, device => device.set_sample_rate(id))
+    }
+
+    fn set_coupling(&mut self, ch1_dc: bool, ch2_dc: bool) -> Result<(), Error> {
+        either!(self, device => device.set_coupling(ch1_dc, ch2_dc))
+    }
+
+    fn set_cal_frequency(&mut self, hz: u32) -> Result<u32, Error> {
+        either!(self, device => device.set_cal_frequency(hz))
+    }
+
+    fn start(&mut self) -> Result<(), Error> {
+        either!(self, device => device.start())
+    }
+
+    fn stop(&mut self) -> Result<(), Error> {
+        either!(self, device => device.stop())
+    }
+
+    fn read(&mut self, samples: &mut [u8], timeout: Duration) -> Result<usize, Error> {
+        either!(self, device => device.read(samples, timeout))
+    }
+
+    fn calibration(&self) -> &Calibration {
+        either!(self, device => device.calibration())
+    }
+}
+
 struct Worker {
     rx: Receiver<Command>,
     tx: Sender<Event>,
     /// Events sent and not taken yet.
     waiting: Arc<AtomicUsize>,
     ctx: egui::Context,
-    device: Option<Hantek6022>,
+    device: Option<Scope>,
+    /// What the channels of the virtual device get, whether it is there or
+    /// not.
+    signals: [Signal; 2],
     acquire: Option<Acquire>,
     told: Told,
     roll: Option<Roll>,
@@ -430,6 +500,7 @@ impl Worker {
             waiting,
             ctx,
             device: None,
+            signals: Default::default(),
             acquire: None,
             told: Told::default(),
             roll: None,
@@ -497,6 +568,13 @@ impl Worker {
         match command {
             Command::Quit => {}
             Command::Connect => self.connect(),
+            Command::ConnectVirtual => self.connect_virtual(),
+            Command::Signals(signals) => {
+                self.signals = signals;
+                if let Some(Scope::Virtual(generator)) = &mut self.device {
+                    generator.set_signals(signals);
+                }
+            }
             Command::Disconnect => {
                 self.device = None;
                 self.forget();
@@ -540,7 +618,7 @@ impl Worker {
                     firmware: device.firmware_version(),
                     usb_id: device.usb_id(),
                 };
-                self.device = Some(device);
+                self.device = Some(Scope::Usb(device));
                 self.emit(Event::Connected(connected));
                 // What was asked for before there was a device.
                 if let Err(error) = self.set_up() {
@@ -548,6 +626,19 @@ impl Worker {
                 }
             }
             Err(error) => self.emit(Event::Error(error.to_string())),
+        }
+    }
+
+    fn connect_virtual(&mut self) {
+        self.device = Some(Scope::Virtual(Generator::new(self.signals)));
+        self.forget();
+        self.emit(Event::Connected(Connected {
+            name: "Virtual 6022".to_owned(),
+            firmware: 0,
+            usb_id: (0, 0),
+        }));
+        if let Err(error) = self.set_up() {
+            self.fail(error);
         }
     }
 

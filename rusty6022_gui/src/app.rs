@@ -11,6 +11,9 @@ use crate::analysis::{self, Math, MathOp, Spectrum, SpectrumAverage, Volts};
 use crate::decimate::{self, CIC_ORDERS};
 use crate::device::{Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
+use crate::generator::{
+    ADC_NOISE, FREQUENCIES, Signal, Waveform, format_frequency, parse_frequency,
+};
 use crate::histogram::Histogram;
 use crate::measure::{self, DbUnit, Measure};
 use crate::retain::{self, Retain, Retained};
@@ -158,6 +161,8 @@ pub struct App {
 
     mode: AcquireMode,
     sent_acquire: Option<Acquire>,
+    /// What the channels of the virtual device were told to get.
+    sent_signals: Option<[Signal; NUM_CHANNELS]>,
     waiting: bool,
     /// Whether the last capture had a trigger.
     triggered: bool,
@@ -297,7 +302,12 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, state: State, start: Start) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        state: State,
+        start: Start,
+        virtual_device: bool,
+    ) -> Self {
         let device = DeviceHandle::spawn(cc.egui_ctx.clone());
 
         // Asked to end from outside, with a signal or by a closing terminal:
@@ -335,6 +345,7 @@ impl App {
             trigger_of: None,
             mode: AcquireMode::Stop,
             sent_acquire: None,
+            sent_signals: None,
             waiting: false,
             triggered: false,
             frame: None,
@@ -397,7 +408,7 @@ impl App {
             rate: 0.0,
         };
         if start >= Start::Connect {
-            app.connect();
+            app.connect(virtual_device);
         }
         // The worker starts once there is a device.
         match start {
@@ -412,12 +423,30 @@ impl App {
         matches!(self.link, Link::Connected(_))
     }
 
-    fn connect(&mut self) {
+    /// To the device on USB, or to the one made in the program.
+    fn connect(&mut self, virtual_device: bool) {
         self.error = None;
         self.link = Link::Connecting;
         self.connecting = None;
         self.sent_acquire = None;
-        self.device.send(Command::Connect);
+        // What its channels get, before it is there.
+        self.sync_signals();
+        self.device.send(if virtual_device {
+            Command::ConnectVirtual
+        } else {
+            Command::Connect
+        });
+    }
+
+    fn virtual_connected(&self) -> bool {
+        matches!(&self.link, Link::Connected(connected) if connected.is_virtual())
+    }
+
+    fn sync_signals(&mut self) {
+        if self.sent_signals != Some(self.settings.signals) {
+            self.device.send(Command::Signals(self.settings.signals));
+            self.sent_signals = Some(self.settings.signals);
+        }
     }
 
     fn disconnect(&mut self) {
@@ -585,6 +614,7 @@ impl App {
 
     /// Sends whatever changed in the UI to the worker.
     fn sync(&mut self) {
+        self.sync_signals();
         if !self.connected() {
             return;
         }
@@ -713,13 +743,28 @@ impl App {
         ui.horizontal(|ui| {
             match &self.link {
                 Link::Disconnected => {
-                    if ui.button("Connect").clicked() {
-                        self.connect();
+                    if ui
+                        .button("Connect")
+                        .on_hover_text("To the device on USB.")
+                        .clicked()
+                    {
+                        self.connect(false);
+                    }
+                    if ui
+                        .button("Virtual")
+                        .on_hover_text(
+                            "To a device made in the program, of signals made in it, chosen \
+                             under Signal.",
+                        )
+                        .clicked()
+                    {
+                        self.connect(true);
                     }
                     ui.colored_label(IDLE_COLOR, "Not connected");
                 }
                 Link::Connecting => {
                     ui.add_enabled(false, egui::Button::new("Connect"));
+                    ui.add_enabled(false, egui::Button::new("Virtual"));
                     ui.spinner();
                     if let Some(stage) = self.connecting {
                         ui.label(stage);
@@ -1064,6 +1109,9 @@ impl App {
             self.horizontal_controls(ui);
             self.trigger_controls(ui);
             self.test_signal_controls(ui);
+            if self.virtual_connected() {
+                self.signal_controls(ui);
+            }
             self.device_controls(ui);
         });
     }
@@ -1085,6 +1133,88 @@ impl App {
                 );
                 ui.end_row();
             });
+        });
+    }
+
+    /// What the channels of the virtual device get.
+    fn signal_controls(&mut self, ui: &mut egui::Ui) {
+        let signals = &mut self.settings.signals;
+        section(ui, "Signal", None, true, |ui| {
+            for (idx, signal) in signals.iter_mut().enumerate() {
+                ui.colored_label(CHANNEL_COLORS[idx], format!("Channel {}", idx + 1));
+                grid(ui, ("signal", idx), |ui| {
+                    ui.label("Waveform");
+                    egui::ComboBox::from_id_salt(("waveform", idx))
+                        .selected_text(signal.waveform.label())
+                        .show_ui(ui, |ui| {
+                            for waveform in Waveform::ALL {
+                                ui.selectable_value(
+                                    &mut signal.waveform,
+                                    waveform,
+                                    waveform.label(),
+                                )
+                                .on_hover_text(waveform.hint());
+                            }
+                        })
+                        .response
+                        .on_hover_text(signal.waveform.hint());
+                    ui.end_row();
+                    if signal.waveform.shaped() {
+                        ui.label("Frequency");
+                        let speed = signal.frequency * 0.005;
+                        ui.add(
+                            egui::DragValue::new(&mut signal.frequency)
+                                .range(FREQUENCIES)
+                                .speed(speed)
+                                .custom_formatter(|hz, _| format_frequency(hz))
+                                .custom_parser(parse_frequency),
+                        );
+                        ui.end_row();
+                        ui.label("Amplitude")
+                            .on_hover_text("From the lowest to the highest.");
+                        ui.add(
+                            egui::DragValue::new(&mut signal.amplitude)
+                                .range(0.0..=100.0)
+                                .speed(0.01)
+                                .suffix(" V"),
+                        );
+                        ui.end_row();
+                        ui.label("Offset");
+                        ui.add(
+                            egui::DragValue::new(&mut signal.offset)
+                                .range(-100.0..=100.0)
+                                .speed(0.01)
+                                .suffix(" V"),
+                        );
+                        ui.end_row();
+                    }
+                    if signal.waveform == Waveform::Sine {
+                        ui.label("THD").on_hover_text(
+                            "The harmonics 2 and 3, as much of each, that make a THD of so \
+                             many percent.",
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut signal.thd)
+                                .range(0.0..=100.0)
+                                .speed(0.01)
+                                .suffix(" %"),
+                        );
+                        ui.end_row();
+                    }
+                    if signal.waveform != Waveform::Off {
+                        ui.label("Noise").on_hover_text(format!(
+                            "Of the ADC, RMS, in its steps: about {ADC_NOISE} on the device."
+                        ));
+                        ui.add(
+                            egui::DragValue::new(&mut signal.noise)
+                                .range(0.0..=50.0)
+                                .speed(0.01)
+                                .suffix(" steps"),
+                        );
+                        ui.end_row();
+                    }
+                });
+            }
         });
     }
 

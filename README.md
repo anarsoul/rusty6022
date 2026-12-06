@@ -87,10 +87,27 @@ and used; nothing is ever written to it.
     rusty6022 --connect     connect at the start
     rusty6022 --run         connect, and capture
     rusty6022 --auto        connect, and find settings that show the signal
+    rusty6022 --virtual     to the virtual device, with any of the above
     rusty6022 --version     tell the versions of the program and its firmware
 
 `Device` shows the version of the program and, once connected, the device,
 its firmware and its USB ID; `Copy info` copies them, for a bug report.
+
+`Virtual` connects to a device made in the program, without one on USB. It
+takes the same settings and gives samples of eight bits, as the device
+does, at the rate it is set to, so everything the program does with
+samples is done with them too. `Signal` chooses what each channel gets:
+
+- `Sine`, with harmonics 2 and 3 of a THD set in percent;
+- `Square`, with the edges of an input of about 20 MHz;
+- `Calibration`, the square of the calibration output, 2 V at the
+  frequency of `Test signal`;
+- `PDM`, half a second of the sound of [docs/pdm.md](docs/pdm.md),
+  recorded from the device at 30 MS/s, over and over;
+- `Off`, 0 V;
+
+and how much noise of the ADC there is, about 0.28 of a step on the
+device. The signals are remembered.
 
 `Run` captures. `Single`, and `Run` with the trigger mode `Single`, take one
 capture and stop. `Auto` finds scales, positions, a time base and a trigger

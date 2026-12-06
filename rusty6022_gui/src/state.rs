@@ -8,6 +8,7 @@ use rusty6022_lib::protocol::cal_frequency_byte;
 use crate::analysis::{MathOp, Window};
 use crate::app::{SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, View};
 use crate::decimate::CIC_ORDERS;
+use crate::generator::Signal;
 use crate::measure::{DbUnit, Measure};
 use crate::retain::Retain;
 use crate::screen::Zoom;
@@ -146,6 +147,7 @@ fn take_setting(settings: &mut Settings, key: &str, value: &str) {
                 &mut channel.coupling,
                 named(&Coupling::ALL, Coupling::label, value),
             ),
+            "signal" => set(&mut settings.signals[idx], Signal::from_text(value)),
             _ => {}
         }
         return;
@@ -220,6 +222,7 @@ fn settings_text(settings: &Settings) -> String {
         text += &format!("ch{ch}_position={}\n", channel.offset_div);
         text += &format!("ch{ch}_probe={}\n", channel.probe.label());
         text += &format!("ch{ch}_coupling={}\n", channel.coupling.label());
+        text += &format!("ch{ch}_signal={}\n", settings.signals[idx].text());
     }
     text += &format!("time_scale={}\n", settings.time_scale.index());
     text += &format!("time_position={}\n", settings.time_offset_div);
@@ -441,6 +444,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::generator::Waveform;
 
     #[test]
     fn there_and_back() {
@@ -462,6 +466,11 @@ mod tests {
         settings.channels[1].offset_div = -2.04;
         settings.channels[1].probe = Probe::X10;
         settings.channels[1].coupling = Coupling::Ac;
+        settings.signals[1] = Signal {
+            waveform: Waveform::Pdm,
+            noise: 0.5,
+            ..Signal::default()
+        };
         let state = State {
             window: Some([1180.0, 720.5]),
             cursors_time_on: true,
@@ -533,7 +542,7 @@ mod tests {
     fn bad_text() {
         let state = State::from_text(
             "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\nspectrum_span=3000\n\
-             ch1_scale=8\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
+             ch1_scale=8\nch1_signal=sine 1000\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
              time_position=nan\ntrigger_source=3\ntrigger_mode=Never\ncal_frequency=7\n\
              zoom_scale=99\nzoom_position=7\ndb_unit=dBW\n\
              spectrum_window=kaiser\nspectrum_db_per_div=3\nspectrum_top=nan\n\

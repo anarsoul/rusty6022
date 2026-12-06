@@ -8,6 +8,7 @@ use rusty6022_lib::protocol::{Sampling, Scale, sampling_for};
 
 use crate::decimate::CIC_ORDER;
 use crate::device::{Config, TriggerConfig};
+use crate::generator::Signal;
 
 pub const NUM_CHANNELS: usize = 2;
 
@@ -231,6 +232,8 @@ pub struct Settings {
     pub acquisition: Acquisition,
     /// The order of the filter of Hi-res.
     pub hi_res_order: u8,
+    /// What the channels of the virtual device get.
+    pub signals: [Signal; NUM_CHANNELS],
 }
 
 impl Default for Settings {
@@ -254,6 +257,7 @@ impl Default for Settings {
             ac_mod: false,
             acquisition: Acquisition::HiRes,
             hi_res_order: CIC_ORDER,
+            signals: Default::default(),
         }
     }
 }

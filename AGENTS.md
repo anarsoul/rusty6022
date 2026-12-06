@@ -28,6 +28,7 @@ No UI, no threads.
   calibration. Then one method for each request, and `read` for the samples.
 - `examples/probe.rs`: opens the device and reads a block, to see that the
   library and a device get along. `--reload` uploads the firmware first.
+- `examples/record.rs`: writes the raw samples of channel 1 to a file.
 
 ### rusty6022_gui
 
@@ -35,14 +36,19 @@ Ported from `hanteker_gui` of hanteker; what is the same there is best kept
 the same.
 
 - `main.rs`: starts eframe with the remembered window size and the icon,
-  takes `--connect`, `--run` and `--auto`. `assets/`: the icon, as SVG and
-  made from it as PNG, ICO and ICNS, the desktop entry for Linux, and the
-  `Info.plist` of the `.app` the CI makes for macOS.
+  takes `--connect`, `--run`, `--auto` and `--virtual`. `assets/`: the
+  icon, as SVG and made from it as PNG, ICO and ICNS, the desktop entry for
+  Linux, the `Info.plist` of the `.app` the CI makes for macOS, and in
+  `pdm/` the bits and edges of the PDM of the virtual device, with
+  `make.py` that made them from a recording.
 - `device.rs`: the worker thread. It alone owns the USB device; the UI sends
   it `Command`s and gets `Event`s over channels, and never blocks on USB. It
   makes `Frame`s of what it reads: blocks with the trigger found in them, or
   the last screen of the samples that roll. Volts at the inputs, no probe,
   no position.
+- `generator.rs`: the virtual device, which the worker has in place of the
+  USB one: told the same, it makes the bytes of the ADC of `Signal`s at
+  the rate it is set to, and takes as long as the device to give them.
 - `decimate.rs`: one sample of the many the device takes for it, as
   `Acquire` has it: the first, a CIC filter, or the mean with the least and
   the most. It takes the samples as they are read, with no seams.

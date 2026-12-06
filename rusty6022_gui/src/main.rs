@@ -5,6 +5,7 @@ mod app;
 mod decimate;
 mod device;
 mod export;
+mod generator;
 mod histogram;
 mod measure;
 mod retain;
@@ -13,11 +14,12 @@ mod settings;
 mod state;
 mod trigger;
 
-const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto]
+const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
 
   --connect  connect to the device at the start
   --run      connect, and capture
   --auto     connect, and find settings that show the signal
+  --virtual  to a device made in the program, of signals made in it
   --version  tell the versions of the program and the firmware it brings
   --help     tell this";
 
@@ -44,11 +46,13 @@ fn main() -> eframe::Result {
     pretty_env_logger::init();
 
     let mut start = app::Start::Idle;
+    let mut virtual_device = false;
     for argument in std::env::args().skip(1) {
         match argument.as_str() {
             "--connect" => start = start.max(app::Start::Connect),
             "--run" => start = start.max(app::Start::Run),
             "--auto" => start = app::Start::Auto,
+            "--virtual" => virtual_device = true,
             "--help" | "-h" => {
                 attach_console();
                 println!("{USAGE}");
@@ -91,6 +95,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Rusty6022",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, state, start)))),
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, state, start, virtual_device)))),
     )
 }

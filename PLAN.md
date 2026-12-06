@@ -971,3 +971,58 @@ is to be found on the device.
       straight is not in it. To be done when there is a sine.
 
 Left for later: the harmonics marked on the spectrum; SINAD and ENOB.
+
+## A virtual device
+
+Signals to look at without a device, or without a source of them: a
+sine, a square and the PDM of a sound, made as the device would sample
+them, so that all the program does with samples is done with them too:
+the scales, the rates, `Hi-res` and `Peak detect`, the trigger, the
+samples that roll, the measurements. For `THD` above all, which wants a
+sine of known harmonics; and for trying the program out.
+
+- `Virtual` next to `Connect` under `Device`, and `--virtual`: connects to
+  a device made in the program, `Virtual 6022`. It is told the same as
+  the real one and gives bytes of the ADC as it does, at the rate it is
+  set to: a read takes as long as the samples it has would take to be
+  sampled, and a block starts where the time is then, so blocks are not
+  next to each other, as on the device.
+- What each channel gets, under `Signal`, shown while it is connected:
+  - `Sine`: frequency, amplitude, offset, and the harmonics 2 and 3 as
+    much as `THD` asks for, in percent;
+  - `Square`: frequency, amplitude, offset; the edges of an input of about
+    20 MHz, a single pole;
+  - `Calibration`: the square of the calibration output, 2 V, at the
+    frequency `Cal` sets;
+  - `PDM`: half a second of the bits of a sound, recorded from the device
+    at 30 MS/s, played over and over with the edges as recorded;
+  - `Off`: 0 V.
+  And to each the noise of the ADC, in steps, 0.28 of one as on the
+  device by default: what is left of the PDM below, less the 0.29 of
+  the steps themselves. Steps of eight bits, those beyond 0 and 255
+  clipped, with the calibration of a device that has none.
+- The PDM. `examples/record.rs` of the library writes the bytes of
+  channel 1 as they come. Three seconds at 30 MS/s of the clip have no
+  gap: each edge is within 0.04 bit of a clock of 7.500435 samples. The
+  bits are taken at the middle of each; the levels, and how the rising and
+  falling edges go from a perfect step, a table of a sixteenth of a sample
+  from 3 samples before to 15 after, are a least-squares fit to the
+  samples. The edges take a sample: so small a part of a bit is a lot,
+  and the clock of the bits wanders against that of the samples, by 0.04
+  of a sample RMS, which the fit follows, of each 0.1 ms. The bits with
+  those edges are the samples again to within 0.40 of a step RMS; on a
+  clock that does not wander, 0.96, and with a table of a quarter of a
+  sample, 0.89. The bits, packed, are an asset; the levels and the edges
+  constants; how they were got a script next to them.
+- Remembered: the signal of each channel; not whether the virtual device
+  was connected.
+
+- [x] 1. `examples/record.rs`.
+- [x] 2. `generator.rs`: the signals, the ADC, the time; the PDM. Tests:
+      a sine of so many steps; the time going on from a read to the next
+      and jumping at a start; the PDM bits at the rate they were recorded
+      at being the recording, and at another its levels.
+- [x] 3. The worker: a device that is the USB one or the virtual one,
+      `Command::ConnectVirtual` and `Command::Signals`.
+- [x] 4. The UI: `Virtual`, `--virtual`, `Signal`; remembered.
+- [x] 5. README, CHANGELOG; tried with the GUI, against the recording.
