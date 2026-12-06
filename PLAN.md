@@ -637,3 +637,121 @@ through only up to about 6 MHz.
       `Smooth` off, with the settings the user has.
       Taken under Xvfb with the user's `gui.conf`: 1 V/div, 500 ns/div,
       `Hi-res` of order 3, `Retain` of a second, graded.
+
+## The zoom, more measurements, the spectrum
+
+Four things a scope is used for often that this has not, in the order
+they are to be done: the zoom, more measurements, the scale and window of
+the spectrum, and cursors on the spectrum. The scale comes before the cursors: these read levels in the unit it chooses. Each
+step one commit, with its tests, the README and a line under `Unreleased`
+in `CHANGELOG.md` where the user sees it.
+
+### The zoom
+
+A capture is looked at whole and in part at once: the screen as it is, and
+below it a part of it larger. Large scopes have it as a second, faster time
+base. A block is 20000 samples and the screen shows 10000 at most: at the
+slow time bases the zoom has samples of its own to show, at the fast ones
+the sin(x)/x curve.
+
+- [ ] 1. `screen::decode` takes the time base and the place of the screen
+      as arguments, not from `Settings`: the zoom is the same capture
+      decoded once more, with its own. Tests: the same traces as before
+      for the settings; a zoom of the middle has the samples of the middle.
+- [ ] 2. `Zoom` under `View`, for `Time` alone, and the key `Z`. The screen
+      is shared: the whole above, the zoom below, a third of the height and
+      two thirds, as the scopes have it. The zoom has its own time base,
+      1-2-5 from the one faster than that of the screen down to 100 ns, and
+      ten divisions; its caption tells it. On the screen above, the part
+      the zoom shows is a band, brighter than the rest, to be dragged; a
+      double click centres it. What is beyond the screen above is not
+      shown: the band stays on it.
+- [ ] 3. In the zoom the traces as on the screen: the math trace, the band
+      of `Peak detect`, the dots of the samples, `Smooth`. The time cursors
+      where their times fall, the voltage cursors as on the screen; they are
+      dragged on the screen above. Not the retained traces: their picture
+      is of the screen above.
+- [ ] 4. Rolling too: the same decode, the screen from the end.
+- [ ] 5. The measurements stay of the screen above. The PNG is of both, the
+      CSV of the screen above, as before.
+- [ ] 6. `Zoom`, its time base and its place remembered in `gui.conf`. When
+      the time base of the screen changes, the zoom keeps its own if it is
+      still faster, else the next faster; its place stays in time from the
+      trigger point.
+- [ ] 7. Tried on the device: slow time bases with a block, rolling, and
+      the fastest, under xvfb with `--run` and by the user.
+
+### More measurements
+
+The row of a channel has Vpp, Mean, Min, Max, RMS, Freq, Period, Duty.
+Missing are those of the AC part of a signal, of its edges, and some for
+audio. More of them do not fit the row: what is
+shown is chosen.
+
+- [ ] 1. `Measure`, a menu of checkboxes: which measurements a row has. As
+      it comes the ones there are now; remembered in `gui.conf`. Each keeps
+      its width, as now; the row is as long as those chosen.
+- [ ] 2. `AC RMS`: the RMS of the signal less its mean, over whole periods
+      as `RMS` is. `measure::rms` gets the mean taken off. Chosen as it
+      comes. Tests: a sine with an offset, a square.
+- [ ] 3. `dBV`: of `AC RMS`, 0 dBV a volt RMS; dBu and dBm of 50 Ω as a
+      choice in the menu. Not chosen as it
+      comes.
+- [ ] 4. `Rise` and `Fall`: 10 to 90 % between the base and the top, the
+      most common levels of the lower and the upper half of the samples, or
+      the least and the most if there are none; the crossings between
+      samples, of the curve where `Smooth` has one. The mean of the edges on
+      the screen. An edge of less than two samples is told as `< ` the time
+      of two: it is not measured, the rate is too low. Tests: an edge of
+      known slope, a sine, too fast an edge.
+- [ ] 5. `+Width` and `-Width`, from the same crossings as `Duty`: the
+      width of the parts above and below the middle.
+- [ ] 6. To be asked before: `THD`, of the spectrum of the block, the
+      harmonics up to half the rate against the fundamental at the
+      frequency measured; `Power` in a load of 1 to 1000 Ω, of `RMS`; and
+      `Note`, the note of the frequency and how many cents off. These are
+      used less.
+- [ ] 7. README: what each is and when it has no value.
+
+### The scale and window of the spectrum
+
+The spectrum is 10 dB a division, its top the first ten above the largest
+sine the screen takes, and the window is always Hann. Too coarse to see a
+small difference, and Hann tells the level of a sine between two bins up
+to 1.4 dB too low.
+
+- [ ] 1. `dB/div` next to `Points`: 1, 2, 5, 10, 20; 10 as it comes. `Ref`:
+      the level at the top, `Auto` as now, or one set, in steps of the
+      division; dragged on the left edge as a channel's position is.
+- [ ] 2. The unit: dBV as now, dBu and dBm of 50 Ω, the same choice as in
+      `Measure`; one setting for both.
+- [ ] 3. `Window`: `Hann` as it comes, `Rectangular`, `Hamming`,
+      `Blackman-Harris`, `Flat top`. Each scaled so that a sine shows at its
+      level whatever the window: then only the floor of the noise and the
+      width of a peak differ. The tables made for a count and a window.
+      Tests: a sine in the middle of a bin and between two, each window; the
+      sum of a Hann as before.
+- [ ] 4. A change of any of them starts the peak readout and `Average`
+      anew where it is of something else: the window does, the scale and the
+      unit do not. Remembered in `gui.conf`.
+- [ ] 5. README: which window for what: `Flat top` for levels, `Hann` and
+      `Blackman-Harris` for frequencies close together, `Rectangular` for
+      what fits the piece exactly.
+
+### Cursors on the spectrum
+
+The cursors are of `Time` alone. On the spectrum a scope has markers: a
+frequency, and the level of the spectrum there.
+
+- [ ] 1. `show_graph` gives back what was dragged, as `screen::show` does;
+      the cursors drawn there, of the same colour.
+- [ ] 2. With `Spectrum` the row of the time cursors is of two markers:
+      dragged along the frequencies, each reads its frequency and the level
+      of the spectrum there, of the highest bin within a few points of it,
+      so that it holds onto a peak. Then Δf and ΔdB. The row of the voltage
+      cursors reads levels on the graph, in the unit of the spectrum. Their
+      places are their own, in Hz, not those of the time cursors; they
+      stay when the span changes, and are clipped to it.
+- [ ] 3. What they read changes three times a second, as the peak does: a
+      `Readout` of their own, started anew when the peak's is.
+- [ ] 4. Remembered in `gui.conf`; README.
