@@ -7,7 +7,10 @@ use eframe::egui::{self, Color32, RichText};
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
-use crate::analysis::{self, Math, MathOp, Spectrum, SpectrumAverage, Volts};
+use crate::analysis::{
+    self, Math, MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, Spectrum,
+    SpectrumAverage, Volts,
+};
 use crate::decimate::{self, CIC_ORDERS};
 use crate::device::{self, Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
@@ -26,7 +29,7 @@ use crate::settings::{
     TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS, format_cal_frequency, format_scale,
     format_volts,
 };
-use crate::state::State;
+use crate::state::{State, View};
 
 const OK_COLOR: Color32 = Color32::from_rgb(0x4c, 0xc3, 0x6a);
 const WARN_COLOR: Color32 = Color32::from_rgb(0xe0, 0xa0, 0x30);
@@ -36,35 +39,6 @@ const IDLE_COLOR: Color32 = Color32::from_rgb(0x90, 0x98, 0xa0);
 /// How long the window gets to close by itself when the program is told to
 /// end with a signal.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// What the scope screen shows of a capture.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum View {
-    /// Volts over time.
-    #[default]
-    Time,
-    /// Channel 2 over channel 1.
-    Xy,
-    /// Levels over frequency.
-    Spectrum,
-}
-
-impl View {
-    pub const ALL: [Self; 3] = [Self::Time, Self::Xy, Self::Spectrum];
-
-    /// The name it is remembered by.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Time => "time",
-            Self::Xy => "xy",
-            Self::Spectrum => "spectrum",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|view| view.name() == name)
-    }
-}
 
 /// What to do at the start without being asked.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -3319,13 +3293,6 @@ fn auto_scale(volts: &[f32]) -> (Scale, f32) {
     )
 }
 
-/// Of how many samples the spectra can be that a capture is cut into. The
-/// most is all of the 20000 of a block that the fast transform takes.
-pub const SPECTRUM_POINTS: [usize; 5] = [1024, 2048, 4096, 8192, 16384];
-
-/// The scales of the spectrum, in dB to the division.
-pub const SPECTRUM_DB_PER_DIV: [f32; 5] = [1.0, 2.0, 5.0, 10.0, 20.0];
-
 /// What 0 dB of a unit is.
 fn db_unit_hint(unit: DbUnit) -> &'static str {
     match unit {
@@ -3342,13 +3309,6 @@ const SPECTRUM_POINTS_HINT: &str = "The capture is cut into pieces of so many sa
      points tell frequencies apart that are closer together. With 16384 it is one \
      spectrum of all of the capture. Samples that roll are fewer: theirs is of all there \
      are.";
-
-/// Up to what frequencies the spectrum can be shown, in Hz, if not up to
-/// half the sample rate.
-pub const SPECTRUM_SPANS: [u32; 19] = [
-    10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000,
-    500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000,
-];
 
 const SPECTRUM_SPAN_HINT: &str = "Up to what frequency the spectrum is shown, from 0 Hz. Full \
      is up to half the sample rate, all that the samples hold. A span does not tell \

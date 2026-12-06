@@ -294,6 +294,20 @@ impl Window {
     }
 }
 
+/// Of how many samples the spectra can be that a capture is cut into. The
+/// most is all of the 20000 of a block that the fast transform takes.
+pub const SPECTRUM_POINTS: [usize; 5] = [1024, 2048, 4096, 8192, 16384];
+
+/// The scales of the spectrum, in dB to the division.
+pub const SPECTRUM_DB_PER_DIV: [f32; 5] = [1.0, 2.0, 5.0, 10.0, 20.0];
+
+/// Up to what frequencies the spectrum can be shown, in Hz, if not up to
+/// half the sample rate.
+pub const SPECTRUM_SPANS: [u32; 19] = [
+    10, 20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000, 50_000, 100_000, 200_000,
+    500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000,
+];
+
 #[derive(Clone)]
 pub struct Spectrum {
     /// The level at each frequency, from zero up in steps of `step` Hz: in

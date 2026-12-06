@@ -715,7 +715,7 @@ shown is chosen.
 - [x] 5. `+Width` and `-Width`, from the same crossings as `Duty`: the
       width of the parts above and below the middle, of the mean period
       and duty.
-- [ ] 6. Not done, the user chose to leave it out: `THD`, of the spectrum of the block, the
+- [x] 6. Not done, the user chose to leave it out: `THD`, of the spectrum of the block, the
       harmonics up to half the rate against the fundamental at the
       frequency measured; `Power` in a load of 1 to 1000 Ω, of `RMS`; and
       `Note`, the note of the frequency and how many cents off. These are
@@ -1101,27 +1101,42 @@ have tests that say what they are to do.
       where the signal passes the level, a single one that ends, and
       fault 1. Before the faults are put right, to see 1 happen.
 
-### For later
+### The architecture
 
-- `app.rs` is 3586 lines and `App` some 90 fields. What comes out of it by
-  itself: the spectrum, 17 fields and a `spectrum_view` of 300 lines; Auto,
-  which is of the settings and a capture and could be tested then; the
-  table of the measurements; the `format_*`.
-- What is remembered is in `State`, again in the fields of `App`, copied
-  in `App::new` and back in `App::state`, and in `from_text`, `to_text`
-  and the test: one more of it is seven places. `App` holding the one
-  struct leaves three.
-- The keys of what is made once are tuples without names, `PeakOf` of
-  eight; the measurements of a row are a `Vec` by `MEASURE_*`. Structs
-  with names.
-- `state.rs` takes `View` and `SPECTRUM_*` from `app.rs`, which takes
-  `State` from it.
-- Of the protocol in the GUI: the 512 of a packet and `ROLL_READ_MOST` in
-  the worker; `rate >= 30_000_000` in `generator.rs` and `record.rs`, which
-  is `Sampling::high_speed`. `Hantek6022::set_sample_rate` is `rate_of`
-  again.
+Nothing of it is to change what the program does. Each is a commit of
+its own; the window is looked at with the virtual device after those that
+move what it draws.
+
+- [x] 6. `state.rs` takes `View` and `SPECTRUM_*` from `app.rs`, which
+      takes `State` from it. `View` is what is remembered and goes to
+      `state.rs`; what a spectrum can be of goes to `analysis.rs`.
+- [ ] 7. Of the protocol in the GUI: the 512 of a packet in the worker,
+      and `rate >= 30_000_000` in `generator.rs` and `record.rs`, which is
+      `Sampling::high_speed`. `protocol::PACKET_BYTES` and
+      `protocol::high_speed`. `Hantek6022::set_sample_rate` is `rate_of`
+      again. `ROLL_READ_MOST` stays: it is how the worker reads, not what
+      the device is.
+- [ ] 8. What is remembered is in `State`, again in the fields of `App`,
+      copied in `App::new` and back in `App::state`, and in `from_text`,
+      `to_text` and the test: one more of it is seven places. `App` holds
+      the one struct, as `prefs`: three places.
+- [ ] 9. The keys of what is made once are tuples without names, `PeakOf`
+      of eight; the measurements of a row are a `Vec` by `MEASURE_*`.
+      Structs with names for the keys; the places of a row an enum.
+- [ ] 10. `app.rs` is 3586 lines and `App` some 90 fields. Modules below
+      it, which see its fields: `app/auto.rs`, Auto as something of the
+      settings and a capture, with tests; `app/spectrum.rs`, the view
+      and its rows, what it keeps between draws a struct of its own;
+      `app/readout.rs`, the measurements and their table;
+      `app/controls.rs`, the panel of the controls. `format.rs` for the
+      `format_*` of `app.rs` and `settings.rs`.
+
+### Not done
+
 - The library gives bytes, and has `Sampling::oversampling`: `decimate.rs`
-  and `trigger.rs` need no UI, and `probe.rs` takes the mean by hand.
+  and `trigger.rs` need no UI, and `probe.rs` takes the mean by hand. To
+  move them is to make the library more than the device: for its user to
+  say.
 - Small: `Generator::set_sample_rate` fails with `Timeout`, the device with
   a stall; `set_scale` takes any channel but 0 for the second;
   `SpectrumAverage::spectrum` is made with every draw; `untriggered_since`

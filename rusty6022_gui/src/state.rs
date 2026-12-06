@@ -5,8 +5,7 @@ use std::path::{Path, PathBuf};
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::cal_frequency_byte;
 
-use crate::analysis::{MathOp, Window};
-use crate::app::{SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, View};
+use crate::analysis::{MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, Window};
 use crate::decimate::CIC_ORDERS;
 use crate::generator::Signal;
 use crate::measure::{DbUnit, Measure};
@@ -16,6 +15,35 @@ use crate::settings::{
     Acquisition, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
     TriggerSlope, V_DIVS,
 };
+
+/// What the scope screen shows of a capture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum View {
+    /// Volts over time.
+    #[default]
+    Time,
+    /// Channel 2 over channel 1.
+    Xy,
+    /// Levels over frequency.
+    Spectrum,
+}
+
+impl View {
+    pub const ALL: [Self; 3] = [Self::Time, Self::Xy, Self::Spectrum];
+
+    /// The name it is remembered by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Time => "time",
+            Self::Xy => "xy",
+            Self::Spectrum => "spectrum",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|view| view.name() == name)
+    }
+}
 
 /// Nothing of this is worth a complaint if it can not be read or written:
 /// the program then starts as if for the first time.
