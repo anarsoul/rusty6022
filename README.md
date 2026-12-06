@@ -310,7 +310,8 @@ entry of the program. To have that, and the program in the menu, with
 
 With a Hantek DSO-6022BE, on Linux, on Windows x86_64 and on macOS on
 Apple silicon (aarch64); on Windows and macOS with the programs the CI
-built. The build for macOS on Intel was not tried.
+built. The build for macOS on Intel was tried on Apple silicon, under
+Rosetta 2, not on an Intel Mac.
 
 The 6022BL and the DSO-2020 get the firmware made for them and should work
 as well, but nobody tried. The AC coupling was not tried either: the device
