@@ -1110,7 +1110,7 @@ move what it draws.
 - [x] 6. `state.rs` takes `View` and `SPECTRUM_*` from `app.rs`, which
       takes `State` from it. `View` is what is remembered and goes to
       `state.rs`; what a spectrum can be of goes to `analysis.rs`.
-- [ ] 7. Of the protocol in the GUI: the 512 of a packet in the worker,
+- [x] 7. Of the protocol in the GUI: the 512 of a packet in the worker,
       and `rate >= 30_000_000` in `generator.rs` and `record.rs`, which is
       `Sampling::high_speed`. `protocol::PACKET_BYTES` and
       `protocol::high_speed`. `Hantek6022::set_sample_rate` is `rate_of`

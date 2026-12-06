@@ -17,6 +17,10 @@ pub const CPUCS: u16 = 0xe600;
 /// The bulk endpoint the samples come from.
 pub const ENDPOINT: u8 = 0x86;
 
+/// The bytes of a packet of that endpoint, at high speed: what the device
+/// sends comes in these.
+pub const PACKET_BYTES: usize = 512;
+
 /// What a sample is at 0 V, without calibration.
 pub const ZERO: f32 = 128.0;
 
@@ -151,8 +155,15 @@ impl Sampling {
 
     /// The calibration has offsets of their own for the fastest rates.
     pub fn high_speed(&self) -> bool {
-        self.rate >= 30_000_000
+        high_speed(self.rate)
     }
+}
+
+/// Whether the offsets of the calibration for the fastest rates are those
+/// of samples the device takes at `rate`, of each channel in a second
+/// (section 6).
+pub fn high_speed(rate: u32) -> bool {
+    rate >= 30_000_000
 }
 
 const fn sampling(rate: u32, id: u8, oversampling: u32) -> Sampling {

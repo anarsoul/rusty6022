@@ -58,7 +58,7 @@ const ROLL_READ_SECS: f64 = 0.04;
 const AUTO_WAIT: Duration = Duration::from_millis(100);
 
 /// The most bytes of such a read, as OpenHantek has it.
-const ROLL_READ_MOST: usize = 512 * 78;
+const ROLL_READ_MOST: usize = protocol::PACKET_BYTES * 78;
 
 /// So many blocks in a row that came short are an error. One may be of a
 /// system that was busy; with each of them the window has nothing new to
@@ -405,7 +405,8 @@ fn of_channel(raw: &[u8], channels: usize, channel: usize) -> impl Iterator<Item
 /// whole packets.
 fn roll_read_bytes(sampling: &Sampling, channels: usize) -> usize {
     let bytes = sampling.raw_rate() as f64 * channels as f64 * ROLL_READ_SECS;
-    ((bytes / 512.0).round() as usize * 512).clamp(512, ROLL_READ_MOST)
+    let packet = protocol::PACKET_BYTES;
+    ((bytes / packet as f64).round() as usize * packet).clamp(packet, ROLL_READ_MOST)
 }
 
 /// What the device was told. All of it stops the sampling when it is told.

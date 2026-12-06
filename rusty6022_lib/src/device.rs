@@ -11,7 +11,7 @@ use nusb::{DeviceId, DeviceInfo, Endpoint, ErrorKind, Interface, MaybeFuture};
 
 use crate::calibration::{self, Calibration};
 use crate::firmware;
-use crate::protocol::{self, Scale};
+use crate::protocol::{self, PACKET_BYTES, Scale};
 
 /// For the requests of the firmware: it answers at once or not at all.
 const CONTROL_TIMEOUT: Duration = Duration::from_millis(500);
@@ -35,9 +35,8 @@ const GONE_POLL: Duration = Duration::from_millis(25);
 /// one is missed about every 20 KB, and 64 of 2 KB miss one in some MB.
 /// Measured with libusb on Linux, see the protocol document.
 const TRANSFERS: usize = 64;
-/// The most bytes a transfer is for, and the least: a packet.
+/// The most bytes a transfer is for; the least is a packet.
 const TRANSFER_BYTES: usize = 2048;
-const PACKET_BYTES: usize = 512;
 /// A transfer is for about so many samples: one comes back only when it is
 /// full, and at slow rates a read would wait long for that.
 const TRANSFER_TIME: Duration = Duration::from_millis(1);
@@ -574,10 +573,7 @@ impl Hantek6022 {
     /// Sets the rate of each channel, by its byte: see `protocol::RATES`.
     pub fn set_sample_rate(&mut self, id: u8) -> Result<(), Error> {
         self.request(protocol::SET_SAMPLE_RATE, id)?;
-        self.samples.rate = protocol::RATES
-            .iter()
-            .find(|(byte, _)| *byte == id)
-            .map(|(_, rate)| *rate);
+        self.samples.rate = protocol::rate_of(id);
         Ok(())
     }
 
@@ -662,7 +658,7 @@ impl Hantek6022 {
 
     /// The time to give a read of so many bytes, as OpenHantek has it.
     pub fn read_timeout(bytes: usize) -> Duration {
-        Duration::from_millis(500 * (bytes as u64 / 512).max(1))
+        Duration::from_millis(500 * (bytes / PACKET_BYTES).max(1) as u64)
     }
 }
 

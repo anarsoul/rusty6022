@@ -10,7 +10,7 @@
 use std::fs::File;
 use std::io::Write;
 
-use rusty6022_lib::protocol::{RATES, SETTLE_BYTES};
+use rusty6022_lib::protocol::{RATES, SETTLE_BYTES, high_speed};
 use rusty6022_lib::{Hantek6022, Scale};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         net,
         rate,
         scale.volts(),
-        calibration.offset(scale, 0, rate >= 30_000_000),
+        calibration.offset(scale, 0, high_speed(rate)),
         calibration.gain(scale, 0)
     );
     File::create(path)?.write_all(&block[SETTLE_BYTES..])?;

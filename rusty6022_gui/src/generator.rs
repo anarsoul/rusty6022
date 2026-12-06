@@ -464,7 +464,7 @@ impl Generator {
     fn fill(&mut self, time: f64, samples: &mut [u8]) {
         let channels = self.channels as u64;
         let rate = self.rate as f64;
-        let high_speed = self.rate >= 30_000_000;
+        let high_speed = protocol::high_speed(self.rate);
         for at in 0..self.channels {
             // The first byte of this channel, and which sample of it it is.
             let first = (channels - (self.given + channels - at as u64) % channels) % channels;
