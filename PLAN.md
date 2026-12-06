@@ -546,10 +546,15 @@ before the start would have no jump there.
       packets are full, 68 to 85 µs at 30 MB/s: the host comes to a
       waiting read so late, as if it asked an endpoint that said NAK only
       once a microframe. That is of the host controller and not to be
-      helped from here; a bigger FIFO in the firmware would. So
-      `SETTLE_BYTES` stays 4096: jumps are seen up to 3584. The ADC needs
-      none of it: on this signal the first sample of a block is as good as
-      any, in the levels of each packet and in the first samples.
+      helped from here, nor by the firmware: the FIFO of EP6 is already
+      the most a bulk endpoint of the FX2 can have. A bulk packet at high
+      speed is 512 bytes, a buffer holds one packet whatever its size, and
+      four buffers are the most (EZ-USB TRM 001-13670, Table 8-1, 1.17 and
+      EPxCFG). While the FIFO is full the GPIF waits (10.4.3.1) and the
+      ADC goes on. So `SETTLE_BYTES` stays 4096: jumps are seen up to
+      3584. The ADC needs none of it: on this signal the first sample of a
+      block is as good as any, in the levels of each packet and in the
+      first samples.
 
 What was not looked for and was found: the jumps later in a block, the
 gaps of the bulk reads, are many, in half the blocks read as now and in
