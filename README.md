@@ -210,8 +210,8 @@ width of the window in a block of their own below. They change three times
 a second, to be read, each the mean of the captures shown since the last
 change, and at once when the settings change. `Measure` chooses which there
 are; pointing at the name of one tells what it is. As it comes a row has all
-but `Level`, the widths and the edges; the math trace has only `Vpp`,
-`Mean`, `Min` and `Max`.
+but `Level`, the widths, the edges and the distortion; the math trace has
+only `Vpp`, `Mean`, `Min` and `Max`.
 
 - `Vpp`, `Mean`, `Min`, `Max`: of the samples on the screen.
 - `RMS`: the root mean square, over the whole periods on the screen if there
@@ -226,6 +226,14 @@ but `Level`, the widths and the edges; the math trace has only `Vpp`,
   most often, on the curve of `Smooth` where it is drawn. An edge of less
   than two samples shows as `<` the time of two; one faster than about
   20 ns, more than the inputs let through, shows slower than it is.
+- `THD`, `THD+N`: how far a sine is from a pure one, as a percent and in
+  dB of the fundamental, the frequency of the period: the RMS value of its
+  harmonics, the 2nd to the 10th below half the rate, and of all but the
+  fundamental, noise too. Each harmonic is taken at its very frequency, and
+  set right by what `Hi-res` holds down of it; one it holds down by more
+  than 6 dB is not counted. Six whole periods on the screen at least. The
+  steps of the ADC of eight bits and its noise add about 0.6 % to a sine
+  over the screen, which `Hi-res` brings down.
 
 `Time cursors` and `Voltage cursors` put two cursors each on the screen, to
 drag. Times are from the trigger point, voltages in the scale of each

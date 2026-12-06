@@ -704,6 +704,186 @@ impl SpectrumAverage {
     }
 }
 
+/// The last harmonic counted, as an audio analyzer counts them: a signal
+/// near a sine has next to nothing above it.
+const HARMONICS_LAST: usize = 10;
+
+/// How many periods of the fundamental the samples need for
+/// [`distortion`]: the harmonic next to it is as many steps of their
+/// spectrum away as there are periods, and Blackman-Harris keeps a sine out
+/// of what is four steps or more from it, below -90 dB.
+pub const DISTORTION_PERIODS: f64 = 6.0;
+
+/// A harmonic the filter leaves less of than this, of what it leaves of
+/// the fundamental, is not counted: what is left of it is more noise than
+/// harmonic.
+const RESPONSE_LEAST: f64 = 0.5;
+
+/// How far a signal is from a sine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Distortion {
+    /// THD: the RMS value of the harmonics, of that of the fundamental.
+    pub thd: f64,
+    /// THD+N: the RMS value of all but the fundamental, harmonics, noise
+    /// and what else there is, of that of the fundamental.
+    pub thd_n: f64,
+}
+
+/// The cosine and the sine of a turn of `frequency` to the sample, at
+/// each of `count` samples: each from the one before, and now and then
+/// anew, as the small errors of each would add up over thousands.
+fn turns(count: usize, frequency: f64) -> impl Iterator<Item = (f64, f64)> {
+    let turn = std::f64::consts::TAU * frequency;
+    let (step_sin, step_cos) = turn.sin_cos();
+    let (mut cos, mut sin) = (1.0, 0.0);
+    (0..count).map(move |idx| {
+        if idx % 1024 == 0 {
+            (sin, cos) = (turn * idx as f64).sin_cos();
+        }
+        let now = (cos, sin);
+        (cos, sin) = (
+            cos * step_cos - sin * step_sin,
+            sin * step_cos + cos * step_sin,
+        );
+        now
+    })
+}
+
+/// How far `samples` are from a sine of `period` samples: the levels of its
+/// harmonics and of all the rest, against that of the fundamental. Each
+/// harmonic is taken at its very frequency, a multiple of that of the
+/// period, not at the nearest of those of a spectrum. Those at half the
+/// rate and above are not in the samples as such: they are not counted.
+///
+/// `response` is how much of a sine at a frequency, as a part of the rate,
+/// came through to the samples: each harmonic is set right by it, against
+/// the fundamental. Not the rest: a filter that keeps noise out does what
+/// it is for.
+///
+/// `None` with fewer than [`DISTORTION_PERIODS`] periods.
+pub fn distortion(
+    samples: &[f32],
+    period: f64,
+    response: impl Fn(f64) -> f64,
+) -> Option<Distortion> {
+    let count = samples.len();
+    if period.is_nan() || period < 2.0 || (count as f64) < DISTORTION_PERIODS * period {
+        return None;
+    }
+    let window = Window::BlackmanHarris.weights(count);
+    let sum: f64 = window.iter().sum();
+    let mean = samples
+        .iter()
+        .zip(&window)
+        .map(|(&value, weight)| value as f64 * weight)
+        .sum::<f64>()
+        / sum;
+    let weighted: Vec<f64> = samples
+        .iter()
+        .zip(&window)
+        .map(|(&value, weight)| (value as f64 - mean) * weight)
+        .collect();
+    // The square of the RMS value of the sine at `frequency`, in turns to
+    // the sample, as the spectrum has it.
+    let power_at = |frequency: f64| {
+        let (re, im) = weighted
+            .iter()
+            .zip(turns(count, frequency))
+            .fold((0.0, 0.0), |(re, im), (value, (cos, sin))| {
+                (re + value * cos, im - value * sin)
+            });
+        // An amplitude of one comes out as half the sum of the window.
+        let amplitude = 2.0 * re.hypot(im) / sum;
+        amplitude * amplitude / 2.0
+    };
+
+    let frequency = 1.0 / period;
+    let fundamental = power_at(frequency);
+    if fundamental <= 0.0 {
+        return None;
+    }
+    let passed = response(frequency);
+    let harmonics: f64 = (2..=HARMONICS_LAST)
+        .map(|harmonic| harmonic as f64 * frequency)
+        .take_while(|&frequency| frequency < 0.5)
+        .filter_map(|frequency| {
+            let left = response(frequency) / passed;
+            (left >= RESPONSE_LEAST).then(|| power_at(frequency) / (left * left))
+        })
+        .sum();
+    let rest = rest_of_sine(samples, &window, frequency)?;
+    Some(Distortion {
+        thd: (harmonics / fundamental).sqrt(),
+        thd_n: rest.sqrt(),
+    })
+}
+
+/// What is left of `samples` when the sine of `frequency` that fits them
+/// best and their mean are taken off, of that sine: the squares of their
+/// RMS values, each sample weighing the square of its weight in `window`,
+/// as much as it does in the levels of the harmonics.
+///
+/// The rest as all there is less the sine would be off by what the noise
+/// has in common with the sine, by chance: more than the noise itself of
+/// a sine on the screen of eight bits.
+fn rest_of_sine(samples: &[f32], window: &[f64], frequency: f64) -> Option<f64> {
+    // The sums the best fit of a + b cos + c sin is found from.
+    let mut normal = [[0.0f64; 3]; 3];
+    let mut right = [0.0f64; 3];
+    for ((&value, weight), (cos, sin)) in samples
+        .iter()
+        .zip(window)
+        .zip(turns(samples.len(), frequency))
+    {
+        let weight = weight * weight;
+        let basis = [1.0, cos, sin];
+        for row in 0..3 {
+            for col in 0..3 {
+                normal[row][col] += weight * basis[row] * basis[col];
+            }
+            right[row] += weight * basis[row] * value as f64;
+        }
+    }
+    let [a, b, c] = solve3(normal, right)?;
+    let (mut rest, mut weights) = (0.0, 0.0);
+    for ((&value, weight), (cos, sin)) in samples
+        .iter()
+        .zip(window)
+        .zip(turns(samples.len(), frequency))
+    {
+        let weight = weight * weight;
+        rest += weight * (value as f64 - a - b * cos - c * sin).powi(2);
+        weights += weight;
+    }
+    let sine = (b * b + c * c) / 2.0;
+    (sine > 0.0).then(|| rest / weights / sine)
+}
+
+/// The solution of three equations of three unknowns, if there is one.
+fn solve3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
+    for col in 0..3 {
+        let pivot = (col..3).max_by(|&x, &y| a[x][col].abs().total_cmp(&a[y][col].abs()))?;
+        if a[pivot][col].abs() < 1e-300 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        for row in col + 1..3 {
+            let factor = a[row][col] / a[col][col];
+            for k in col..3 {
+                a[row][k] -= factor * a[col][k];
+            }
+            b[row] -= factor * b[col];
+        }
+    }
+    let mut x = [0.0; 3];
+    for row in (0..3).rev() {
+        let known: f64 = (row + 1..3).map(|k| a[row][k] * x[k]).sum();
+        x[row] = (b[row] - known) / a[row][row];
+    }
+    Some(x)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -991,6 +1171,133 @@ mod tests {
         assert!(!looks_aliased(&noise));
         assert!(!looks_aliased(&[0.0; 1200]));
         assert!(!looks_aliased(&[]));
+    }
+
+    /// A sine of amplitude 2 on 1, of `period` samples, with harmonics of
+    /// the amplitudes given, from the second on, each at a phase of its own.
+    fn harmonic_sine(count: usize, period: f64, harmonics: &[f64]) -> Vec<f32> {
+        (0..count)
+            .map(|i| {
+                let turn = std::f64::consts::TAU * i as f64 / period;
+                let mut value = 1.0 + 2.0 * (turn + 0.4).sin();
+                for (idx, amplitude) in harmonics.iter().enumerate() {
+                    let harmonic = (idx + 2) as f64;
+                    value += amplitude * (harmonic * turn + 0.7 * harmonic).sin();
+                }
+                value as f32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn distortion_of_harmonics() {
+        // 1 % of the second, 0.5 % of the third: 1.118 %. Of a period that
+        // is not a whole number of samples, the samples not a whole number
+        // of periods.
+        let samples = harmonic_sine(2000, 37.3, &[0.02, 0.01]);
+        let found = distortion(&samples, 37.3, |_| 1.0).unwrap();
+        let thd = (0.01f64.powi(2) + 0.005f64.powi(2)).sqrt();
+        assert!((found.thd - thd).abs() < 1e-5, "{found:?}");
+        assert!((found.thd_n - thd).abs() < 1e-4, "{found:?}");
+
+        // A pure one: nothing.
+        let pure = distortion(&harmonic_sine(2000, 37.3, &[]), 37.3, |_| 1.0).unwrap();
+        assert!(pure.thd < 1e-6 && pure.thd_n < 1e-5, "{pure:?}");
+
+        // In steps of eight bits over ±2.5: the steps are noise, 0.4 % of
+        // the sine, and they make harmonics of their own, less.
+        let step = 5.0 / 256.0;
+        let quantized: Vec<f32> = samples
+            .iter()
+            .map(|value| (value / step).round() * step)
+            .collect();
+        let found = distortion(&quantized, 37.3, |_| 1.0).unwrap();
+        assert!((found.thd - thd).abs() < 0.001, "{found:?}");
+        let noise = step as f64 / 12f64.sqrt() / 2f64.sqrt();
+        let thd_n = (thd * thd + noise * noise).sqrt();
+        assert!((found.thd_n - thd_n).abs() < 0.001, "{found:?} {thd_n}");
+    }
+
+    #[test]
+    fn distortion_with_noise() {
+        // Noise even from -0.1 to 0.1: an RMS value of 0.1 / √3, 4.08 % of
+        // that of the sine, √2.
+        let mut state = 12345u32;
+        let samples: Vec<f32> = harmonic_sine(4000, 51.7, &[])
+            .into_iter()
+            .map(|value| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                value + ((state >> 8) as f32 / (1 << 24) as f32 - 0.5) * 0.2
+            })
+            .collect();
+        let found = distortion(&samples, 51.7, |_| 1.0).unwrap();
+        let thd_n = 0.1 / 3f64.sqrt() / 2f64.sqrt();
+        assert!(
+            (found.thd_n / thd_n - 1.0).abs() < 0.05,
+            "{found:?} {thd_n}"
+        );
+        // Of the noise, at the harmonics there is little.
+        assert!(found.thd < thd_n / 5.0, "{found:?}");
+    }
+
+    #[test]
+    fn distortion_of_square() {
+        // The odd harmonics, 1/3, 1/5 and so on of the fundamental: up to the
+        // ninth 42.9 %, all of them 48.3 %, as of the calibration output.
+        let period = 100.3;
+        let square: Vec<f32> = (0..2000)
+            .map(|i| {
+                if (i as f64 / period).fract() < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            })
+            .collect();
+        let found = distortion(&square, period, |_| 1.0).unwrap();
+        let nine: f64 = [3.0f64, 5.0, 7.0, 9.0].iter().map(|k| k.powi(-2)).sum();
+        assert!((found.thd - nine.sqrt()).abs() < 0.005, "{found:?}");
+        let all = (std::f64::consts::PI.powi(2) / 8.0 - 1.0).sqrt();
+        assert!((found.thd_n - all).abs() < 0.005, "{found:?}");
+    }
+
+    #[test]
+    fn distortion_near_half_the_rate() {
+        // 7.5 samples a period: the second and the third are below half the
+        // rate, the fourth would be beyond and is not there.
+        let samples = harmonic_sine(1000, 7.5, &[0.04, 0.02]);
+        let found = distortion(&samples, 7.5, |_| 1.0).unwrap();
+        let thd = (0.02f64.powi(2) + 0.01f64.powi(2)).sqrt();
+        assert!((found.thd - thd).abs() < 1e-4, "{found:?}");
+
+        // A filter that leaves 0.8 of the second and a quarter of the
+        // third, the fundamental whole: the second is set right, the third
+        // is not counted.
+        let response = |frequency: f64| {
+            if frequency > 0.3 {
+                0.25
+            } else if frequency > 0.2 {
+                0.8
+            } else {
+                1.0
+            }
+        };
+        let filtered = harmonic_sine(1000, 7.5, &[0.04 * 0.8, 0.02 * 0.25]);
+        let found = distortion(&filtered, 7.5, response).unwrap();
+        assert!((found.thd - 0.02).abs() < 1e-4, "{found:?}");
+        // Of what the samples have.
+        let thd_n = (0.016f64.powi(2) + 0.0025f64.powi(2)).sqrt();
+        assert!((found.thd_n - thd_n).abs() < 1e-4, "{found:?}");
+    }
+
+    #[test]
+    fn distortion_needs_periods() {
+        let samples = harmonic_sine(500, 100.0, &[0.02]);
+        assert!(distortion(&samples, 100.0, |_| 1.0).is_none());
+        assert!(distortion(&samples, 80.0, |_| 1.0).is_some());
+        assert!(distortion(&samples, 1.5, |_| 1.0).is_none());
+        assert!(distortion(&samples, f64::NAN, |_| 1.0).is_none());
+        assert!(distortion(&[0.0; 1000], 100.0, |_| 1.0).is_none());
     }
 
     #[test]

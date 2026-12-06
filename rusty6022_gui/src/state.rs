@@ -468,7 +468,7 @@ mod tests {
             cursors_time: [-1.25, 3.5],
             cursors_level_on: false,
             cursors_level: [0.04, 2.0],
-            measures: vec![Measure::Vpp, Measure::Level, Measure::Rise],
+            measures: vec![Measure::Vpp, Measure::Level, Measure::Rise, Measure::ThdN],
             db_unit: DbUnit::Dbm,
             zoom_on: true,
             zoom: Zoom {

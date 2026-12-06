@@ -2720,6 +2720,27 @@ impl App {
                 measure::edges(&trace.divs)
             };
             let secs = |samples: f32| samples as f64 * secs_per_sample;
+            // Of a dozen passes over the samples: only when it is shown.
+            let distortion = cycles
+                .as_ref()
+                .filter(|_| {
+                    self.measures
+                        .iter()
+                        .any(|measure| matches!(measure, Measure::Thd | Measure::ThdN))
+                })
+                .and_then(|cycles| {
+                    analysis::distortion(&trace.divs, cycles.period as f64, |frequency| {
+                        self.frame.as_ref().map_or(1.0, |frame| {
+                            let config = &frame.config;
+                            decimate::response(
+                                config.acquisition,
+                                config.order,
+                                config.sampling.oversampling as usize,
+                                frequency,
+                            )
+                        })
+                    })
+                });
             values.extend([
                 rms.map(f64::from),
                 cycles.as_ref().map(|cycles| secs(cycles.period)),
@@ -2727,6 +2748,8 @@ impl App {
                 ac_rms.map(f64::from),
                 edges.rise.map(secs),
                 edges.fall.map(secs),
+                distortion.map(|distortion| distortion.thd),
+                distortion.map(|distortion| distortion.thd_n),
             ]);
             rows.push((trace.channel, values));
         }
@@ -2925,6 +2948,9 @@ impl App {
                             Measure::Fall => values[MEASURE_FALL]
                                 .is_none()
                                 .then_some("Needs a falling edge on the screen, from top to base."),
+                            Measure::Thd | Measure::ThdN => {
+                                values[MEASURE_THD].is_none().then_some(DISTORTION_NEEDS)
+                            }
                             _ => None,
                         };
                         let response =
@@ -2983,6 +3009,8 @@ impl App {
                 .map(|(period, duty)| format_si(period * (1.0 - duty), "s")),
             Measure::Rise => edge(MEASURE_RISE),
             Measure::Fall => edge(MEASURE_FALL),
+            Measure::Thd => values[MEASURE_THD].map(format_distortion),
+            Measure::ThdN => values[MEASURE_THD_N].map(format_distortion),
         }
     }
 
@@ -3224,6 +3252,8 @@ const MEASURE_DUTY: usize = 6;
 const MEASURE_AC_RMS: usize = 7;
 const MEASURE_RISE: usize = 8;
 const MEASURE_FALL: usize = 9;
+const MEASURE_THD: usize = 10;
+const MEASURE_THD_N: usize = 11;
 /// In place of a measurement there is none of.
 const NO_VALUE: &str = "—";
 
@@ -3251,6 +3281,26 @@ fn widest(measure: Measure) -> &'static str {
         Measure::Period | Measure::HighWidth | Measure::LowWidth => WIDEST_SECS,
         Measure::Duty => "100.0 %",
         Measure::Rise | Measure::Fall => WIDEST_EDGE,
+        Measure::Thd | Measure::ThdN => "88.88 % (-88.8 dB)",
+    }
+}
+
+/// What THD and THD+N need to be measured.
+const DISTORTION_NEEDS: &str = "Needs at least six whole periods of the signal on the screen.";
+
+/// A distortion, a part of the fundamental, as a percent and in dB of it:
+/// `0.53 % (-45.5 dB)`. With three digits at most, the last of them less
+/// than the noise of the measurement.
+fn format_distortion(ratio: f64) -> String {
+    let percent = ratio * 100.0;
+    let decimals = match percent {
+        p if p < 10.0 => 2,
+        p if p < 100.0 => 1,
+        _ => 0,
+    };
+    match DbUnit::Dbv.level(ratio) {
+        Some(db) => format!("{percent:.decimals$} % ({db:.1} dB)"),
+        None => format!("{percent:.decimals$} %"),
     }
 }
 
@@ -3377,6 +3427,17 @@ mod tests {
         assert_eq!(format_si(12.5e6, "Hz"), "12.50 MHz");
         assert_eq!(format_si(0.0, "s"), "0.000 s");
         assert_eq!(format_si(-2.5e-9, "s"), "-2.500 ns");
+    }
+
+    #[test]
+    fn distortion_text() {
+        assert_eq!(format_distortion(0.0053), "0.53 % (-45.5 dB)");
+        assert_eq!(format_distortion(0.4288), "42.9 % (-7.4 dB)");
+        assert_eq!(format_distortion(1.5), "150 % (3.5 dB)");
+        assert_eq!(format_distortion(0.0), "0.00 %");
+        for ratio in [1e-5, 0.0123, 0.0999, 0.5, 9.99] {
+            assert!(format_distortion(ratio).len() <= widest(Measure::Thd).len());
+        }
     }
 
     #[test]

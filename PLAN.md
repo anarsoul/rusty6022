@@ -901,3 +901,73 @@ line stands near the top of each arch, at about 2, 6, 10 and 14 MHz: 0101
 over a while, of a quiet part. `Average` is not remembered: it is chosen
 with xdotool. None of the pictures has the AC modification ticked, which
 the device at hand does not have.
+
+## THD
+
+How far a sine is from a pure one: of an amplifier, a generator, a sound
+card. Two measurements of each channel, `THD` and `THD+N`, as a percent
+and in dB of the fundamental: `0.53 % (-45.5 dB)`.
+
+- `THD`: the RMS of the harmonics 2 to 10, those below half the rate, of
+  that of the fundamental.
+- `THD+N`: the RMS of all but the fundamental, harmonics, noise and what
+  else there is, of that of the fundamental.
+
+Of the samples on the screen, as the other measurements. The period is
+the one `cycles` finds; each harmonic is taken at its exact frequency, a
+multiple of that, not at the nearest of the frequencies of a spectrum: a
+transform at one frequency over all of the samples, weighted with
+Blackman-Harris, which keeps the fundamental out of the harmonics below
+-90 dB from four periods off. So at least six whole periods are needed on
+the screen. The whole power, for `THD+N`, is taken with the same weights.
+
+`Hi-res` holds down what is near half the rate: a harmonic there shows
+smaller than it is. Each harmonic is set right by what the filter leaves of
+it, against what it leaves of the fundamental, as `cic_response` tells;
+one it holds down by more than 6 dB is not counted: what is left of it is
+more noise than harmonic. Not `THD+N`, which is of what the samples have:
+the filter keeps noise out, and that is what it is for.
+
+An ADC of eight bits: a sine over the whole screen has a noise of about
+0.6 % to it, so `THD+N` will not be less than that, `Hi-res` brings it
+down. `THD` can be measured lower, its harmonics stand out of the noise
+with many samples; the ADC is not quite linear itself, and how low it goes
+is to be found on the device.
+
+- [x] 1. `analysis::distortion`: the levels of the fundamental and its
+      harmonics at their frequencies, set right by a response given, and
+      the whole power; `THD` and `THD+N` of them. Tests: a sine with known
+      harmonics, of a period that is not a whole number of samples, with an
+      offset, quantized to eight bits; noise for `THD+N`; too few periods;
+      harmonics beyond half the rate; a response that holds some down.
+- [x] 2. `Measure::Thd`, `Measure::ThdN`: in the menu, not in a row as it
+      comes, remembered as `thd` and `thd_n`; their hints and what they
+      need when there is no value. Computed only when chosen.
+- [x] 3. README and CHANGELOG.
+- [x] 4. On the device: the 1 kHz square of the calibration output, whose
+      THD is known, 48.3 % (-6.3 dB) of a perfect one, less with the
+      harmonics above the 10th left out: 42.9 %, 9 harmonics of 1 kHz.
+      Measured, `THD` and `THD+N`:
+
+      | | `Sample` | `Hi-res` |
+      | --- | --- | --- |
+      | 100 Hz, 10 ms/div | 42.9 %, 48.3 % | 42.9 %, 48.1 % |
+      | 1 kHz, 1 ms/div | 42.9 %, 48.3 % | 42.9 %, 48.0 % |
+      | 1 kHz, 2 ms/div | 42.9 %, 48.3 % | 42.9 %, 47.7 % |
+      | 1 kHz, 5 ms/div | | 42.9 %, 46.9 % |
+      | 10 kHz, 100 µs/div | 42.6 %, 47.6 % | 42.6 %, 47.6 % |
+      | 100 kHz, 10 µs/div | 41.0 %, 45.1 % | |
+
+      `THD` is the same with the filter as without: what it holds down is
+      set right. `THD+N` is not, and goes down with it as it keeps out the
+      harmonics above the 10th, the more the slower the rate. At 10 and
+      100 kHz the edges of the output, not perfect, have less of the
+      harmonics. At 200 µs/div, two periods: no value, and why.
+- [ ] 5. A sine of a generator or a sound card, `Sample` and `Hi-res`, at a
+      few time bases; whether `THD+N` of a clean sine over the screen is
+      about 0.6 %, as the README and the hint say. That is of a model of
+      the ADC: steps of eight bits and a noise of 0.28 of one, as the
+      device has it. 1 % was a guess. What the ADC is off from
+      straight is not in it. To be done when there is a sine.
+
+Left for later: the harmonics marked on the spectrum; SINAD and ENOB.

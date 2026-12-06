@@ -21,6 +21,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   logarithmic scale and the mean and the spread of each trace. The key `H`.
 - Markers on the spectrum, that read the frequency and the level of the
   peak they are near, and cursors of levels.
+- Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 
 ### Changed
 

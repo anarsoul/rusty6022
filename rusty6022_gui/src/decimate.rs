@@ -83,6 +83,22 @@ pub fn cic_response(order: u8, ratio: usize, frequency: f64) -> f64 {
         .powi(order as i32)
 }
 
+/// How much of a sine at `frequency`, as a part of the rate of the samples,
+/// comes through to the samples `acquisition` makes of `ratio` of the
+/// device each: what the filter of Hi-res leaves of it, or the mean, which
+/// Peak detect shows and Hi-res takes below the least for the filter.
+pub fn response(acquisition: Acquisition, order: u8, ratio: usize, frequency: f64) -> f64 {
+    if acquisition == Acquisition::Sample || ratio <= 1 {
+        return 1.0;
+    }
+    let order = if acquisition == Acquisition::HiRes && filters(ratio) {
+        order.clamp(*CIC_ORDERS.start(), *CIC_ORDERS.end())
+    } else {
+        1
+    };
+    cic_response(order, ratio, frequency / ratio as f64)
+}
+
 /// By how many dB at least the filter of `order` holds down what is above
 /// the rate of the samples: the highest of what it lets through between the
 /// places it lets nothing through.
@@ -385,6 +401,23 @@ mod tests {
         // As the filter is said to do.
         assert!(cic_response(3, 50, 3.0 / 7.0) < 1e-5);
         assert!((cic_response(1, 50, 0.03) * 10f64.powf(13.26 / 20.0) - 1.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn response_of_each() {
+        // A quarter of the rate of the samples.
+        let at = |acquisition, ratio| response(acquisition, 3, ratio, 0.25);
+        assert_eq!(at(Acquisition::Sample, 50), 1.0);
+        assert_eq!(at(Acquisition::HiRes, 1), 1.0);
+        // The filter, and the mean below the least for it and of Peak detect.
+        assert_eq!(at(Acquisition::HiRes, 50), cic_response(3, 50, 0.25 / 50.0));
+        assert_eq!(at(Acquisition::HiRes, 2), cic_response(1, 2, 0.125));
+        assert_eq!(
+            at(Acquisition::PeakDetect, 50),
+            cic_response(1, 50, 0.25 / 50.0)
+        );
+        // The mean of two leaves cos(π/8) of a quarter of the rate.
+        assert!((at(Acquisition::HiRes, 2) - (std::f64::consts::PI / 8.0).cos()).abs() < 1e-12);
     }
 
     #[test]

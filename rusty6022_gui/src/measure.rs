@@ -281,10 +281,12 @@ pub enum Measure {
     LowWidth,
     Rise,
     Fall,
+    Thd,
+    ThdN,
 }
 
 impl Measure {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Vpp,
         Self::Mean,
         Self::Min,
@@ -299,6 +301,8 @@ impl Measure {
         Self::LowWidth,
         Self::Rise,
         Self::Fall,
+        Self::Thd,
+        Self::ThdN,
     ];
 
     /// Those shown as it comes.
@@ -331,6 +335,8 @@ impl Measure {
             Self::LowWidth => "low_width",
             Self::Rise => "rise",
             Self::Fall => "fall",
+            Self::Thd => "thd",
+            Self::ThdN => "thd_n",
         }
     }
 
@@ -355,6 +361,8 @@ impl Measure {
             Self::LowWidth => "-Width",
             Self::Rise => "Rise",
             Self::Fall => "Fall",
+            Self::Thd => "THD",
+            Self::ThdN => "THD+N",
         }
     }
 
@@ -387,6 +395,17 @@ impl Measure {
                  the screen. An edge of less than two samples is told as less than them."
             }
             Self::Fall => "The same of a falling edge, from 90 % to 10 %.",
+            Self::Thd => {
+                "Total harmonic distortion: the RMS value of the harmonics, the 2nd to the \
+                 10th below half the sample rate, of that of the fundamental, the frequency \
+                 of the period. Of a sine; of a square 42.9 %."
+            }
+            Self::ThdN => {
+                "THD and noise: the RMS value of all but the fundamental, harmonics, noise \
+                 and the rest, of that of the fundamental. The steps of an ADC of eight \
+                 bits and its noise add about 0.6 % to a sine over the screen; Hi-res keeps \
+                 some of it out."
+            }
         }
     }
 }
