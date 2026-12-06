@@ -114,11 +114,13 @@ enum AutoStep {
 
 pub struct App {
     device: DeviceHandle,
+    /// What the controls are set to and what is shown how: all that is
+    /// remembered for the next run.
+    prefs: State,
     link: Link,
     /// What connecting is busy with, if it takes long.
     connecting: Option<&'static str>,
 
-    settings: Settings,
     /// How many captures more are taken for aliased, and for clipped, each
     /// channel: see [`TOLD_CAPTURES`].
     aliased_lately: u8,
@@ -170,29 +172,13 @@ pub struct App {
     saves: (Sender<Saved>, Receiver<Saved>),
     /// The user is being asked where to save a file.
     saving: bool,
-    /// Where the last file was saved: the next is offered to go there, too.
-    export_dir: Option<PathBuf>,
 
-    /// What is remembered for the next run, as it was last written, and
-    /// when to write it again.
+    /// `prefs` as it was last written, and when to write it again.
     saved: State,
     save_at: Option<Instant>,
-    /// The same as it is now.
+    /// What is to be written of it now: see [`App::state`].
     current: State,
 
-    /// Cursors on the scope screen, in divisions from its centre.
-    cursors_time_on: bool,
-    cursors_time: [f32; 2],
-    cursors_level_on: bool,
-    cursors_level: [f32; 2],
-    /// What the row of a trace shows, in the order of `Measure::ALL`, and
-    /// what its level in decibels is of.
-    measures: Vec<Measure>,
-    db_unit: DbUnit,
-    /// Show a part of the screen larger, below it.
-    zoom_on: bool,
-    /// What it shows, kept also where there is no zoom.
-    zoom: Zoom,
     /// The time base of the screen the zoom was last kept for: see
     /// [`App::keep_zoom`].
     zoom_of_scale: TimeScale,
@@ -200,13 +186,7 @@ pub struct App {
     /// settings and zoom they are of.
     zoom_traces: Vec<Trace>,
     zoom_decoded: Option<(u64, Settings, Zoom)>,
-    /// Draw a curve through the samples where they are far apart.
-    smooth: bool,
-    /// How long the traces of past captures stay on the screen.
-    retain: Retain,
-    /// The retained traces in colours for how often they pass a place, not
-    /// in those of their channels.
-    retain_graded: bool,
+    /// The traces of the captures before, as a picture.
     retained: Retained,
     /// How often the place passed most was passed, for the legend of the
     /// graded picture: as of when the picture was made.
@@ -217,43 +197,21 @@ pub struct App {
     retained_of: Option<(Settings, bool, MathOp)>,
     /// The histogram of the levels, gathered of the captures at the
     /// settings, math and window it is of.
-    histogram_on: bool,
-    histogram_log: bool,
     histogram: Histogram,
     histogram_of: Option<(Settings, MathOp, Option<[f32; 2]>)>,
     /// The retained traces as the screen draws them, and whether they
     /// changed since that was made.
     retained_texture: Option<egui::TextureHandle>,
     retained_changed: bool,
-    view: View,
-    math: MathOp,
     /// The channel the spectrum is of, or `MATH_CHANNEL`.
     spectrum_of: usize,
     /// Of how many captures the spectrum shown is the mean: 1 for the last
     /// one alone.
     spectrum_captures: usize,
-    /// Of how many samples each of the spectra is that a capture is cut
-    /// into for the mean of them: see [`analysis::spectrum_of_pieces`].
-    spectrum_points: usize,
-    /// Up to what frequency the spectrum is shown, in Hz, if not up to half
-    /// the sample rate. Kept as chosen when that is not below half the
-    /// rate, for when it is again.
-    spectrum_span: Option<u32>,
-    /// What the samples of the spectrum are weighted with.
-    spectrum_window: analysis::Window,
-    /// Decibels to the division of the spectrum, and the level at its top
-    /// in the unit of `db_unit` if it is set, not found to fit the scale
-    /// of the trace.
-    spectrum_db_per_div: f32,
-    spectrum_ref: Option<f32>,
     /// The level at the top of the spectrum as it was drawn last, and as
     /// it was when the levels began to be dragged.
     spectrum_top: f32,
     spectrum_drag_from: Option<f32>,
-    /// The markers of the spectrum, in Hz, and its cursors of levels, in
-    /// its unit: where they were put, once they were shown.
-    spectrum_markers: Option<[f64; 2]>,
-    spectrum_levels: Option<[f32; 2]>,
     /// What the markers and the cursors of levels read, for the rows of
     /// the cursors.
     spectrum_marks: SpectrumMarks,
@@ -309,9 +267,9 @@ impl App {
             saved: state.clone(),
             save_at: None,
             current: state.clone(),
+            prefs: state,
             link: Link::Disconnected,
             connecting: None,
-            settings: state.settings,
             aliased_lately: 0,
             clipped_lately: [0; NUM_CHANNELS],
             auto: None,
@@ -329,42 +287,20 @@ impl App {
             readout_of: None,
             peak_readout: measure::Readout::default(),
             peak_readout_of: None,
-            cursors_time_on: state.cursors_time_on,
-            cursors_time: state.cursors_time,
-            cursors_level_on: state.cursors_level_on,
-            cursors_level: state.cursors_level,
-            measures: state.measures,
-            db_unit: state.db_unit,
-            zoom_on: state.zoom_on,
-            zoom: state.zoom,
             zoom_of_scale: saved_scale,
             zoom_traces: Vec::new(),
             zoom_decoded: None,
-            smooth: state.smooth,
-            retain: state.retain,
-            retain_graded: state.retain_graded,
             retained: Retained::default(),
             retained_most: 0.0,
             retained_of: None,
-            histogram_on: state.histogram,
-            histogram_log: state.histogram_log,
             histogram: Histogram::default(),
             histogram_of: None,
             retained_texture: None,
             retained_changed: false,
-            view: state.view,
-            math: state.math,
             spectrum_of: 1,
             spectrum_captures: 1,
-            spectrum_points: state.spectrum_points,
-            spectrum_span: state.spectrum_span,
-            spectrum_window: state.spectrum_window,
-            spectrum_db_per_div: state.spectrum_db_per_div,
-            spectrum_ref: state.spectrum_ref,
             spectrum_top: 0.0,
             spectrum_drag_from: None,
-            spectrum_markers: state.spectrum_markers,
-            spectrum_levels: state.spectrum_levels,
             spectrum_marks: SpectrumMarks::default(),
             spectrum_average: SpectrumAverage::default(),
             spectrum_averaged: None,
@@ -376,7 +312,6 @@ impl App {
             shots: channel(),
             saves: channel(),
             saving: false,
-            export_dir: state.export_dir,
             rate_since: Instant::now(),
             rate_count: 0,
             rate: 0.0,
@@ -422,9 +357,10 @@ impl App {
     }
 
     fn sync_signals(&mut self) {
-        if self.sent_signals != Some(self.settings.signals) {
-            self.device.send(Command::Signals(self.settings.signals));
-            self.sent_signals = Some(self.settings.signals);
+        if self.sent_signals != Some(self.prefs.settings.signals) {
+            self.device
+                .send(Command::Signals(self.prefs.settings.signals));
+            self.sent_signals = Some(self.prefs.settings.signals);
         }
     }
 
@@ -495,10 +431,10 @@ impl App {
     /// it is not shown, if it fades: by the time it is shown again it is
     /// of other captures anyway. One that is kept for good goes on.
     fn retains(&self) -> bool {
-        match self.retain {
+        match self.prefs.retain {
             Retain::Off => false,
             Retain::Forever => true,
-            Retain::Secs1 | Retain::Secs5 => self.view == View::Time,
+            Retain::Secs1 | Retain::Secs5 => self.prefs.view == View::Time,
         }
     }
 
@@ -510,8 +446,8 @@ impl App {
         // One that was on its way when the time base was changed is of
         // another rate than what is shown now: the next is not.
         if self.mode != AcquireMode::Stop
-            && (frame.config.sampling != self.settings.sampling()
-                || frame.config.roll != self.settings.roll())
+            && (frame.config.sampling != self.prefs.settings.sampling()
+                || frame.config.roll != self.prefs.settings.roll())
         {
             return;
         }
@@ -523,8 +459,8 @@ impl App {
         self.triggered = frame.triggered;
         self.waiting = false;
         if shown || retains || gathers {
-            self.traces = screen::decode(&frame, &self.settings);
-            self.decoded = Some(self.settings.clone());
+            self.traces = screen::decode(&frame, &self.prefs.settings);
+            self.decoded = Some(self.prefs.settings.clone());
         }
         if shown {
             self.aliased_lately = if self
@@ -551,8 +487,8 @@ impl App {
                 self.traces
                     .iter()
                     .chain(math.as_ref().map(|math| &math.trace)),
-                self.smooth,
-                self.retain,
+                self.prefs.smooth,
+                self.prefs.retain,
                 Instant::now(),
             );
             self.retained_changed = true;
@@ -564,7 +500,7 @@ impl App {
         if !shown {
             return;
         }
-        let made_with_these = frame.config == self.settings.config();
+        let made_with_these = frame.config == self.prefs.settings.config();
         self.frame = Some(frame);
         if made_with_these {
             self.auto_step();
@@ -575,17 +511,17 @@ impl App {
     /// volts of its channel: when that channel is moved or scaled, the
     /// level goes along, as far as the screen reaches.
     fn keep_trigger_level(&mut self) {
-        let source = self.settings.trigger_channel();
-        let channel = &self.settings.channels[source - 1];
+        let source = self.prefs.settings.trigger_channel();
+        let channel = &self.prefs.settings.channels[source - 1];
         let now = (source, channel.offset_div, channel.scale.volts());
         if let Some(was) = self.trigger_of
             && was.0 == source
             && (was.1 != now.1 || was.2 != now.2)
         {
-            let volts = (self.settings.trigger_level_div - was.1) * was.2;
+            let volts = (self.prefs.settings.trigger_level_div - was.1) * was.2;
             let limit = V_DIVS / 2.0;
             let level = now.1 + volts / now.2;
-            self.settings.trigger_level_div =
+            self.prefs.settings.trigger_level_div =
                 ((level * UNITS_PER_DIV).round() / UNITS_PER_DIV).clamp(-limit, limit);
         }
         self.trigger_of = Some(now);
@@ -597,17 +533,18 @@ impl App {
         if !self.connected() {
             return;
         }
-        if self.settings.enabled_channels().is_empty() {
+        if self.prefs.settings.enabled_channels().is_empty() {
             self.mode = AcquireMode::Stop;
         }
         // With the trigger mode Single, Run ends with the first trigger.
-        let single = self.settings.trigger_mode == TriggerMode::Single && !self.settings.roll();
+        let single =
+            self.prefs.settings.trigger_mode == TriggerMode::Single && !self.prefs.settings.roll();
         let acquire = Acquire {
             mode: match self.mode {
                 AcquireMode::Run if single => AcquireMode::Single,
                 mode => mode,
             },
-            config: self.settings.config(),
+            config: self.prefs.settings.config(),
         };
         if self.sent_acquire.as_ref() != Some(&acquire) {
             self.device.acquire(acquire.clone());
@@ -620,22 +557,22 @@ impl App {
     /// Starts to find settings that show the signal: scales first, with
     /// the gain that takes the most, then the time base.
     fn auto_set(&mut self) {
-        for channel in &mut self.settings.channels {
+        for channel in &mut self.prefs.settings.channels {
             channel.scale = Scale::V1;
             channel.offset_div = 0.0;
         }
-        self.settings.time_scale = TimeScale::MS1;
-        self.settings.time_offset_div = 0.0;
-        self.settings.trigger_mode = TriggerMode::Auto;
-        self.settings.trigger_slope = TriggerSlope::Rising;
-        self.settings.trigger_source = self.settings.trigger_channel();
-        self.settings.trigger_level_div = 0.0;
+        self.prefs.settings.time_scale = TimeScale::MS1;
+        self.prefs.settings.time_offset_div = 0.0;
+        self.prefs.settings.trigger_mode = TriggerMode::Auto;
+        self.prefs.settings.trigger_slope = TriggerSlope::Rising;
+        self.prefs.settings.trigger_source = self.prefs.settings.trigger_channel();
+        self.prefs.settings.trigger_level_div = 0.0;
         // The scales are to take all of the signal, what the mean of
         // Hi-res evens out too: of a stream of bits far faster than the
         // samples that is next to all of it.
         self.auto_acquisition
-            .get_or_insert(self.settings.acquisition);
-        self.settings.acquisition = Acquisition::Sample;
+            .get_or_insert(self.prefs.settings.acquisition);
+        self.prefs.settings.acquisition = Acquisition::Sample;
         self.mode = AcquireMode::Run;
         self.auto = Some(AutoStep::Scales(AUTO_SCALE_TRIES));
     }
@@ -645,7 +582,7 @@ impl App {
     fn end_auto(&mut self) {
         self.auto = None;
         if let Some(acquisition) = self.auto_acquisition.take() {
-            self.settings.acquisition = acquisition;
+            self.prefs.settings.acquisition = acquisition;
         }
     }
 
@@ -658,7 +595,7 @@ impl App {
             AutoStep::Scales(tries) => {
                 let mut other_gain = false;
                 for (channel, volts) in &frame.channels {
-                    let settings = &mut self.settings.channels[channel - 1];
+                    let settings = &mut self.prefs.settings.channels[channel - 1];
                     let (scale, offset_div) = auto_scale(volts);
                     other_gain |= scale.gain() != settings.scale.gain();
                     settings.scale = scale;
@@ -669,9 +606,9 @@ impl App {
                 self.auto = Some(if other_gain && tries > 0 {
                     AutoStep::Scales(tries - 1)
                 } else {
-                    self.settings.time_scale = TimeScale::at_least(AUTO_TIME_SCALES[0]);
+                    self.prefs.settings.time_scale = TimeScale::at_least(AUTO_TIME_SCALES[0]);
                     if let Some(acquisition) = self.auto_acquisition.take() {
-                        self.settings.acquisition = acquisition;
+                        self.prefs.settings.acquisition = acquisition;
                     }
                     AutoStep::Period(0)
                 });
@@ -679,7 +616,7 @@ impl App {
             AutoStep::Period(at) => {
                 // Of the trigger channel if it has a signal, of the other
                 // one if only that has.
-                let source = self.settings.trigger_channel();
+                let source = self.prefs.settings.trigger_channel();
                 let cycles = [source, NUM_CHANNELS + 1 - source]
                     .into_iter()
                     .filter_map(|channel| {
@@ -694,21 +631,22 @@ impl App {
                     Some((channel, cycles)) => {
                         // Two and a half periods on the screen, or more.
                         let period = cycles.period as f64 / rate;
-                        self.settings.time_scale =
+                        self.prefs.settings.time_scale =
                             TimeScale::at_least(period * 2.5 / H_DIVS as f64);
-                        self.settings.trigger_source = channel;
+                        self.prefs.settings.trigger_source = channel;
                         // The middle of the signal is the middle of the
                         // screen by now.
-                        self.settings.trigger_level_div = 0.0;
+                        self.prefs.settings.trigger_level_div = 0.0;
                         self.trigger_of = None;
                         self.auto = None;
                     }
                     None if at + 1 < AUTO_TIME_SCALES.len() => {
-                        self.settings.time_scale = TimeScale::at_least(AUTO_TIME_SCALES[at + 1]);
+                        self.prefs.settings.time_scale =
+                            TimeScale::at_least(AUTO_TIME_SCALES[at + 1]);
                         self.auto = Some(AutoStep::Period(at + 1));
                     }
                     None => {
-                        self.settings.time_scale = TimeScale::MS1;
+                        self.prefs.settings.time_scale = TimeScale::MS1;
                         self.auto = None;
                     }
                 }
@@ -828,7 +766,9 @@ impl App {
 
     /// Whether Run, Single and Auto are to be had.
     fn can_acquire(&self) -> bool {
-        self.connected() && self.auto.is_none() && !self.settings.enabled_channels().is_empty()
+        self.connected()
+            && self.auto.is_none()
+            && !self.prefs.settings.enabled_channels().is_empty()
     }
 
     fn can_single(&self) -> bool {
@@ -855,7 +795,7 @@ impl App {
 
     fn export_csv(&mut self, ctx: &egui::Context) {
         let math = self.math_trace();
-        let text = export::csv(&self.traces, &self.settings, math.as_ref());
+        let text = export::csv(&self.traces, &self.prefs.settings, math.as_ref());
         self.save(ctx, text.into_bytes(), "csv");
     }
 
@@ -887,35 +827,13 @@ impl App {
         });
         State {
             window: window.or(self.saved.window),
-            cursors_time_on: self.cursors_time_on,
-            cursors_time: self.cursors_time,
-            cursors_level_on: self.cursors_level_on,
-            cursors_level: self.cursors_level,
-            measures: self.measures.clone(),
-            db_unit: self.db_unit,
-            zoom_on: self.zoom_on,
-            zoom: self.zoom,
-            smooth: self.smooth,
-            export_dir: self.export_dir.clone(),
-            retain: self.retain,
-            retain_graded: self.retain_graded,
-            histogram: self.histogram_on,
-            histogram_log: self.histogram_log,
-            view: self.view,
-            math: self.math,
-            spectrum_points: self.spectrum_points,
-            spectrum_span: self.spectrum_span,
-            spectrum_window: self.spectrum_window,
-            spectrum_db_per_div: self.spectrum_db_per_div,
-            spectrum_ref: self.spectrum_ref,
-            spectrum_markers: self.spectrum_markers,
-            spectrum_levels: self.spectrum_levels,
             // Not what Auto is trying.
             settings: if self.auto.is_some() {
                 self.saved.settings.clone()
             } else {
-                self.settings.clone()
+                self.prefs.settings.clone()
             },
+            ..self.prefs.clone()
         }
     }
 
@@ -973,29 +891,32 @@ impl App {
 
         // The time bases are in order, the fastest first.
         let scales: Vec<TimeScale> = TimeScale::all().collect();
-        if let Some(at) = scales.iter().position(|s| *s == self.settings.time_scale) {
+        if let Some(at) = scales
+            .iter()
+            .position(|s| *s == self.prefs.settings.time_scale)
+        {
             if pressed(plain, egui::Key::ArrowRight) && at > 0 {
-                self.settings.time_scale = scales[at - 1];
+                self.prefs.settings.time_scale = scales[at - 1];
             }
             if pressed(plain, egui::Key::ArrowLeft) && at + 1 < scales.len() {
-                self.settings.time_scale = scales[at + 1];
+                self.prefs.settings.time_scale = scales[at + 1];
             }
         }
         if pressed(plain, egui::Key::H) {
-            self.histogram_on = !self.histogram_on;
-            if self.histogram_on {
-                self.view = View::Time;
+            self.prefs.histogram_on = !self.prefs.histogram_on;
+            if self.prefs.histogram_on {
+                self.prefs.view = View::Time;
             }
         }
         if pressed(plain, egui::Key::Z) {
-            self.zoom_on = !self.zoom_on;
-            if self.zoom_on {
-                self.view = View::Time;
+            self.prefs.zoom_on = !self.prefs.zoom_on;
+            if self.prefs.zoom_on {
+                self.prefs.view = View::Time;
             }
         }
         for (key, channel) in [egui::Key::Num1, egui::Key::Num2].into_iter().zip(0..) {
             if pressed(plain, key) {
-                let enabled = &mut self.settings.channels[channel].enabled;
+                let enabled = &mut self.prefs.settings.channels[channel].enabled;
                 *enabled = !*enabled;
             }
         }
@@ -1028,7 +949,7 @@ impl App {
         if self.mode == AcquireMode::Stop {
             ui.label(RichText::new("Stopped.").strong().color(WARN_COLOR));
             ui.weak("Press Run to capture.");
-        } else if self.settings.roll() {
+        } else if self.prefs.settings.roll() {
             ui.weak(
                 "Running. At this time base the samples are shown as they come, without a \
                  trigger.",
@@ -1047,7 +968,7 @@ impl App {
         export::save(
             contents,
             extension,
-            self.export_dir.clone(),
+            self.prefs.export_dir.clone(),
             self.saves.0.clone(),
             ctx.clone(),
         );
@@ -1072,7 +993,7 @@ impl App {
             match saved {
                 Ok(Some(path)) => {
                     self.notice = Some(format!("Saved {}", path.display()));
-                    self.export_dir = path.parent().map(PathBuf::from);
+                    self.prefs.export_dir = path.parent().map(PathBuf::from);
                 }
                 Ok(None) => {}
                 Err(message) => self.error = Some(format!("not saved: {message}")),
@@ -1097,7 +1018,7 @@ impl App {
 
     /// The square on the calibration output of the device.
     fn test_signal_controls(&mut self, ui: &mut egui::Ui) {
-        let settings = &mut self.settings;
+        let settings = &mut self.prefs.settings;
         section(ui, "Test signal", None, true, |ui| {
             grid(ui, "test_signal", |ui| {
                 ui.label("Frequency").on_hover_text(
@@ -1117,7 +1038,7 @@ impl App {
 
     /// What the channels of the virtual device get.
     fn signal_controls(&mut self, ui: &mut egui::Ui) {
-        let signals = &mut self.settings.signals;
+        let signals = &mut self.prefs.settings.signals;
         section(ui, "Signal", None, true, |ui| {
             for (idx, signal) in signals.iter_mut().enumerate() {
                 ui.colored_label(CHANNEL_COLORS[idx], format!("Channel {}", idx + 1));
@@ -1200,7 +1121,7 @@ impl App {
     /// What the device can not tell of itself, and what the program and the
     /// device are, for a bug report.
     fn device_controls(&mut self, ui: &mut egui::Ui) {
-        let settings = &mut self.settings;
+        let settings = &mut self.prefs.settings;
         let connected = match &self.link {
             Link::Connected(connected) => Some(connected),
             _ => None,
@@ -1232,8 +1153,8 @@ impl App {
 
     fn channel_controls(&mut self, ui: &mut egui::Ui, idx: usize) {
         let color = CHANNEL_COLORS[idx];
-        let ac_mod = self.settings.ac_mod;
-        let channel = &mut self.settings.channels[idx];
+        let ac_mod = self.prefs.settings.ac_mod;
+        let channel = &mut self.prefs.settings.channels[idx];
         // The scale is told with the probe in it.
         let probe = channel.probe;
         section(
@@ -1295,9 +1216,9 @@ impl App {
     }
 
     fn horizontal_controls(&mut self, ui: &mut egui::Ui) {
-        let settings = &mut self.settings;
-        let (zoom_on, zoom) = (&mut self.zoom_on, &mut self.zoom);
-        let view = &mut self.view;
+        let settings = &mut self.prefs.settings;
+        let (zoom_on, zoom) = (&mut self.prefs.zoom_on, &mut self.prefs.zoom);
+        let view = &mut self.prefs.view;
         section(ui, "Horizontal", None, true, |ui| {
             grid(ui, "horizontal", |ui| {
                 ui.label("Time base");
@@ -1381,7 +1302,7 @@ impl App {
     }
 
     fn trigger_controls(&mut self, ui: &mut egui::Ui) {
-        let settings = &mut self.settings;
+        let settings = &mut self.prefs.settings;
         // Samples that are shown as they come have none.
         let rolls = settings.roll();
         section(ui, "Trigger", None, true, |ui| {
@@ -1453,31 +1374,38 @@ impl App {
     /// captured now: at other settings the traces are elsewhere on the
     /// screen, and mean something else.
     fn keep_retained(&mut self) {
-        let same = self.retain != Retain::Off
+        let same = self.prefs.retain != Retain::Off
             && self
                 .retained_of
                 .as_ref()
                 .is_some_and(|(settings, smooth, math)| {
-                    *settings == self.settings && *smooth == self.smooth && *math == self.math
+                    *settings == self.prefs.settings
+                        && *smooth == self.prefs.smooth
+                        && *math == self.prefs.math
                 });
         if !same {
             self.clear_retained();
-            self.retained_of = (self.retain != Retain::Off)
-                .then(|| (self.settings.clone(), self.smooth, self.math));
+            self.retained_of = (self.prefs.retain != Retain::Off).then(|| {
+                (
+                    self.prefs.settings.clone(),
+                    self.prefs.smooth,
+                    self.prefs.math,
+                )
+            });
         }
     }
 
     /// Whether the histogram of the levels is gathered now: where it is
     /// shown.
     fn gathers(&self) -> bool {
-        self.histogram_on && self.view == View::Time
+        self.prefs.histogram_on && self.prefs.view == View::Time
     }
 
     /// Where on the screen the histogram counts the samples, in divisions
     /// from the left: between the time cursors if they are on.
     fn histogram_window(&self) -> Option<[f32; 2]> {
-        self.cursors_time_on.then(|| {
-            let [a, b] = self.cursors_time.map(|div| div + H_DIVS / 2.0);
+        self.prefs.cursors_time_on.then(|| {
+            let [a, b] = self.prefs.cursors_time.map(|div| div + H_DIVS / 2.0);
             [a.min(b), a.max(b)]
         })
     }
@@ -1485,9 +1413,13 @@ impl App {
     /// Keeps the histogram only as long as it is of what is captured now,
     /// as the retained traces are, and of the same window.
     fn keep_histogram(&mut self) {
-        let of = self
-            .gathers()
-            .then(|| (self.settings.clone(), self.math, self.histogram_window()));
+        let of = self.gathers().then(|| {
+            (
+                self.prefs.settings.clone(),
+                self.prefs.math,
+                self.histogram_window(),
+            )
+        });
         if of != self.histogram_of {
             self.histogram.clear();
             self.histogram_of = of;
@@ -1532,7 +1464,7 @@ impl App {
                     format_math(spread * math.per_div, math.unit),
                 )
             } else {
-                let channel = &self.settings.channels[counts.channel - 1];
+                let channel = &self.prefs.settings.channels[counts.channel - 1];
                 let per_div = channel.volts_per_div();
                 (
                     format!("CH{}", counts.channel),
@@ -1558,7 +1490,7 @@ impl App {
         }
         let options = egui::TextureOptions::LINEAR;
         if self.retained_changed || self.retained_texture.is_none() {
-            let picture = self.retained.image(self.retain_graded);
+            let picture = self.retained.image(self.prefs.retain_graded);
             // Only the legend of the graded picture tells it.
             if let Some(most) = picture.most {
                 self.retained_most = most;
@@ -1579,7 +1511,7 @@ impl App {
 
     fn scope(&mut self, ui: &mut egui::Ui) {
         self.keep_retained();
-        let retained = if self.view == View::Time {
+        let retained = if self.prefs.view == View::Time {
             self.retained_texture(ui.ctx())
         } else {
             None
@@ -1587,18 +1519,18 @@ impl App {
 
         // The settings were changed: what was captured is shown as they
         // have it now.
-        if self.decoded.as_ref() != Some(&self.settings) {
+        if self.decoded.as_ref() != Some(&self.prefs.settings) {
             if let Some(frame) = &self.frame {
-                self.traces = screen::decode(frame, &self.settings);
+                self.traces = screen::decode(frame, &self.prefs.settings);
             }
-            self.decoded = Some(self.settings.clone());
+            self.decoded = Some(self.prefs.settings.clone());
         }
         // A histogram started anew while nothing comes in has what is
         // shown in it.
         if self.gathers() {
             self.keep_histogram();
             if self.histogram.captures() == 0 && self.frame.is_some() {
-                self.add_to_histogram(self.settings.roll());
+                self.add_to_histogram(self.prefs.settings.roll());
             }
         } else {
             self.keep_histogram();
@@ -1607,9 +1539,9 @@ impl App {
         let zoom = self.zoom_shown();
         match (zoom, &self.frame) {
             (Some(zoom), Some(frame)) => {
-                let of = (self.captures, self.settings.clone(), zoom);
+                let of = (self.captures, self.prefs.settings.clone(), zoom);
                 if self.zoom_decoded.as_ref() != Some(&of) {
-                    self.zoom_traces = screen::decode_zoom(frame, &self.settings, Some(zoom));
+                    self.zoom_traces = screen::decode_zoom(frame, &self.prefs.settings, Some(zoom));
                     self.zoom_decoded = Some(of);
                 }
             }
@@ -1619,7 +1551,7 @@ impl App {
             }
         }
 
-        let settings = &self.settings;
+        let settings = &self.prefs.settings;
 
         let mut caption = String::new();
         for (idx, channel) in settings.channels.iter().enumerate() {
@@ -1629,7 +1561,7 @@ impl App {
             }
         }
         caption += &format!("H {}/div", settings.time_scale.label());
-        if self.retain != Retain::Off && self.view == View::Time {
+        if self.prefs.retain != Retain::Off && self.prefs.view == View::Time {
             caption += &format!("    {} retained", self.retained.captures());
         }
 
@@ -1668,17 +1600,17 @@ impl App {
         // views.
         let table = self.readout_table(ui, math.as_ref(), ui.available_width());
         // The spectrum has a second row of its own.
-        let lines = self.readout_lines(&table) + 3 + (self.view == View::Spectrum) as usize;
+        let lines = self.readout_lines(&table) + 3 + (self.prefs.view == View::Spectrum) as usize;
         let readout_height = 24.0 * lines as f32;
         let mut size = ui.available_size();
         size.y = (size.y - readout_height).max(100.0);
 
         self.screen_rect = Some(egui::Rect::from_min_size(ui.cursor().min, size));
         // Coming back to the spectrum starts its mean anew.
-        if self.view != View::Spectrum {
+        if self.prefs.view != View::Spectrum {
             self.spectrum_averaged = None;
         }
-        match self.view {
+        match self.prefs.view {
             View::Xy => self.xy_view(ui, size, state, state_color),
             View::Spectrum => {
                 self.spectrum_view(ui, size, math.as_ref(), state, state_color);
@@ -1708,13 +1640,19 @@ impl App {
                             let half = zoom.half_width(settings.time_scale);
                             [zoom.centre_div - half, zoom.centre_div + half]
                         }),
-                        cursors_time: self.cursors_time_on.then_some(self.cursors_time),
-                        cursors_level: self.cursors_level_on.then_some(self.cursors_level),
-                        smooth: self.smooth,
+                        cursors_time: self
+                            .prefs
+                            .cursors_time_on
+                            .then_some(self.prefs.cursors_time),
+                        cursors_level: self
+                            .prefs
+                            .cursors_level_on
+                            .then_some(self.prefs.cursors_level),
+                        smooth: self.prefs.smooth,
                         retained,
-                        retained_alone: self.retain_graded,
+                        retained_alone: self.prefs.retain_graded,
                         histogram: self.gathers().then_some(&self.histogram),
-                        histogram_log: self.histogram_log,
+                        histogram_log: self.prefs.histogram_log,
                         histogram_label: &histogram_label,
                         caption: &caption,
                         state,
@@ -1733,7 +1671,7 @@ impl App {
 
         if let Some(outer) = self.screen_rect {
             self.rate_badge(ui, outer, state);
-            if retained.is_some() && self.retain_graded {
+            if retained.is_some() && self.prefs.retain_graded {
                 self.graded_legend(ui, outer, &caption);
             }
         }
@@ -1742,7 +1680,7 @@ impl App {
         self.readout(ui, math.as_ref(), &table);
         self.cursor_readout(ui);
         self.analysis_row(ui);
-        if self.view == View::Spectrum {
+        if self.prefs.view == View::Spectrum {
             self.spectrum_row(ui);
         }
     }
@@ -1829,7 +1767,9 @@ impl App {
             -20.0 * decimate::cic_response(order, times, 0.5 / times as f64).log10(),
         );
         let clipped: Vec<usize> = (0..NUM_CHANNELS)
-            .filter(|idx| self.clipped_lately[*idx] > 0 && self.settings.channels[*idx].enabled)
+            .filter(|idx| {
+                self.clipped_lately[*idx] > 0 && self.prefs.settings.channels[*idx].enabled
+            })
             .collect();
         let (text, color, hover) = if !clipped.is_empty() {
             let names: Vec<String> = clipped.iter().map(|idx| format!("CH{}", idx + 1)).collect();
@@ -1837,7 +1777,7 @@ impl App {
                 .iter()
                 .map(|idx| {
                     let channel = &frame.config.scales[*idx];
-                    let probe = self.settings.channels[*idx].probe.factor();
+                    let probe = self.prefs.settings.channels[*idx].probe.factor();
                     format!(
                         "CH{} ±{}",
                         idx + 1,
@@ -1939,7 +1879,7 @@ impl App {
 
     /// The part of the screen the zoom shows, larger.
     fn zoom_view(&mut self, ui: &mut egui::Ui, size: egui::Vec2, zoom: Zoom, offsets: &[Marker]) {
-        let settings = &self.settings;
+        let settings = &self.prefs.settings;
         // Divisions of the zoom from those of the screen and back.
         let ratio = zoom.half_width(settings.time_scale) / (H_DIVS / 2.0);
         let of_screen = |div: f32| (div - zoom.centre_div) / ratio;
@@ -1961,10 +1901,14 @@ impl App {
             time_div: (!settings.roll()).then(|| of_screen(settings.time_offset_div)),
             zoom: None,
             cursors_time: self
+                .prefs
                 .cursors_time_on
-                .then(|| self.cursors_time.map(of_screen)),
-            cursors_level: self.cursors_level_on.then_some(self.cursors_level),
-            smooth: self.smooth,
+                .then(|| self.prefs.cursors_time.map(of_screen)),
+            cursors_level: self
+                .prefs
+                .cursors_level_on
+                .then_some(self.prefs.cursors_level),
+            smooth: self.prefs.smooth,
             retained: None,
             retained_alone: false,
             histogram: None,
@@ -1980,7 +1924,7 @@ impl App {
 
     /// How the samples of a channel, 1 or 2, become volts.
     fn volts_of(&self, channel: usize) -> Volts {
-        let settings = &self.settings.channels[channel - 1];
+        let settings = &self.prefs.settings.channels[channel - 1];
         Volts {
             offset_div: settings.offset_div,
             per_div: settings.volts_per_div(),
@@ -2000,7 +1944,7 @@ impl App {
     fn math_of(&self, traces: &[Trace]) -> Option<Math> {
         let of = |channel: usize| traces.iter().find(|trace| trace.channel == channel);
         analysis::math(
-            self.math,
+            self.prefs.math,
             [(of(1)?, self.volts_of(1)), (of(2)?, self.volts_of(2))],
         )
     }
@@ -2008,30 +1952,30 @@ impl App {
     /// The zoom, if it is shown: in the time view, with a time base faster
     /// than that of the screen.
     fn zoom_shown(&self) -> Option<Zoom> {
-        (self.zoom_on
-            && self.view == View::Time
-            && self.zoom.time_scale.index() < self.settings.time_scale.index())
-        .then_some(self.zoom)
+        (self.prefs.zoom_on
+            && self.prefs.view == View::Time
+            && self.prefs.zoom.time_scale.index() < self.prefs.settings.time_scale.index())
+        .then_some(self.prefs.zoom)
     }
 
     /// The zoom keeps its place in time from the trigger point when the
     /// time base of the screen changes, and a time base faster than it;
     /// and it stays on the screen.
     fn keep_zoom(&mut self) {
-        let screen = self.settings.time_scale;
+        let screen = self.prefs.settings.time_scale;
         if screen != self.zoom_of_scale {
-            let offset = self.settings.time_offset_div;
-            let secs = (self.zoom.centre_div - offset) as f64 * self.zoom_of_scale.secs();
-            self.zoom.centre_div = (secs / screen.secs()) as f32 + offset;
-            if self.zoom.time_scale.index() >= screen.index()
+            let offset = self.prefs.settings.time_offset_div;
+            let secs = (self.prefs.zoom.centre_div - offset) as f64 * self.zoom_of_scale.secs();
+            self.prefs.zoom.centre_div = (secs / screen.secs()) as f32 + offset;
+            if self.prefs.zoom.time_scale.index() >= screen.index()
                 && let Some(faster) = screen.index().checked_sub(1)
             {
-                self.zoom.time_scale = TimeScale::from_index(faster).unwrap_or(screen);
+                self.prefs.zoom.time_scale = TimeScale::from_index(faster).unwrap_or(screen);
             }
             self.zoom_of_scale = screen;
         }
-        let limit = (H_DIVS / 2.0 - self.zoom.half_width(screen)).max(0.0);
-        self.zoom.centre_div = self.zoom.centre_div.clamp(-limit, limit);
+        let limit = (H_DIVS / 2.0 - self.prefs.zoom.half_width(screen)).max(0.0);
+        self.prefs.zoom.centre_div = self.prefs.zoom.centre_div.clamp(-limit, limit);
     }
 
     /// What was dragged on a screen, in divisions of the screen: `to_screen`
@@ -2039,22 +1983,22 @@ impl App {
     /// it to the worker.
     fn screen_action(&mut self, action: ScreenAction, to_screen: impl Fn(f32) -> f32) {
         if let Some((channel, div)) = action.channel_offset {
-            self.settings.channels[channel - 1].offset_div = div;
+            self.prefs.settings.channels[channel - 1].offset_div = div;
         }
         if let Some(div) = action.trigger_level {
-            self.settings.trigger_level_div = div;
+            self.prefs.settings.trigger_level_div = div;
         }
         if let Some(div) = action.time_div {
-            self.settings.time_offset_div = to_screen(div).clamp(-H_DIVS / 2.0, H_DIVS / 2.0);
+            self.prefs.settings.time_offset_div = to_screen(div).clamp(-H_DIVS / 2.0, H_DIVS / 2.0);
         }
         if let Some(div) = action.zoom_centre {
-            self.zoom.centre_div = div;
+            self.prefs.zoom.centre_div = div;
         }
         if let Some((idx, div)) = action.cursor_time {
-            self.cursors_time[idx] = to_screen(div);
+            self.prefs.cursors_time[idx] = to_screen(div);
         }
         if let Some((idx, div)) = action.cursor_level {
-            self.cursors_level[idx] = div;
+            self.prefs.cursors_level[idx] = div;
         }
     }
 
@@ -2065,11 +2009,12 @@ impl App {
         const DIVS: usize = 10;
         let mut lines = Vec::new();
         if let (Some(x), Some(y)) = (self.trace_of(1), self.trace_of(2)) {
-            let (x, y) = if self.smooth && !x.curve.is_empty() && x.curve.len() == y.curve.len() {
-                (&x.curve, &y.curve)
-            } else {
-                (&x.divs, &y.divs)
-            };
+            let (x, y) =
+                if self.prefs.smooth && !x.curve.is_empty() && x.curve.len() == y.curve.len() {
+                    (&x.curve, &y.curve)
+                } else {
+                    (&x.divs, &y.divs)
+                };
             lines.push(GraphLine {
                 color: CHANNEL_COLORS[1],
                 points: x
@@ -2080,7 +2025,7 @@ impl App {
             });
         }
         let scale = |idx: usize| {
-            let channel = &self.settings.channels[idx];
+            let channel = &self.prefs.settings.channels[idx];
             format_scale(channel.scale, channel.probe)
         };
         let caption = format!("X CH1 {}/div    Y CH2 {}/div", scale(0), scale(1));
@@ -2120,8 +2065,8 @@ impl App {
         state: &str,
         state_color: Color32,
     ) {
-        let db_per_div = self.spectrum_db_per_div;
-        let window = self.spectrum_window;
+        let db_per_div = self.prefs.spectrum_db_per_div;
+        let window = self.prefs.spectrum_window;
 
         // Out of `self` while `source` has the traces of it.
         let mut average = std::mem::take(&mut self.spectrum_average);
@@ -2140,36 +2085,49 @@ impl App {
                 .or_else(|| self.traces.first())?;
             Some((trace, self.volts_of(trace.channel).per_div, "V"))
         });
-        let time_scale = self.settings.time_scale.secs();
-        let points = self.spectrum_points;
+        let time_scale = self.prefs.settings.time_scale.secs();
+        let points = self.prefs.spectrum_points;
         let of_capture = |(trace, per_div, _): (&Trace, f32, &str)| {
             let values: Vec<f32> = trace.whole.iter().map(|div| div * per_div).collect();
             analysis::spectrum_of_pieces(
                 &values,
                 trace.per_div as f64 / time_scale,
                 points,
-                self.spectrum_window,
+                self.prefs.spectrum_window,
             )
         };
         let spectrum = if self.spectrum_captures <= 1 {
             average.clear();
             averaged = None;
-            let made_of = (self.captures, self.spectrum_of, self.math, points, window);
+            let made_of = (
+                self.captures,
+                self.spectrum_of,
+                self.prefs.math,
+                points,
+                window,
+            );
             match kept.take() {
-                Some(((of, settings), spectrum)) if of == made_of && settings == self.settings => {
+                Some(((of, settings), spectrum))
+                    if of == made_of && settings == self.prefs.settings =>
+                {
                     kept = Some(((of, settings), spectrum.clone()));
                     spectrum
                 }
                 _ => {
                     let spectrum = source.and_then(of_capture);
-                    kept = Some(((made_of, self.settings.clone()), spectrum.clone()));
+                    kept = Some(((made_of, self.prefs.settings.clone()), spectrum.clone()));
                     spectrum
                 }
             }
         } else if let Some(source) = source {
             // Each capture that is drawn goes into the mean once. It starts
             // anew only when it would be of something else.
-            let made_of = (source.0.channel, source.1.to_bits(), self.math, window);
+            let made_of = (
+                source.0.channel,
+                source.1.to_bits(),
+                self.prefs.math,
+                window,
+            );
             let (last, last_made_of) = averaged.unzip();
             let new = last != Some(self.captures);
             let other = last_made_of != Some(made_of);
@@ -2217,6 +2175,7 @@ impl App {
             let full =
                 20.0 * (V_DIVS / 2.0 * per_div * std::f32::consts::FRAC_1_SQRT_2).log10() + shift;
             let top = self
+                .prefs
                 .spectrum_ref
                 .unwrap_or((full / db_per_div).ceil() * db_per_div);
             drawn_top = Some(top);
@@ -2273,8 +2232,11 @@ impl App {
                 mark = Some([x_of(frequency), y_of(level)]);
             }
             graph = Some((span, bottom));
-            if self.cursors_time_on {
-                let places = self.spectrum_markers.unwrap_or([span / 4.0, span / 2.0]);
+            if self.prefs.cursors_time_on {
+                let places = self
+                    .prefs
+                    .spectrum_markers
+                    .unwrap_or([span / 4.0, span / 2.0]);
                 // A marker holds onto the highest level within a few
                 // points of it, of those that are drawn there.
                 let bins = span / spectrum.step;
@@ -2288,8 +2250,9 @@ impl App {
                 }
                 markers = Some(places.map(|place| x_of(place.min(span))));
             }
-            if self.cursors_level_on {
+            if self.prefs.cursors_level_on {
                 let levels = self
+                    .prefs
                     .spectrum_levels
                     .unwrap_or([top - 2.0 * db_per_div, top - 5.0 * db_per_div]);
                 cursors_level = Some(levels.map(|level| (level - bottom) / db_per_div));
@@ -2297,13 +2260,16 @@ impl App {
             let made_of = (
                 trace.channel,
                 per_div.to_bits(),
-                self.math,
+                self.prefs.math,
                 self.spectrum_captures,
                 points,
                 span.to_bits(),
                 window,
-                self.cursors_time_on
-                    .then(|| self.spectrum_markers.map(|places| places.map(f64::to_bits))),
+                self.prefs.cursors_time_on.then(|| {
+                    self.prefs
+                        .spectrum_markers
+                        .map(|places| places.map(f64::to_bits))
+                }),
             );
             peak = Some((db, shift, made_of, highest));
         }
@@ -2318,7 +2284,7 @@ impl App {
         // Told as the measurements are, three times a second: the mark on
         // the graph stays with the line drawn.
         let told = peak.and_then(|(db, shift, made_of, peak)| {
-            let of = (self.captures, self.settings.clone(), made_of);
+            let of = (self.captures, self.prefs.settings.clone(), made_of);
             if self.peak_readout_of.as_ref() != Some(&of) {
                 if self
                     .peak_readout_of
@@ -2343,7 +2309,8 @@ impl App {
             }
             let values = self.peak_readout.row(made_of.0)?;
             let reads = |at: usize| {
-                self.cursors_time_on
+                self.prefs
+                    .cursors_time_on
                     .then_some((values[at]?, values[at + 1]? + shift as f64))
             };
             self.spectrum_marks.markers = [reads(2), reads(4)];
@@ -2384,7 +2351,7 @@ impl App {
         }
         self.spectrum_marks.levels = cursors_level.and_then(|_| {
             let (_, bottom) = graph?;
-            Some(self.spectrum_levels.unwrap_or([
+            Some(self.prefs.spectrum_levels.unwrap_or([
                 bottom + (V_DIVS - 2.0) * db_per_div,
                 bottom + (V_DIVS - 5.0) * db_per_div,
             ]))
@@ -2393,17 +2360,20 @@ impl App {
         // is shown.
         if let Some((span, bottom)) = graph {
             if let Some((idx, div)) = action.marker {
-                let mut places = self.spectrum_markers.unwrap_or([span / 4.0, span / 2.0]);
+                let mut places = self
+                    .prefs
+                    .spectrum_markers
+                    .unwrap_or([span / 4.0, span / 2.0]);
                 places[idx] = div as f64 / H_DIVS as f64 * span;
-                self.spectrum_markers = Some(places);
+                self.prefs.spectrum_markers = Some(places);
             }
             if let Some((idx, div)) = action.cursor_level {
-                let mut levels = self.spectrum_levels.unwrap_or([
+                let mut levels = self.prefs.spectrum_levels.unwrap_or([
                     bottom + (V_DIVS - 2.0) * db_per_div,
                     bottom + (V_DIVS - 5.0) * db_per_div,
                 ]);
                 levels[idx] = bottom + div * db_per_div;
-                self.spectrum_levels = Some(levels);
+                self.prefs.spectrum_levels = Some(levels);
             }
         }
         // The levels are dragged in steps of a division, from where they
@@ -2411,10 +2381,10 @@ impl App {
         match action.levels {
             Some(Some(divs)) => {
                 let from = *self.spectrum_drag_from.get_or_insert(self.spectrum_top);
-                self.spectrum_ref = Some(from - divs.round() * db_per_div);
+                self.prefs.spectrum_ref = Some(from - divs.round() * db_per_div);
             }
             Some(None) => {
-                self.spectrum_ref = None;
+                self.prefs.spectrum_ref = None;
                 self.spectrum_drag_from = None;
             }
             None => self.spectrum_drag_from = None,
@@ -2426,7 +2396,10 @@ impl App {
     /// one chosen, of anything else in dB of one of it.
     fn db_of(&self, unit: &str) -> (&'static str, f32) {
         if unit == "V" {
-            (self.db_unit.label(), self.db_unit.of_dbv() as f32)
+            (
+                self.prefs.db_unit.label(),
+                self.prefs.db_unit.of_dbv() as f32,
+            )
         } else {
             ("dB", 0.0)
         }
@@ -2437,24 +2410,28 @@ impl App {
         ui.horizontal(|ui| {
             ui.label("Window");
             egui::ComboBox::from_id_salt("spectrum_window")
-                .selected_text(self.spectrum_window.label())
+                .selected_text(self.prefs.spectrum_window.label())
                 .show_ui(ui, |ui| {
                     for window in analysis::Window::ALL {
-                        ui.selectable_value(&mut self.spectrum_window, window, window.label())
-                            .on_hover_text(window.hint());
+                        ui.selectable_value(
+                            &mut self.prefs.spectrum_window,
+                            window,
+                            window.label(),
+                        )
+                        .on_hover_text(window.hint());
                     }
                 })
                 .response
-                .on_hover_text(self.spectrum_window.hint());
+                .on_hover_text(self.prefs.spectrum_window.hint());
             ui.separator();
             ui.label("Scale");
             egui::ComboBox::from_id_salt("spectrum_db_per_div")
                 .width(64.0)
-                .selected_text(format!("{} dB/div", self.spectrum_db_per_div))
+                .selected_text(format!("{} dB/div", self.prefs.spectrum_db_per_div))
                 .show_ui(ui, |ui| {
                     for db in SPECTRUM_DB_PER_DIV {
                         ui.selectable_value(
-                            &mut self.spectrum_db_per_div,
+                            &mut self.prefs.spectrum_db_per_div,
                             db,
                             format!("{db} dB/div"),
                         );
@@ -2465,12 +2442,12 @@ impl App {
                         screen takes below it. Drag the levels on the left of the graph to \
                         move them; a double click there is Auto.";
             ui.label("Top").on_hover_text(hint);
-            let mut auto = self.spectrum_ref.is_none();
+            let mut auto = self.prefs.spectrum_ref.is_none();
             if ui.checkbox(&mut auto, "Auto").on_hover_text(hint).changed() {
-                self.spectrum_ref = (!auto).then_some(self.spectrum_top);
+                self.prefs.spectrum_ref = (!auto).then_some(self.spectrum_top);
             }
-            if let Some(top) = &mut self.spectrum_ref {
-                let step = self.spectrum_db_per_div as f64;
+            if let Some(top) = &mut self.prefs.spectrum_ref {
+                let step = self.prefs.spectrum_db_per_div as f64;
                 ui.add(
                     egui::DragValue::new(top)
                         .speed(step / 4.0)
@@ -2484,10 +2461,10 @@ impl App {
             ui.label("Unit");
             egui::ComboBox::from_id_salt("db_unit")
                 .width(56.0)
-                .selected_text(self.db_unit.label())
+                .selected_text(self.prefs.db_unit.label())
                 .show_ui(ui, |ui| {
                     for unit in DbUnit::ALL {
-                        ui.selectable_value(&mut self.db_unit, unit, unit.label())
+                        ui.selectable_value(&mut self.prefs.db_unit, unit, unit.label())
                             .on_hover_text(db_unit_hint(unit));
                     }
                 })
@@ -2501,13 +2478,15 @@ impl App {
 
     /// The span chosen, if it is below `nyquist`: else all is shown.
     fn span_below(&self, nyquist: f64) -> Option<u32> {
-        self.spectrum_span.filter(|&span| (span as f64) < nyquist)
+        self.prefs
+            .spectrum_span
+            .filter(|&span| (span as f64) < nyquist)
     }
 
     /// The choice of the span of the spectrum, of those that fit the rate
     /// of the time base.
     fn span_choice(&mut self, ui: &mut egui::Ui) {
-        let nyquist = self.settings.sampling().rate as f64 / 2.0;
+        let nyquist = self.prefs.settings.sampling().rate as f64 / 2.0;
         let label =
             |span: Option<u32>| span.map_or("Full".to_owned(), |hz| format_si(hz as f64, "Hz"));
         ui.label("Span").on_hover_text(SPECTRUM_SPAN_HINT);
@@ -2515,14 +2494,18 @@ impl App {
             .width(72.0)
             .selected_text(label(self.span_below(nyquist)))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.spectrum_span, None, label(None));
+                ui.selectable_value(&mut self.prefs.spectrum_span, None, label(None));
                 // Less than a hundredth of the rate is a few levels of it.
                 for span in SPECTRUM_SPANS
                     .into_iter()
                     .filter(|&span| (span as f64) < nyquist && span as f64 >= nyquist / 100.0)
                     .rev()
                 {
-                    ui.selectable_value(&mut self.spectrum_span, Some(span), label(Some(span)));
+                    ui.selectable_value(
+                        &mut self.prefs.spectrum_span,
+                        Some(span),
+                        label(Some(span)),
+                    );
                 }
             })
             .response
@@ -2533,23 +2516,23 @@ impl App {
     fn analysis_row(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label("View");
-            ui.selectable_value(&mut self.view, View::Time, "Time");
-            ui.selectable_value(&mut self.view, View::Xy, "XY")
+            ui.selectable_value(&mut self.prefs.view, View::Time, "Time");
+            ui.selectable_value(&mut self.prefs.view, View::Xy, "XY")
                 .on_hover_text("Channel 2 over channel 1.");
-            ui.selectable_value(&mut self.view, View::Spectrum, "Spectrum")
+            ui.selectable_value(&mut self.prefs.view, View::Spectrum, "Spectrum")
                 .on_hover_text("The levels of the frequencies in the capture.");
 
             // The math trace needs both channels: what it is set to is kept
             // for when they are on.
-            let both = self.settings.enabled_channels().len() == NUM_CHANNELS;
+            let both = self.prefs.settings.enabled_channels().len() == NUM_CHANNELS;
             if both {
                 ui.separator();
                 ui.label(RichText::new("Math").color(screen::MATH_COLOR));
                 egui::ComboBox::from_id_salt("math")
-                    .selected_text(self.math.label())
+                    .selected_text(self.prefs.math.label())
                     .show_ui(ui, |ui| {
                         for op in MathOp::ALL {
-                            ui.selectable_value(&mut self.math, op, op.label());
+                            ui.selectable_value(&mut self.prefs.math, op, op.label());
                         }
                     })
                     .response
@@ -2559,16 +2542,17 @@ impl App {
                     );
             }
 
-            if self.view == View::Spectrum {
+            if self.prefs.view == View::Spectrum {
                 // Of what there is. With one choice the caption of the graph
                 // tells what it is of.
                 let mut of: Vec<(usize, String)> = self
+                    .prefs
                     .settings
                     .enabled_channels()
                     .into_iter()
                     .map(|channel| (channel, format!("CH{channel}")))
                     .collect();
-                if both && self.math != MathOp::Off {
+                if both && self.prefs.math != MathOp::Off {
                     of.push((MATH_CHANNEL, "Math".to_owned()));
                 }
                 if of.len() > 1 {
@@ -2582,11 +2566,11 @@ impl App {
                 ui.label("Points").on_hover_text(SPECTRUM_POINTS_HINT);
                 egui::ComboBox::from_id_salt("spectrum_points")
                     .width(56.0)
-                    .selected_text(self.spectrum_points.to_string())
+                    .selected_text(self.prefs.spectrum_points.to_string())
                     .show_ui(ui, |ui| {
                         for points in SPECTRUM_POINTS {
                             ui.selectable_value(
-                                &mut self.spectrum_points,
+                                &mut self.prefs.spectrum_points,
                                 points,
                                 points.to_string(),
                             );
@@ -2621,28 +2605,29 @@ impl App {
     fn cursor_readout(&mut self, ui: &mut egui::Ui) {
         let name = |text: &str| RichText::new(text).color(screen::CURSOR_COLOR);
 
-        let spectrum = self.view == View::Spectrum;
+        let spectrum = self.prefs.view == View::Spectrum;
         ui.horizontal(|ui| {
             if spectrum {
-                ui.checkbox(&mut self.cursors_time_on, name("Markers"))
+                ui.checkbox(&mut self.prefs.cursors_time_on, name("Markers"))
                     .on_hover_text(
                         "Two markers to drag along the spectrum. Each reads the frequency and \
                          the level of the highest point within a few points of it: it holds \
                          onto a peak it is near.",
                     );
-                if self.cursors_time_on {
+                if self.prefs.cursors_time_on {
                     self.marker_readout(ui);
                 }
             } else {
-                ui.checkbox(&mut self.cursors_time_on, name("Time cursors"))
+                ui.checkbox(&mut self.prefs.cursors_time_on, name("Time cursors"))
                     .on_hover_text(
                         "Two cursors to drag on the screen. Times are from the trigger point.",
                     );
             }
-            if self.cursors_time_on && !spectrum {
-                let secs_per_div = self.settings.time_scale.secs();
-                let time = |div: f32| (div - self.settings.time_offset_div) as f64 * secs_per_div;
-                let [x1, x2] = self.cursors_time.map(time);
+            if self.prefs.cursors_time_on && !spectrum {
+                let secs_per_div = self.prefs.settings.time_scale.secs();
+                let time =
+                    |div: f32| (div - self.prefs.settings.time_offset_div) as f64 * secs_per_div;
+                let [x1, x2] = self.prefs.cursors_time.map(time);
                 ui.label(format!("X1 {}", format_si(x1, "s")));
                 ui.separator();
                 ui.label(format!("X2 {}", format_si(x2, "s")));
@@ -2657,13 +2642,13 @@ impl App {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.checkbox(&mut self.smooth, "Smooth").on_hover_text(
+                ui.checkbox(&mut self.prefs.smooth, "Smooth").on_hover_text(
                     "At the fastest time bases the samples are far apart. This draws the \
                      curve sin(x)/x interpolation puts through them, not straight lines.",
                 );
-                if self.view == View::Time {
+                if self.prefs.view == View::Time {
                     ui.separator();
-                    ui.checkbox(&mut self.histogram_on, "Histogram")
+                    ui.checkbox(&mut self.prefs.histogram_on, "Histogram")
                         .on_hover_text(
                             "How often each trace is at each level, as bars over the last \
                              division, gathered over the captures until Clear or a change of \
@@ -2671,22 +2656,23 @@ impl App {
                              the trigger is to be. Of what is between the time cursors if \
                              they are on. With the mean and the standard deviation. (H)",
                         );
-                    if self.histogram_on {
-                        ui.checkbox(&mut self.histogram_log, "Log").on_hover_text(
-                            "Bars by the logarithm of how often, five decades of it: the \
+                    if self.prefs.histogram_on {
+                        ui.checkbox(&mut self.prefs.histogram_log, "Log")
+                            .on_hover_text(
+                                "Bars by the logarithm of how often, five decades of it: the \
                              rare levels next to the common ones.",
-                        );
+                            );
                     }
                 }
                 ui.separator();
-                let clears = self.retain != Retain::Off || self.gathers();
+                let clears = self.prefs.retain != Retain::Off || self.gathers();
                 if clears && ui.button("Clear").clicked() {
                     self.clear_retained();
                     self.histogram.clear();
                 }
-                if self.retain != Retain::Off
+                if self.prefs.retain != Retain::Off
                     && ui
-                        .checkbox(&mut self.retain_graded, "Graded")
+                        .checkbox(&mut self.prefs.retain_graded, "Graded")
                         .on_hover_text(
                             "Shows the retained traces in colours for how often they pass \
                              a place, violet where one did to red where most do, in \
@@ -2699,11 +2685,11 @@ impl App {
                     self.retained_changed = true;
                 }
                 egui::ComboBox::from_id_salt("retain")
-                    .selected_text(self.retain.label())
+                    .selected_text(self.prefs.retain.label())
                     .width(48.0)
                     .show_ui(ui, |ui| {
                         for retain in Retain::ALL {
-                            ui.selectable_value(&mut self.retain, retain, retain.label());
+                            ui.selectable_value(&mut self.prefs.retain, retain, retain.label());
                         }
                     })
                     .response
@@ -2719,10 +2705,10 @@ impl App {
 
         ui.horizontal(|ui| {
             if spectrum {
-                ui.checkbox(&mut self.cursors_level_on, name("Level cursors"))
+                ui.checkbox(&mut self.prefs.cursors_level_on, name("Level cursors"))
                     .on_hover_text("Two cursors to drag on the spectrum, read in its unit.");
                 let marks = &self.spectrum_marks;
-                if self.cursors_level_on
+                if self.prefs.cursors_level_on
                     && let Some([y1, y2]) = marks.levels
                 {
                     ui.label(format!("Y1 {y1:.1} {}", marks.unit));
@@ -2732,14 +2718,14 @@ impl App {
                     ui.label(format!("ΔY {:.1} dB", y2 - y1));
                 }
             } else {
-                ui.checkbox(&mut self.cursors_level_on, name("Voltage cursors"))
+                ui.checkbox(&mut self.prefs.cursors_level_on, name("Voltage cursors"))
                     .on_hover_text(
                         "Two cursors to drag on the screen, read in the scale of each channel.",
                     );
             }
-            if self.cursors_level_on && !spectrum {
-                let [y1, y2] = self.cursors_level;
-                for (idx, channel) in self.settings.channels.iter().enumerate() {
+            if self.prefs.cursors_level_on && !spectrum {
+                let [y1, y2] = self.prefs.cursors_level;
+                for (idx, channel) in self.prefs.settings.channels.iter().enumerate() {
                     if !channel.enabled {
                         continue;
                     }
@@ -2766,7 +2752,7 @@ impl App {
     /// Adds the measurements of a capture that is new, or of the last one
     /// at settings that are, to what is shown.
     fn measure(&mut self, ctx: &egui::Context, math: Option<&Math>) {
-        let of = (self.captures, self.settings.clone(), self.math);
+        let of = (self.captures, self.prefs.settings.clone(), self.prefs.math);
         if self.readout_of.as_ref() != Some(&of) {
             if self
                 .readout_of
@@ -2806,8 +2792,8 @@ impl App {
             rows.push((MATH_CHANNEL, values));
         }
         for trace in &self.traces {
-            let secs_per_sample = self.settings.time_scale.secs() / trace.per_div as f64;
-            let channel = &self.settings.channels[trace.channel - 1];
+            let secs_per_sample = self.prefs.settings.time_scale.secs() / trace.per_div as f64;
+            let channel = &self.prefs.settings.channels[trace.channel - 1];
             let volts_per_div = channel.volts_per_div();
             let volts = |div: f32| (div - channel.offset_div) * volts_per_div;
             let Some(mut values) = min_max_mean(trace, channel.offset_div, volts_per_div) else {
@@ -2818,7 +2804,7 @@ impl App {
             let ac_rms = measure::ac_rms(&trace.divs, cycles.as_ref(), volts);
             // Of the curve where it is drawn: an edge of few samples is
             // more of it than of them.
-            let edges = if self.smooth && !trace.curve.is_empty() {
+            let edges = if self.prefs.smooth && !trace.curve.is_empty() {
                 let step = trace.curve_step as f32;
                 let edges = measure::edges(&trace.curve);
                 measure::Edges {
@@ -2833,7 +2819,8 @@ impl App {
             let distortion = cycles
                 .as_ref()
                 .filter(|_| {
-                    self.measures
+                    self.prefs
+                        .measures
                         .iter()
                         .any(|measure| matches!(measure, Measure::Thd | Measure::ThdN))
                 })
@@ -2895,6 +2882,7 @@ impl App {
             }
         });
         let columns: Vec<f32> = self
+            .prefs
             .measures
             .iter()
             .map(|&measure| {
@@ -2946,7 +2934,7 @@ impl App {
         table: &'a ReadoutTable,
         block: &std::ops::Range<usize>,
     ) -> impl Iterator<Item = usize> + 'a {
-        let math = self.measures[block.clone()]
+        let math = self.prefs.measures[block.clone()]
             .iter()
             .any(|measure| MATH_MEASURES.contains(measure));
         table
@@ -3002,7 +2990,7 @@ impl App {
             ui.horizontal(|ui| {
                 label(ui, "", weak);
                 for idx in block.clone() {
-                    let measure = self.measures[idx];
+                    let measure = self.prefs.measures[idx];
                     cell(ui, table.columns[idx], measure.label(), weak)
                         .on_hover_text(measure.hint());
                 }
@@ -3015,15 +3003,15 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     if row == MATH_CHANNEL {
-                        label(ui, "M", screen::MATH_COLOR).on_hover_text(self.math.label());
+                        label(ui, "M", screen::MATH_COLOR).on_hover_text(self.prefs.math.label());
                     } else {
                         label(ui, &format!("CH{row}"), CHANNEL_COLORS[row - 1]);
                     }
                     let secs_per_sample = self.trace_of(row).map_or(1.0, |trace| {
-                        self.settings.time_scale.secs() / trace.per_div as f64
+                        self.prefs.settings.time_scale.secs() / trace.per_div as f64
                     });
                     for idx in block.clone() {
-                        let measure = self.measures[idx];
+                        let measure = self.prefs.measures[idx];
                         let width = table.columns[idx];
                         if row == MATH_CHANNEL {
                             // Of the math trace, only its levels.
@@ -3103,8 +3091,8 @@ impl App {
             Measure::Rms => volts(MEASURE_RMS),
             Measure::AcRms => volts(MEASURE_AC_RMS),
             Measure::Level => values[MEASURE_AC_RMS]
-                .and_then(|volts| self.db_unit.level(volts))
-                .map(|level| format!("{level:.1} {}", self.db_unit.label())),
+                .and_then(|volts| self.prefs.db_unit.level(volts))
+                .map(|level| format!("{level:.1} {}", self.prefs.db_unit.label())),
             // Of the mean period: the mean of frequencies is not the
             // frequency of it.
             Measure::Freq => period.map(|period| format_si(1.0 / period, "Hz")),
@@ -3149,19 +3137,19 @@ impl App {
     fn measure_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Measure", |ui| {
             for measure in Measure::ALL {
-                let mut on = self.measures.contains(&measure);
+                let mut on = self.prefs.measures.contains(&measure);
                 if ui
                     .checkbox(&mut on, measure.label())
                     .on_hover_text(measure.hint())
                     .changed()
                 {
-                    self.measures = Measure::ALL
+                    self.prefs.measures = Measure::ALL
                         .into_iter()
                         .filter(|of| {
                             if *of == measure {
                                 on
                             } else {
-                                self.measures.contains(of)
+                                self.prefs.measures.contains(of)
                             }
                         })
                         .collect();
@@ -3170,7 +3158,7 @@ impl App {
             ui.separator();
             ui.label("Level in");
             for unit in DbUnit::ALL {
-                ui.radio_value(&mut self.db_unit, unit, unit.label())
+                ui.radio_value(&mut self.prefs.db_unit, unit, unit.label())
                     .on_hover_text(db_unit_hint(unit));
             }
         })

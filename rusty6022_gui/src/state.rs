@@ -59,7 +59,8 @@ pub struct State {
     /// and what a level in decibels is of.
     pub measures: Vec<Measure>,
     pub db_unit: DbUnit,
-    /// The part of the screen shown larger below it.
+    /// The part of the screen shown larger below it, and what it shows:
+    /// kept also where there is no zoom.
     pub zoom_on: bool,
     pub zoom: Zoom,
     /// The curve of sin(x)/x between the samples.
@@ -70,7 +71,7 @@ pub struct State {
     /// The retained traces in colours for how often they pass.
     pub retain_graded: bool,
     /// The histogram of the levels, and whether by its logarithm.
-    pub histogram: bool,
+    pub histogram_on: bool,
     pub histogram_log: bool,
     /// What the screen shows of a capture, and what is computed of it.
     pub view: View,
@@ -78,7 +79,8 @@ pub struct State {
     /// Of how many samples the pieces are that a spectrum is the mean of.
     pub spectrum_points: usize,
     /// Up to what frequency the spectrum is shown, in Hz: `None` for half
-    /// the sample rate.
+    /// the sample rate. Kept as chosen when that is not below half the
+    /// rate, for when it is again.
     pub spectrum_span: Option<u32>,
     /// What the samples of the spectrum are weighted with, its decibels to
     /// the division, and the level at its top if it is set, not found.
@@ -112,7 +114,7 @@ impl Default for State {
             export_dir: None,
             retain: Retain::default(),
             retain_graded: false,
-            histogram: false,
+            histogram_on: false,
             // The rare levels between the common ones are what counts for
             // the trigger.
             histogram_log: true,
@@ -310,7 +312,7 @@ impl State {
                 "export_dir" if !value.is_empty() => state.export_dir = Some(PathBuf::from(value)),
                 "retain" => state.retain = Retain::from_name(value).unwrap_or(state.retain),
                 "retain_graded" => state.retain_graded = value == "true",
-                "histogram" => state.histogram = value == "true",
+                "histogram" => state.histogram_on = value == "true",
                 "histogram_log" => state.histogram_log = value == "true",
                 "view" => state.view = View::from_name(value).unwrap_or(state.view),
                 "math" => state.math = MathOp::from_name(value).unwrap_or(state.math),
@@ -400,7 +402,7 @@ impl State {
         }
         text += &format!("retain={}\n", self.retain.name());
         text += &format!("retain_graded={}\n", self.retain_graded);
-        text += &format!("histogram={}\n", self.histogram);
+        text += &format!("histogram={}\n", self.histogram_on);
         text += &format!("histogram_log={}\n", self.histogram_log);
         text += &format!("view={}\n", self.view.name());
         text += &format!("math={}\n", self.math.name());
@@ -516,7 +518,7 @@ mod tests {
             export_dir: Some(PathBuf::from("/home/user/my captures=1")),
             retain: Retain::Secs5,
             retain_graded: true,
-            histogram: true,
+            histogram_on: true,
             histogram_log: true,
             view: View::Spectrum,
             math: MathOp::SubReverse,

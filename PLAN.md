@@ -1116,7 +1116,7 @@ move what it draws.
       `protocol::high_speed`. `Hantek6022::set_sample_rate` is `rate_of`
       again. `ROLL_READ_MOST` stays: it is how the worker reads, not what
       the device is.
-- [ ] 8. What is remembered is in `State`, again in the fields of `App`,
+- [x] 8. What is remembered is in `State`, again in the fields of `App`,
       copied in `App::new` and back in `App::state`, and in `from_text`,
       `to_text` and the test: one more of it is seven places. `App` holds
       the one struct, as `prefs`: three places.
