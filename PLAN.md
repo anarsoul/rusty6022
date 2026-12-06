@@ -1141,6 +1141,33 @@ Its user said to move them: nothing else uses the library.
       `settings.rs` gives both by the names they had. `probe.rs` keeps its
       mean of one block.
 
+### What a second reading found
+
+A review of the commits of this section before they were pushed. Each is
+put right in the commit that brought it.
+
+- [x] 12. Of 2: `request` ended with the `Timeout` of `cancel` before it
+      told the device anything, so the stop of `Drop` and of the worker's
+      `fail` never arrived and the device went on sampling; and `fail`,
+      which takes a stop that is refused for a device that left, got a
+      `Timeout` that says nothing of it. The request is sent whatever
+      `cancel` said: its error tells whether the device is there, and the
+      `Timeout` of `cancel` is what is left if it has none. A second of
+      nothing was the end at once: the transfers are taken back once more
+      and get another second.
+      Not tried, but that `probe` reads as before: it takes a device,
+      and a system, that keeps a transfer.
+- [x] 13. Of 4: the blocks counted as short in a row are counted over a
+      stop and other settings. A new `Acquire` begins the count again.
+- [x] 14. Of 3: the hook of `report.rs` says `Rusty6022 stopped` of every
+      panic, in a box on Windows, and the window says the program is to be
+      started again. A panic of the worker's thread is written to the log
+      and not shown: the window tells of it. AGENTS.md and the README say
+      so.
+- [x] 15. Of 11: `Acquisition::label` and `Slope::label` are the words of
+      the controls, and the library has no UI. They are in `settings.rs`
+      again, as a trait the two have.
+
 ### Not done
 
 - Auto finds the scales in a block at 1 ms/div, 20 ms: of a signal slower
