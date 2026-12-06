@@ -789,3 +789,46 @@ frequency, and the level of the spectrum there.
 - [x] 5. Tried on the device, the PDM at 30 MS/s: put a little off the
       lines of the bit rate, they read 4.000 and 8.000 MHz; one dragged
       towards 12 MHz reads 12.00. A cursor of levels dragged.
+
+## The histogram of the levels
+
+How often the trace of each channel is at each level, as bars from the
+right edge of the screen into its last division: next to the marker of the
+trigger level, where it shows which levels a signal has, and between which
+the trigger is to be. OpenHantek6022 has it of the last capture alone; the
+scopes of Keysight, Tektronix and others gather it over the captures until
+it is cleared, in a window of the screen, with a linear or a logarithmic
+scale, and tell its mean and spread. At 100 ns/div a capture has 30
+samples on the screen: of one alone a histogram is noise.
+
+- [ ] 1. `histogram.rs`: `Histogram`, the counts of the samples of a trace
+      in fine bins over the height of the screen, 400 to the division,
+      what is off the screen left out; how many captures, and the sum and
+      the sum of the squares of the values, for the mean and the spread.
+      Bars from it for so many rows of points: samples of `Sample` are of
+      the steps of the ADC, at 20 mV/div a fifth of a division apart, and
+      bars of a fixed height would be empty between them, a comb. So where
+      the levels taken are few, no more than half the rows, a bar for each,
+      from halfway to the level below to halfway to the one above; where
+      they are many, as `Hi-res` makes them, a bar for each two rows.
+      Tests: levels of the ADC, a ramp, what is off the screen, the mean
+      and the spread, the log scale.
+- [ ] 2. Gathered of each capture shown, of the samples on the screen, or
+      between the time cursors if they are on: the window of the scopes,
+      without one of its own. A change of the settings, of the math, or of
+      a cursor that bounds it starts it anew, and so does `Clear`. Samples
+      that roll are the same ones again further left: of them, the last
+      capture alone.
+- [ ] 3. On the screen of `Time`, over its last division, on the
+      background: the bars of each trace, the math trace's too, in its
+      colour, the longest as long as the division, the others to it, by
+      count or by its logarithm. Above it, left of it, on the background:
+      of how many captures, and the mean and the spread of each trace. Of
+      the screen above the zoom, not on the zoom.
+- [ ] 4. `Histogram` and `Log`, next to `Smooth`; `Clear` clears it and
+      the retained traces both. The key `H`. Remembered in `gui.conf`.
+- [ ] 5. README, AGENTS.md for the new file; tried on the device.
+
+Left for later: the histogram across, of the times the edges pass a level,
+for their jitter; a window of levels; the median, the mode and the parts
+within one, two and three spreads of the mean.
