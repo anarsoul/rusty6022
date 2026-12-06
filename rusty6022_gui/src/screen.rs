@@ -1,10 +1,12 @@
 //! The oscilloscope screen: decoding of captured data and painting.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2,
+    self, Align2, Color32, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, pos2,
+    vec2,
 };
 
 use crate::device::Frame;
+use crate::histogram::{self, Histogram};
 use crate::settings::{H_DIVS, Settings, TimeScale, UNITS_PER_DIV, V_DIVS};
 
 pub const CHANNEL_COLORS: [Color32; 2] = [
@@ -298,6 +300,12 @@ pub struct ScreenInfo<'a> {
     /// places are passed: it is not drawn over it in the colour of its
     /// channel.
     pub retained_alone: bool,
+    /// How often each trace is at each level, drawn over the last
+    /// division; by the logarithm of that with `histogram_log`. What it
+    /// tells, in the colours of the traces, goes left of it.
+    pub histogram: Option<&'a Histogram>,
+    pub histogram_log: bool,
+    pub histogram_label: &'a [(Color32, String)],
     /// Text in the top left corner.
     pub caption: &'a str,
     /// Text in the top right corner.
@@ -320,6 +328,63 @@ pub struct ScreenAction {
     /// Which of the voltage cursors and its new position.
     pub cursor_level: Option<(usize, f32)>,
 }
+
+/// Width of the strip of the histogram, and the room left for the marker
+/// of the trigger level between it and the graticule.
+const HISTOGRAM_WIDTH: f32 = 90.0;
+const MARKER_ROOM: f32 = 20.0;
+
+/// The bars of the histogram, from the left edge of its strip, at the
+/// levels of the screen: the longest of all as wide as the strip. On a
+/// background of their own, nothing under them.
+fn draw_histogram(painter: &Painter, strip: Rect, histogram: &Histogram, log: bool) {
+    painter.rect_filled(strip, 0.0, HISTOGRAM_BACKGROUND);
+    let div_h = strip.height() / V_DIVS;
+    let y_of = |div: f32| strip.center().y - div * div_h;
+    let grid = Stroke::new(1.0, GRID);
+    for i in 1..V_DIVS as usize {
+        painter.hline(strip.x_range(), strip.top() + i as f32 * div_h, grid);
+    }
+    painter.hline(strip.x_range(), strip.center().y, Stroke::new(1.0, AXIS));
+    let bars: Vec<(usize, Vec<histogram::Bar>)> = histogram
+        .traces()
+        .iter()
+        .map(|counts| (counts.channel, counts.bars(div_h)))
+        .collect();
+    let longest = bars
+        .iter()
+        .flat_map(|(_, bars)| bars.iter().map(histogram::density))
+        .fold(0.0, f32::max);
+    // Opaque enough to read, and two channels show through each other.
+    let alpha = if bars.len() > 1 { 0.75 } else { 1.0 };
+    for (channel, bars) in &bars {
+        let color = color_of(*channel).gamma_multiply(alpha);
+        for bar in bars {
+            let length = histogram::length(bar, longest, log) * strip.width();
+            if length <= 0.0 {
+                continue;
+            }
+            // At least two points high, or the rare level and the one
+            // a signal settles at would not be seen.
+            let (top, bottom) = (y_of(bar.to), y_of(bar.from));
+            let middle = (top + bottom) / 2.0;
+            let half = ((bottom - top) / 2.0).max(1.0);
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(strip.left(), (middle - half).max(strip.top())),
+                    pos2(strip.left() + length, (middle + half).min(strip.bottom())),
+                ),
+                0.0,
+                color,
+            );
+        }
+    }
+    painter.rect_stroke(strip, 0.0, Stroke::new(1.0, AXIS), StrokeKind::Outside);
+}
+
+/// Behind the histogram: a little lighter than the screen, to tell the
+/// strip from it.
+const HISTOGRAM_BACKGROUND: Color32 = Color32::from_rgb(0x14, 0x17, 0x1c);
 
 /// Samples at least this far apart, in points, are marked with a dot.
 const DOT_SPACING: f32 = 6.0;
@@ -440,11 +505,26 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
     let outer = response.rect;
     painter.rect_filled(outer, 4.0, BACKGROUND);
 
-    // Leave room for the markers on both sides and the captions on top.
-    let rect = Rect::from_min_max(outer.min + vec2(18.0, 22.0), outer.max - vec2(18.0, 10.0));
+    // Leave room for the markers on both sides and the captions on top,
+    // and for the histogram, past the marker of the trigger level.
+    let strip = if info.histogram.is_some() {
+        HISTOGRAM_WIDTH + MARKER_ROOM
+    } else {
+        0.0
+    };
+    let rect = Rect::from_min_max(
+        outer.min + vec2(18.0, 22.0),
+        outer.max - vec2(18.0 + strip, 10.0),
+    );
     if rect.width() < 50.0 || rect.height() < 50.0 {
         return action;
     }
+    // Where the marker of the trigger level takes the mouse, to the right.
+    let marker_right = if strip > 0.0 {
+        rect.right() + MARKER_ROOM
+    } else {
+        outer.right()
+    };
     let h_divs = info.h_divs.max(1);
     let div_w = rect.width() / h_divs as f32;
     let div_h = rect.height() / V_DIVS;
@@ -511,7 +591,7 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
             "trigger level",
             Rect::from_min_max(
                 pos2(rect.right(), y - HANDLE_REACH),
-                pos2(outer.right(), y + HANDLE_REACH),
+                pos2(marker_right, y + HANDLE_REACH),
             ),
             true,
         );
@@ -679,6 +759,27 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
         trace_painter.add(Shape::line(points, Stroke::new(1.5, color)));
     }
 
+    if let Some(histogram) = info.histogram {
+        let strip = Rect::from_min_max(
+            pos2(marker_right, rect.top()),
+            pos2(marker_right + HISTOGRAM_WIDTH, rect.bottom()),
+        );
+        draw_histogram(&painter, strip, histogram, info.histogram_log);
+        let font = FontId::proportional(12.0);
+        let mut y = rect.top() + 4.0;
+        for (color, text) in info.histogram_label {
+            let galley = painter.layout_no_wrap(text.clone(), font.clone(), *color);
+            let at = pos2(rect.right() - 6.0 - galley.size().x, y);
+            painter.rect_filled(
+                Rect::from_min_size(at, galley.size()).expand(2.0),
+                2.0,
+                BACKGROUND.gamma_multiply(0.8),
+            );
+            y += galley.size().y;
+            painter.galley(at, galley, *color);
+        }
+    }
+
     // Cursors: over the traces, and they can be taken anywhere along them.
     let cursor_stroke = |active: bool| {
         Stroke::new(
@@ -760,8 +861,10 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
         FontId::proportional(12.0),
         TEXT,
     );
+    // At the right of the whole screen, the strip of the histogram too:
+    // the rate is told left of it, as far from that edge.
     painter.text(
-        pos2(rect.right(), outer.top() + 5.0),
+        pos2(outer.right() - 18.0, outer.top() + 5.0),
         Align2::RIGHT_TOP,
         info.state,
         FontId::proportional(12.0),

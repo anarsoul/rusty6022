@@ -40,6 +40,9 @@ pub struct State {
     pub retain: Retain,
     /// The retained traces in colours for how often they pass.
     pub retain_graded: bool,
+    /// The histogram of the levels, and whether by its logarithm.
+    pub histogram: bool,
+    pub histogram_log: bool,
     /// What the screen shows of a capture, and what is computed of it.
     pub view: View,
     pub math: MathOp,
@@ -80,6 +83,10 @@ impl Default for State {
             export_dir: None,
             retain: Retain::default(),
             retain_graded: false,
+            histogram: false,
+            // The rare levels between the common ones are what counts for
+            // the trigger.
+            histogram_log: true,
             view: View::default(),
             math: MathOp::Off,
             spectrum_points: 2048,
@@ -272,6 +279,8 @@ impl State {
                 "export_dir" if !value.is_empty() => state.export_dir = Some(PathBuf::from(value)),
                 "retain" => state.retain = Retain::from_name(value).unwrap_or(state.retain),
                 "retain_graded" => state.retain_graded = value == "true",
+                "histogram" => state.histogram = value == "true",
+                "histogram_log" => state.histogram_log = value == "true",
                 "view" => state.view = View::from_name(value).unwrap_or(state.view),
                 "math" => state.math = MathOp::from_name(value).unwrap_or(state.math),
                 "spectrum_points" => {
@@ -360,6 +369,8 @@ impl State {
         }
         text += &format!("retain={}\n", self.retain.name());
         text += &format!("retain_graded={}\n", self.retain_graded);
+        text += &format!("histogram={}\n", self.histogram);
+        text += &format!("histogram_log={}\n", self.histogram_log);
         text += &format!("view={}\n", self.view.name());
         text += &format!("math={}\n", self.math.name());
         text += &format!("spectrum_points={}\n", self.spectrum_points);
@@ -468,6 +479,8 @@ mod tests {
             export_dir: Some(PathBuf::from("/home/user/my captures=1")),
             retain: Retain::Secs5,
             retain_graded: true,
+            histogram: true,
+            histogram_log: true,
             view: View::Spectrum,
             math: MathOp::SubReverse,
             spectrum_points: 8192,

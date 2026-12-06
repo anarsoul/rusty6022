@@ -54,6 +54,8 @@ the same.
 - `screen.rs`: `decode` makes the traces of a frame as the settings have
   them on the screen; drawing of the screen, traces, markers, cursors, and
   of the XY and spectrum graphs. sin(x)/x interpolation.
+- `histogram.rs`: how often each trace is at each level, gathered over
+  the captures, and the bars of it to draw.
 - `retain.rs`: the traces of past captures, kept as a picture of how often
   each place of the screen was passed.
 - `measure.rs`: measurements from the samples. `analysis.rs`: math trace

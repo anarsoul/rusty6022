@@ -16,6 +16,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Blackman-Harris`, `Hamming` and `Rectangular`; its scale, 1 to 20 dB to
   the division; the level at its top, found or set and dragged; levels in
   dBV, dBu or dBm.
+- A histogram of the levels in a strip right of the screen, gathered
+  over the captures, of the screen or between the time cursors, with a
+  logarithmic scale and the mean and the spread of each trace. The key `H`.
 - Markers on the spectrum, that read the frequency and the level of the
   peak they are near, and cursors of levels.
 

@@ -5,6 +5,7 @@ mod app;
 mod decimate;
 mod device;
 mod export;
+mod histogram;
 mod measure;
 mod retain;
 mod screen;

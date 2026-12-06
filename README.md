@@ -117,11 +117,12 @@ There are keys for what is used most, as long as nothing is being typed in:
 | `←` `→` | Slower or faster time base |
 | `1` `2` | Channel on or off |
 | `Z` | Zoom on or off |
+| `H` | Histogram on or off |
 | `Ctrl+S` | Save as CSV |
 | `Ctrl+P` | Save as PNG |
 
 The settings, the size of the window, the cursors, the zoom, `Smooth`,
-`Retain` and the folder of the last file saved are remembered for the next start, in
+`Retain`, `Histogram` and the folder of the last file saved are remembered for the next start, in
 `rusty6022/gui.conf` where the settings of programs are kept: `~/.config` on
 Linux. The device itself remembers nothing.
 
@@ -297,6 +298,22 @@ brighter. With `Graded` they are in colours for how often they pass a place:
 violet where one did, over blue, green and yellow to red where most do. A
 change of the settings starts anew. Only `∞` goes on keeping them while
 another view than `Time` is shown.
+
+`Histogram` shows how often each trace is at each level, as bars in a
+strip of its own right of the screen, past the marker of the trigger level,
+which points into it: which levels a signal has, how much they spread, and where between
+them the trigger is safe. It is gathered over the captures until `Clear` is
+pressed or the settings change, of the samples on the screen or, with the
+time cursors on, of those between them. Above it are of how many captures
+it is, and the mean and the standard deviation of each trace. A level of
+the ADC that is taken has a bar of its own, as high as the steps are
+apart; levels closer than that, of `Hi-res` or of the math trace, are put
+together two points high. `Log`, on unless it is turned off, draws
+the bars by the logarithm of how often, five decades of it: a level taken
+once in thousands of samples shows next to the common ones. Without it the
+one or two levels a signal settles at are as long as the strip and the
+rest is short. Samples that roll are the same again further
+left: then it is of the last screen alone.
 
 `View` chooses what the screen shows of a capture. `Time` is volts over
 time. `XY` is channel 2 over channel 1. `Spectrum` is the levels of the

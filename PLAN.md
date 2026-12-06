@@ -801,7 +801,7 @@ it is cleared, in a window of the screen, with a linear or a logarithmic
 scale, and tell its mean and spread. At 100 ns/div a capture has 30
 samples on the screen: of one alone a histogram is noise.
 
-- [ ] 1. `histogram.rs`: `Histogram`, the counts of the samples of a trace
+- [x] 1. `histogram.rs`: `Histogram`, the counts of the samples of a trace
       in fine bins over the height of the screen, 400 to the division,
       what is off the screen left out; how many captures, and the sum and
       the sum of the squares of the values, for the mean and the spread.
@@ -813,21 +813,47 @@ samples on the screen: of one alone a histogram is noise.
       they are many, as `Hi-res` makes them, a bar for each two rows.
       Tests: levels of the ADC, a ramp, what is off the screen, the mean
       and the spread, the log scale.
-- [ ] 2. Gathered of each capture shown, of the samples on the screen, or
+- [x] 2. Gathered of each capture shown, of the samples on the screen, or
       between the time cursors if they are on: the window of the scopes,
       without one of its own. A change of the settings, of the math, or of
       a cursor that bounds it starts it anew, and so does `Clear`. Samples
       that roll are the same ones again further left: of them, the last
       capture alone.
-- [ ] 3. On the screen of `Time`, over its last division, on the
+- [x] 3. On the screen of `Time`, over its last division, on the
       background: the bars of each trace, the math trace's too, in its
       colour, the longest as long as the division, the others to it, by
       count or by its logarithm. Above it, left of it, on the background:
       of how many captures, and the mean and the spread of each trace. Of
       the screen above the zoom, not on the zoom.
-- [ ] 4. `Histogram` and `Log`, next to `Smooth`; `Clear` clears it and
+- [x] 4. `Histogram` and `Log`, next to `Smooth`; `Clear` clears it and
       the retained traces both. The key `H`. Remembered in `gui.conf`.
-- [ ] 5. README, AGENTS.md for the new file; tried on the device.
+- [x] 5. README, AGENTS.md for the new file; tried on the device, the PDM
+      at 1 µs/div: a bar of one level of the ADC for each of the two the
+      bits settle at, as long as the division, the edges and the ringing
+      between them, which `Log` shows; between the cursors; rolling at
+      2 s/div, of the last screen. The bars go over the traces, which
+      show through.
+
+### A strip of its own
+
+Over the last division it is hard to see: the trace is there too, in the
+same colour, and in a linear scale the one or two levels of the ADC a
+signal settles at are a division long, as thin as the trace's flat parts
+and on them, and the rest short. The scopes of Keysight and R&S give it a
+strip of its own beside the graticule.
+
+- [x] 6. With the histogram on, the graticule is narrower and the strip is
+      right of it, past the marker of the trigger level, which points into
+      it: its own background, the levels of the screen as lines across,
+      bars from its left edge, opaque enough to read, two channels showing
+      through each other; at least 2 points high. The zoom keeps the
+      whole width.
+- [x] 7. `Log` is on unless it was turned off: for the trigger the rare
+      levels between the common ones are what counts.
+- [x] 8. README; tried on the device, the PDM at 1 µs/div with and
+      without `Log`, and with the zoom and both channels. The state is
+      told at the right of the whole screen, as before, so the rate left
+      of it does not run into it.
 
 Left for later: the histogram across, of the times the edges pass a level,
 for their jitter; a window of levels; the median, the mode and the parts

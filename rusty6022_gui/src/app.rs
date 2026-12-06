@@ -11,6 +11,7 @@ use crate::analysis::{self, Math, MathOp, Spectrum, SpectrumAverage, Volts};
 use crate::decimate::{self, CIC_ORDERS};
 use crate::device::{Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
+use crate::histogram::Histogram;
 use crate::measure::{self, DbUnit, Measure};
 use crate::retain::{self, Retain, Retained};
 use crate::screen::{
@@ -235,6 +236,12 @@ pub struct App {
     /// and how they were drawn. Captures of anything else do not belong
     /// next to them.
     retained_of: Option<(Settings, bool, MathOp)>,
+    /// The histogram of the levels, gathered of the captures at the
+    /// settings, math and window it is of.
+    histogram_on: bool,
+    histogram_log: bool,
+    histogram: Histogram,
+    histogram_of: Option<(Settings, MathOp, Option<[f32; 2]>)>,
     /// The retained traces as the screen draws them, and whether they
     /// changed since that was made.
     retained_texture: Option<egui::TextureHandle>,
@@ -354,6 +361,10 @@ impl App {
             retained: Retained::default(),
             retained_most: 0.0,
             retained_of: None,
+            histogram_on: state.histogram,
+            histogram_log: state.histogram_log,
+            histogram: Histogram::default(),
+            histogram_of: None,
             retained_texture: None,
             retained_changed: false,
             view: state.view,
@@ -498,11 +509,12 @@ impl App {
         }
         // Samples that roll are the same ones again, a little further left.
         let retains = self.retains() && !frame.config.roll;
+        let gathers = self.gathers();
         self.captures += 1;
         self.rate_count += 1;
         self.triggered = frame.triggered;
         self.waiting = false;
-        if shown || retains {
+        if shown || retains || gathers {
             self.traces = screen::decode(&frame, &self.settings);
             self.decoded = Some(self.settings.clone());
         }
@@ -536,6 +548,10 @@ impl App {
                 Instant::now(),
             );
             self.retained_changed = true;
+        }
+        if gathers {
+            self.keep_histogram();
+            self.add_to_histogram(frame.config.roll);
         }
         if !shown {
             return;
@@ -859,6 +875,8 @@ impl App {
             export_dir: self.export_dir.clone(),
             retain: self.retain,
             retain_graded: self.retain_graded,
+            histogram: self.histogram_on,
+            histogram_log: self.histogram_log,
             view: self.view,
             math: self.math,
             spectrum_points: self.spectrum_points,
@@ -937,6 +955,12 @@ impl App {
             }
             if pressed(plain, egui::Key::ArrowLeft) && at + 1 < scales.len() {
                 self.settings.time_scale = scales[at + 1];
+            }
+        }
+        if pressed(plain, egui::Key::H) {
+            self.histogram_on = !self.histogram_on;
+            if self.histogram_on {
+                self.view = View::Time;
             }
         }
         if pressed(plain, egui::Key::Z) {
@@ -1334,6 +1358,87 @@ impl App {
         }
     }
 
+    /// Whether the histogram of the levels is gathered now: where it is
+    /// shown.
+    fn gathers(&self) -> bool {
+        self.histogram_on && self.view == View::Time
+    }
+
+    /// Where on the screen the histogram counts the samples, in divisions
+    /// from the left: between the time cursors if they are on.
+    fn histogram_window(&self) -> Option<[f32; 2]> {
+        self.cursors_time_on.then(|| {
+            let [a, b] = self.cursors_time.map(|div| div + H_DIVS / 2.0);
+            [a.min(b), a.max(b)]
+        })
+    }
+
+    /// Keeps the histogram only as long as it is of what is captured now,
+    /// as the retained traces are, and of the same window.
+    fn keep_histogram(&mut self) {
+        let of = self
+            .gathers()
+            .then(|| (self.settings.clone(), self.math, self.histogram_window()));
+        if of != self.histogram_of {
+            self.histogram.clear();
+            self.histogram_of = of;
+        }
+    }
+
+    /// Counts the traces of the capture shown. Samples that roll are the
+    /// same ones again, further left: of them, the last capture alone.
+    fn add_to_histogram(&mut self, roll: bool) {
+        if roll {
+            self.histogram.clear();
+        }
+        let window = self.histogram_window().unwrap_or([0.0, H_DIVS]);
+        let math = self.math_trace();
+        self.histogram.add(
+            self.traces
+                .iter()
+                .chain(math.as_ref().map(|math| &math.trace)),
+            window,
+        );
+    }
+
+    /// What the histogram tells, for the screen: of how many captures,
+    /// and the mean and the spread of each trace.
+    fn histogram_label(&self, math: Option<&Math>) -> Vec<(egui::Color32, String)> {
+        let mut lines = vec![(
+            IDLE_COLOR,
+            match self.histogram.captures() {
+                1 => "Histogram of 1 capture".to_owned(),
+                n => format!("Histogram of {n} captures"),
+            },
+        )];
+        for counts in self.histogram.traces() {
+            let (Some(mean), Some(spread)) = (counts.mean(), counts.spread()) else {
+                continue;
+            };
+            let (name, mean, spread) = if counts.channel == MATH_CHANNEL {
+                let Some(math) = math else { continue };
+                (
+                    "M".to_owned(),
+                    format_math(mean * math.per_div, math.unit),
+                    format_math(spread * math.per_div, math.unit),
+                )
+            } else {
+                let channel = &self.settings.channels[counts.channel - 1];
+                let per_div = channel.volts_per_div();
+                (
+                    format!("CH{}", counts.channel),
+                    format_volts((mean - channel.offset_div) * per_div),
+                    format_volts(spread * per_div),
+                )
+            };
+            lines.push((
+                screen::color_of(counts.channel),
+                format!("{name}  μ {mean}  σ {spread}"),
+            ));
+        }
+        lines
+    }
+
     /// The retained traces for the screen, made anew only if there is
     /// another capture in them.
     fn retained_texture(&mut self, ctx: &egui::Context) -> Option<egui::TextureId> {
@@ -1378,6 +1483,16 @@ impl App {
                 self.traces = screen::decode(frame, &self.settings);
             }
             self.decoded = Some(self.settings.clone());
+        }
+        // A histogram started anew while nothing comes in has what is
+        // shown in it.
+        if self.gathers() {
+            self.keep_histogram();
+            if self.histogram.captures() == 0 && self.frame.is_some() {
+                self.add_to_histogram(self.settings.roll());
+            }
+        } else {
+            self.keep_histogram();
         }
         self.keep_zoom();
         let zoom = self.zoom_shown();
@@ -1434,6 +1549,11 @@ impl App {
         if let Some(math) = &math {
             caption += &format!("    M {}/div", format_math(math.per_div, math.unit));
         }
+        let histogram_label = if self.gathers() {
+            self.histogram_label(math.as_ref())
+        } else {
+            Vec::new()
+        };
 
         // The measurements, the two rows of cursors and the row of the
         // views.
@@ -1484,6 +1604,9 @@ impl App {
                         smooth: self.smooth,
                         retained,
                         retained_alone: self.retain_graded,
+                        histogram: self.gathers().then_some(&self.histogram),
+                        histogram_log: self.histogram_log,
+                        histogram_label: &histogram_label,
                         caption: &caption,
                         state,
                         state_color,
@@ -1735,6 +1858,9 @@ impl App {
             smooth: self.smooth,
             retained: None,
             retained_alone: false,
+            histogram: None,
+            histogram_log: false,
+            histogram_label: &[],
             caption: &caption,
             state: "",
             state_color: IDLE_COLOR,
@@ -2426,9 +2552,28 @@ impl App {
                     "At the fastest time bases the samples are far apart. This draws the \
                      curve sin(x)/x interpolation puts through them, not straight lines.",
                 );
+                if self.view == View::Time {
+                    ui.separator();
+                    ui.checkbox(&mut self.histogram_on, "Histogram")
+                        .on_hover_text(
+                            "How often each trace is at each level, as bars over the last \
+                             division, gathered over the captures until Clear or a change of \
+                             the settings: which levels a signal has, and where between them \
+                             the trigger is to be. Of what is between the time cursors if \
+                             they are on. With the mean and the standard deviation. (H)",
+                        );
+                    if self.histogram_on {
+                        ui.checkbox(&mut self.histogram_log, "Log").on_hover_text(
+                            "Bars by the logarithm of how often, five decades of it: the \
+                             rare levels next to the common ones.",
+                        );
+                    }
+                }
                 ui.separator();
-                if self.retain != Retain::Off && ui.button("Clear").clicked() {
+                let clears = self.retain != Retain::Off || self.gathers();
+                if clears && ui.button("Clear").clicked() {
                     self.clear_retained();
+                    self.histogram.clear();
                 }
                 if self.retain != Retain::Off
                     && ui
