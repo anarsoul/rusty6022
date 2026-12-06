@@ -133,6 +133,11 @@ scales of 20 mV to 5 V per division are these four, shown larger or smaller.
 A signal beyond what the gain takes is clipped, and the header of the screen
 says so.
 
+The device can not tell which probe is on a channel: `Probe` of each
+channel says it, x1, x10, x100 or x1000, x1 as it comes. Everything is then
+in volts at the tip of the probe: the scale, the cursors, the
+measurements, the math trace, the spectrum and the CSV.
+
 A capture is a block of 20000 samples, twice what the screen shows at most.
 The trigger is looked for in it: where the signal passes the level in the
 chosen direction, having been a little beyond it on the other side before,
