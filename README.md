@@ -350,7 +350,27 @@ A second row below the spectrum has its window and its levels:
   (dBm); the same as of `Level` of the measurements. The spectrum of the
   product of the math trace is in dB of one V².
 
-![The spectrum of the square](rusty6022_gui/screenshots/spectrum.png)
+The spectrum of the stream of bits of before, the PDM of a sound at
+4 Mbit/s: at 1 µs/div, `Sample`, 30 MS/s, 2048 points, the mean of 16
+captures, `Hann`.
+
+![The spectrum of a stream of bits](rusty6022_gui/screenshots/spectrum.png)
+
+- Arches, with dips between them at 4, 8 and 12 MHz: bits at random, each
+  250 ns long, have nothing at the multiples of their rate. Each arch is
+  lower than the one before, as of any stream of square bits.
+- Lines in the dips, at 4, 8 and 12 MHz: the stream would have none there
+  if its rising and falling edges were alike. They are not: `Rise` and
+  `Fall` tell the one apart from the other.
+- The line at 14 MHz is that at 16 MHz, above half the rate, 15 MHz, and
+  folded down to 30 − 16. The input lets it through, and nothing keeps it
+  from the samples.
+- The first arch falls away towards 0 Hz, 30 dB below its top: the
+  modulator of PDM puts the noise of having only two levels in the MHz, as
+  far above the sound as it can. The sound itself is at the very left, in the
+  first steps of 14.6 kHz: `Hi-res` at 2 ms/div shows it, as above.
+- The peak told is the top of that arch, the most of noise: its frequency
+  changes from one capture to the next.
 
 `Math` adds a trace computed from both channels, in volts: their sum, their
 difference or their product. It is offered only while both channels are on.
