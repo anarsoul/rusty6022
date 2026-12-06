@@ -1433,7 +1433,7 @@ impl App {
                             channel: settings.trigger_channel(),
                             div: settings.trigger_level_div,
                         }),
-                        time_div: settings.time_offset_div,
+                        time_div: (!settings.roll()).then_some(settings.time_offset_div),
                         zoom: zoom.map(|zoom| {
                             let half = zoom.half_width(settings.time_scale);
                             [zoom.centre_div - half, zoom.centre_div + half]
@@ -1682,7 +1682,7 @@ impl App {
                 channel: settings.trigger_channel(),
                 div: settings.trigger_level_div,
             }),
-            time_div: of_screen(settings.time_offset_div),
+            time_div: (!settings.roll()).then(|| of_screen(settings.time_offset_div)),
             zoom: None,
             cursors_time: self
                 .cursors_time_on

@@ -279,7 +279,8 @@ pub struct ScreenInfo<'a> {
     pub trigger: Option<Marker>,
     /// Horizontal position of the trigger point, in divisions from the
     /// centre, shown on the top edge if it is on the screen.
-    pub time_div: f32,
+    /// Samples that roll have none.
+    pub time_div: Option<f32>,
     /// The part of the screen the zoom shows, from and to, in divisions
     /// from the centre.
     pub zoom: Option<[f32; 2]>,
@@ -547,9 +548,9 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
 
     // Trigger point: the zoom need not have it.
     let h_limit = h_divs as f32 / 2.0;
-    if info.time_div.abs() <= h_limit + 1e-3 {
+    if let Some(time_div) = info.time_div.filter(|div| div.abs() <= h_limit + 1e-3) {
         let color = info.trigger.as_ref().map_or(TEXT, |t| color_of(t.channel));
-        let x = (centre.x + info.time_div * div_w).clamp(rect.left(), rect.right());
+        let x = (centre.x + time_div * div_w).clamp(rect.left(), rect.right());
         let (scale, moved) = handle(
             ui,
             "trigger point",
