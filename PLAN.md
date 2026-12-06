@@ -1069,7 +1069,7 @@ have tests that say what they are to do.
 
 ### Faults, likely
 
-- [ ] 1. `Single`, then `Run` while the capture is under way: the window
+- [x] 1. `Single`, then `Run` while the capture is under way: the window
       says STOP and the worker goes on capturing. The worker ends the
       single capture and says so, then takes the `Run` that was waiting;
       the window takes the word of the end for an answer to its `Run`,
@@ -1077,6 +1077,8 @@ have tests that say what they are to do.
       tells either otherwise after.
       Each `Acquire` gets a number, the worker says which one it ended,
       and the end of any but the last one sent is not passed on.
+      `run_while_single_is_under_way` failed before, with the virtual
+      device: captures went on after the window was told of the end.
 - [ ] 2. `Samples::cancel` waits for ever for a transfer that does not
       come back, a warning each second: it is before every request, the
       stop of `Drop` too, and the window waits for the worker to end. It

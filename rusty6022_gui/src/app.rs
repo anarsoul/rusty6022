@@ -483,7 +483,7 @@ impl App {
                 }
                 Event::Frame(frame) => self.take_frame(frame, Some(idx) == last_frame),
                 Event::Waiting => self.waiting = true,
-                Event::AcquireStopped => {
+                Event::AcquireStopped(_) => {
                     self.mode = AcquireMode::Stop;
                     self.end_auto();
                     self.waiting = false;
@@ -631,7 +631,7 @@ impl App {
             config: self.settings.config(),
         };
         if self.sent_acquire.as_ref() != Some(&acquire) {
-            self.device.send(Command::Acquire(acquire.clone()));
+            self.device.acquire(acquire.clone());
             self.sent_acquire = Some(acquire);
         }
     }

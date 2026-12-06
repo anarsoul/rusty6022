@@ -4,6 +4,7 @@
 //! done here: one sample of those that make one of a slow rate, volts with
 //! the calibration, the trigger.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -125,8 +126,10 @@ pub enum Command {
     Disconnect,
     /// What the channels of the virtual device get.
     Signals([Signal; 2]),
-    /// Set the device up, and capture or stop.
-    Acquire(Acquire),
+    /// Set the device up, and capture or stop. With the number of the
+    /// request, counted by [`DeviceHandle::acquire`]: see
+    /// [`Event::AcquireStopped`].
+    Acquire(u64, Acquire),
 }
 
 /// What was captured, in volts at the inputs.
@@ -185,8 +188,15 @@ pub enum Event {
     Frame(Frame),
     /// Acquisition is running but there is no trigger.
     Waiting,
-    /// Acquisition has ended: after a single capture, or because of an error.
-    AcquireStopped,
+    /// Acquisition has ended: after a single capture, or because of an
+    /// error. With the number of the request that was the last the worker
+    /// had when it ended.
+    ///
+    /// Another request may have been on its way then, and the worker goes
+    /// on with that one: the end of any but the last one sent is not for
+    /// the window, which would take it for the end of what it asked for
+    /// last. [`DeviceHandle::poll`] leaves those out.
+    AcquireStopped(u64),
     Error(String),
 }
 
@@ -198,6 +208,8 @@ pub struct DeviceHandle {
     done: Arc<AtomicBool>,
     /// Events sent and not taken yet: see [`EVENTS_WAITING_MOST`].
     waiting: Arc<AtomicUsize>,
+    /// How many requests to acquire were sent: the number of the last.
+    acquires: Cell<u64>,
 }
 
 impl Drop for DeviceHandle {
@@ -235,7 +247,14 @@ impl DeviceHandle {
             thread: Some(thread),
             done,
             waiting,
+            acquires: Cell::new(0),
         }
+    }
+
+    /// Asks to set the device up, and to capture or stop.
+    pub fn acquire(&self, acquire: Acquire) {
+        self.acquires.set(self.acquires.get() + 1);
+        self.send(Command::Acquire(self.acquires.get(), acquire));
     }
 
     pub fn send(&self, command: Command) {
@@ -260,8 +279,13 @@ impl DeviceHandle {
     }
 
     pub fn poll(&self) -> impl Iterator<Item = Event> + '_ {
-        self.rx.try_iter().inspect(|_| {
+        self.rx.try_iter().filter_map(|event| {
             self.waiting.fetch_sub(1, Ordering::Relaxed);
+            match event {
+                // Of a request the window made another after.
+                Event::AcquireStopped(of) if of != self.acquires.get() => None,
+                event => Some(event),
+            }
         })
     }
 }
@@ -477,6 +501,8 @@ struct Worker {
     /// not.
     signals: [Signal; 2],
     acquire: Option<Acquire>,
+    /// The number of the request that is.
+    serial: u64,
     told: Told,
     roll: Option<Roll>,
     /// Whether the device was told to sample.
@@ -502,6 +528,7 @@ impl Worker {
             device: None,
             signals: Default::default(),
             acquire: None,
+            serial: 0,
             told: Told::default(),
             roll: None,
             sampling: false,
@@ -580,7 +607,8 @@ impl Worker {
                 self.forget();
                 self.emit(Event::Disconnected);
             }
-            Command::Acquire(acquire) => {
+            Command::Acquire(serial, acquire) => {
+                self.serial = serial;
                 self.acquire = Some(acquire);
                 if let Err(error) = self.set_up() {
                     self.fail(error);
@@ -664,7 +692,7 @@ impl Worker {
         }
         // Whatever it was told is not known to have arrived.
         self.forget();
-        self.emit(Event::AcquireStopped);
+        self.emit(Event::AcquireStopped(self.serial));
         self.emit(Event::Error(error.to_string()));
     }
 
@@ -725,7 +753,7 @@ impl Worker {
             acquire.mode = AcquireMode::Stop;
         }
         self.set_up()?;
-        self.emit(Event::AcquireStopped);
+        self.emit(Event::AcquireStopped(self.serial));
         Ok(())
     }
 
@@ -913,7 +941,7 @@ mod tests {
     use super::*;
     use rusty6022_lib::protocol::SAMPLINGS;
 
-    use crate::settings::Settings;
+    use crate::settings::{Settings, TimeScale};
 
     /// The events of a worker as the window gets them, for as long as
     /// `more` says there are more to wait for, or none came in time.
@@ -940,7 +968,7 @@ mod tests {
     fn stopped(events: &[Event]) -> usize {
         events
             .iter()
-            .filter(|event| matches!(event, Event::AcquireStopped))
+            .filter(|event| matches!(event, Event::AcquireStopped(_)))
             .count()
     }
 
@@ -956,10 +984,10 @@ mod tests {
     fn captures_with_the_trigger() {
         let handle = virtual_scope();
         let config = Settings::default().config();
-        handle.send(Command::Acquire(Acquire {
+        handle.acquire(Acquire {
             mode: AcquireMode::Run,
             config: config.clone(),
-        }));
+        });
         let events = events(&handle, |events| frames(events).is_empty());
         assert!(matches!(&events[0], Event::Connected(connected) if connected.is_virtual()));
         let frame = frames(&events)[0];
@@ -983,16 +1011,44 @@ mod tests {
     #[test]
     fn single_ends() {
         let handle = virtual_scope();
-        handle.send(Command::Acquire(Acquire {
+        handle.acquire(Acquire {
             mode: AcquireMode::Single,
             config: Settings::default().config(),
-        }));
+        });
         let events = events(&handle, |events| stopped(events) == 0);
         assert_eq!(frames(&events).len(), 1);
         assert_eq!(stopped(&events), 1);
         // And nothing after it.
         thread::sleep(Duration::from_millis(100));
         assert_eq!(handle.poll().count(), 0);
+    }
+
+    #[test]
+    fn run_while_single_is_under_way() {
+        // 5 ms to the division: a block takes a tenth of a second, and
+        // `Run` comes in the middle of it.
+        let settings = Settings {
+            time_scale: TimeScale::at_least(5e-3),
+            ..Settings::default()
+        };
+        let config = settings.config();
+        assert_eq!(config.sampling.rate, 200_000);
+        let handle = virtual_scope();
+        handle.acquire(Acquire {
+            mode: AcquireMode::Single,
+            config: config.clone(),
+        });
+        thread::sleep(Duration::from_millis(40));
+        handle.acquire(Acquire {
+            mode: AcquireMode::Run,
+            config,
+        });
+        // The worker goes on capturing, and the window is not told that it
+        // stopped: that was of the single capture, which it asked for no
+        // more.
+        let events = events(&handle, |events| frames(events).len() < 3);
+        assert_eq!(frames(&events).len(), 3);
+        assert_eq!(stopped(&events), 0);
     }
 
     #[test]
