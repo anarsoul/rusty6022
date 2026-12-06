@@ -872,3 +872,32 @@ the 20 MHz of the inputs in three places. Fewer words, the same facts.
       lists. Nothing the user should know is dropped.
 - [x] 3. The stream of bits, in time and its spectrum, with what they show,
       goes to `docs/pdm.md`; the README keeps a link to it.
+
+## The screenshots again
+
+The screenshots are of the program before the zoom, the table of the
+measurements, the rows of the spectrum and the histogram: they are taken
+again of the program as it is, of the same signals with the same settings,
+under Xvfb at 1280×740 with a `gui.conf` of their own, `--run`, and
+`import -window root` once `Retain` has filled.
+
+- [x] 1. `time.png`: CH1 on the calibration output, 1 kHz, 50 mV/div,
+      200 µs/div, `Hi-res`, `Smooth`, time and voltage cursors on a period.
+- [x] 2. The PDM at 10x: `pdm-bits.png`, `pdm-bits-graded.png` at 1 µs/div
+      and `pdm-band.png`, `pdm-band-graded.png` at 2 ms/div, 100 mV/div,
+      `Sample`, `Retain` of a second; `pdm-hires.png` at 2 ms/div, `Hi-res`
+      of order 3, no `Retain`.
+- [x] 3. The PDM at 1x: `pdm-bits-1x.png`, 1 V/div, 500 ns/div, `Hi-res`
+      of order 3, `Retain` of a second, graded, `Smooth` off;
+      `spectrum.png`, 1 V/div, 1 µs/div, `Sample`, 2048 points, the mean
+      of 16, `Hann`.
+- [x] 4. `docs/pdm.md` and the README checked against the new pictures:
+      the bits of the header, the peak, the arches and lines.
+
+The PDM is of a sound, and what it shows changes from one moment to the
+next: `pdm-hires.png` and `spectrum.png` are the ones of a series, a
+picture a second, most like what the text tells. In some of the spectra a
+line stands near the top of each arch, at about 2, 6, 10 and 14 MHz: 0101
+over a while, of a quiet part. `Average` is not remembered: it is chosen
+with xdotool. None of the pictures has the AC modification ticked, which
+the device at hand does not have.
