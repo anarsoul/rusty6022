@@ -1,3 +1,5 @@
+mod auto;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -7,6 +9,7 @@ use eframe::egui::{self, Color32, RichText};
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
+use self::auto::Auto;
 use crate::analysis::{
     self, Math, MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, Spectrum,
     SpectrumAverage, Volts,
@@ -88,32 +91,6 @@ fn info(device: Option<&Connected>) -> String {
 /// like it, and what the screen says is not to change with each.
 const TOLD_CAPTURES: u8 = 16;
 
-/// The time bases `Auto` looks for the period of the signal at, by the
-/// seconds of a division: a block is 0.7 ms at the first, 20 ms at the
-/// second and a second at the third. The fastest first, where nothing that
-/// can be seen at all is aliased.
-const AUTO_TIME_SCALES: [f64; 3] = [100e-9, 1e-3, 50e-3];
-
-/// How often `Auto` tries another gain to find the scales.
-const AUTO_SCALE_TRIES: u8 = 3;
-
-/// How many divisions of the screen `Auto` lets a signal take.
-const AUTO_SPAN_DIVS: f32 = 6.0;
-
-/// A signal of less than this many divisions has no period to look for.
-const AUTO_FLAT_DIVS: f32 = 0.5;
-
-/// What `Auto` is at: it sets something, and goes on with the capture that
-/// is made with it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum AutoStep {
-    /// Finding the scale and the position of each channel, with so many
-    /// tries left.
-    Scales(u8),
-    /// Finding the time base, at this one of `AUTO_TIME_SCALES`.
-    Period(usize),
-}
-
 pub struct App {
     device: DeviceHandle,
     /// What the controls are set to and what is shown how: all that is
@@ -129,10 +106,7 @@ pub struct App {
     clipped_lately: [u8; NUM_CHANNELS],
 
     /// Finding settings that show the signal.
-    auto: Option<AutoStep>,
-    /// What `Acquire` was before Auto made it `Sample` to find the scales,
-    /// to have it so again.
-    auto_acquisition: Option<Acquisition>,
+    auto: Auto,
     /// What the trigger level was of as of the last frame: see
     /// [`App::keep_trigger_level`].
     trigger_of: Option<TriggerOf>,
@@ -274,8 +248,7 @@ impl App {
             connecting: None,
             aliased_lately: 0,
             clipped_lately: [0; NUM_CHANNELS],
-            auto: None,
-            auto_acquisition: None,
+            auto: Auto::default(),
             trigger_of: None,
             mode: AcquireMode::Stop,
             sent_acquire: None,
@@ -560,103 +533,26 @@ impl App {
 
     // ---------------------------------------------------------------- Auto
 
-    /// Starts to find settings that show the signal: scales first, with
-    /// the gain that takes the most, then the time base.
+    /// Starts to find settings that show the signal.
     fn auto_set(&mut self) {
-        for channel in &mut self.prefs.settings.channels {
-            channel.scale = Scale::V1;
-            channel.offset_div = 0.0;
-        }
-        self.prefs.settings.time_scale = TimeScale::MS1;
-        self.prefs.settings.time_offset_div = 0.0;
-        self.prefs.settings.trigger_mode = TriggerMode::Auto;
-        self.prefs.settings.trigger_slope = TriggerSlope::Rising;
-        self.prefs.settings.trigger_source = self.prefs.settings.trigger_channel();
-        self.prefs.settings.trigger_level_div = 0.0;
-        // The scales are to take all of the signal, what the mean of
-        // Hi-res evens out too: of a stream of bits far faster than the
-        // samples that is next to all of it.
-        self.auto_acquisition
-            .get_or_insert(self.prefs.settings.acquisition);
-        self.prefs.settings.acquisition = Acquisition::Sample;
+        self.auto.start(&mut self.prefs.settings);
         self.mode = AcquireMode::Run;
-        self.auto = Some(AutoStep::Scales(AUTO_SCALE_TRIES));
     }
 
-    /// Ends it wherever it is, with what it changed for its own use as it
-    /// was.
+    /// Ends it wherever it is.
     fn end_auto(&mut self) {
-        self.auto = None;
-        if let Some(acquisition) = self.auto_acquisition.take() {
-            self.prefs.settings.acquisition = acquisition;
-        }
+        self.auto.end(&mut self.prefs.settings);
     }
 
     /// Goes on with it, with a capture made at the settings there are.
     fn auto_step(&mut self) {
-        let (Some(step), Some(frame)) = (self.auto, &self.frame) else {
-            return;
-        };
-        match step {
-            AutoStep::Scales(tries) => {
-                let mut other_gain = false;
-                for (channel, volts) in &frame.channels {
-                    let settings = &mut self.prefs.settings.channels[channel - 1];
-                    let (scale, offset_div) = auto_scale(volts);
-                    other_gain |= scale.gain() != settings.scale.gain();
-                    settings.scale = scale;
-                    settings.offset_div = offset_div;
-                }
-                // At another gain the samples are finer, or no longer
-                // clipped: what was found is found again of those.
-                self.auto = Some(if other_gain && tries > 0 {
-                    AutoStep::Scales(tries - 1)
-                } else {
-                    self.prefs.settings.time_scale = TimeScale::at_least(AUTO_TIME_SCALES[0]);
-                    if let Some(acquisition) = self.auto_acquisition.take() {
-                        self.prefs.settings.acquisition = acquisition;
-                    }
-                    AutoStep::Period(0)
-                });
-            }
-            AutoStep::Period(at) => {
-                // Of the trigger channel if it has a signal, of the other
-                // one if only that has.
-                let source = self.prefs.settings.trigger_channel();
-                let cycles = [source, NUM_CHANNELS + 1 - source]
-                    .into_iter()
-                    .filter_map(|channel| {
-                        let trace = self.traces.iter().find(|trace| trace.channel == channel)?;
-                        let (min, max, _) = trace.min_max_mean()?;
-                        (max - min >= AUTO_FLAT_DIVS).then_some(())?;
-                        Some((channel, measure::cycles(&trace.whole)?))
-                    })
-                    .next();
-                let rate = frame.config.sampling.rate as f64;
-                match cycles {
-                    Some((channel, cycles)) => {
-                        // Two and a half periods on the screen, or more.
-                        let period = cycles.period as f64 / rate;
-                        self.prefs.settings.time_scale =
-                            TimeScale::at_least(period * 2.5 / H_DIVS as f64);
-                        self.prefs.settings.trigger_source = channel;
-                        // The middle of the signal is the middle of the
-                        // screen by now.
-                        self.prefs.settings.trigger_level_div = 0.0;
-                        self.trigger_of = None;
-                        self.auto = None;
-                    }
-                    None if at + 1 < AUTO_TIME_SCALES.len() => {
-                        self.prefs.settings.time_scale =
-                            TimeScale::at_least(AUTO_TIME_SCALES[at + 1]);
-                        self.auto = Some(AutoStep::Period(at + 1));
-                    }
-                    None => {
-                        self.prefs.settings.time_scale = TimeScale::MS1;
-                        self.auto = None;
-                    }
-                }
-            }
+        if let Some(frame) = &self.frame
+            && self
+                .auto
+                .step(&mut self.prefs.settings, frame, &self.traces)
+        {
+            // The level is where Auto put it, not where it was.
+            self.trigger_of = None;
         }
     }
 
@@ -737,7 +633,7 @@ impl App {
                     self.auto_set();
                 }
             });
-            if self.auto.is_some() {
+            if self.auto.running() {
                 ui.spinner();
                 ui.label("Finding settings…");
             }
@@ -773,7 +669,7 @@ impl App {
     /// Whether Run, Single and Auto are to be had.
     fn can_acquire(&self) -> bool {
         self.connected()
-            && self.auto.is_none()
+            && !self.auto.running()
             && !self.prefs.settings.enabled_channels().is_empty()
     }
 
@@ -834,7 +730,7 @@ impl App {
         State {
             window: window.or(self.saved.window),
             // Not what Auto is trying.
-            settings: if self.auto.is_some() {
+            settings: if self.auto.running() {
                 self.saved.settings.clone()
             } else {
                 self.prefs.settings.clone()
@@ -891,7 +787,7 @@ impl App {
         if pressed(plain, egui::Key::A) && self.can_acquire() {
             self.auto_set();
         }
-        if self.auto.is_some() {
+        if self.auto.running() {
             return;
         }
 
@@ -3292,7 +3188,7 @@ impl eframe::App for App {
             .exact_size(300.0)
             .show(ui, |ui| {
                 // Not while Auto is setting them.
-                ui.add_enabled_ui(self.auto.is_none(), |ui| self.controls(ui));
+                ui.add_enabled_ui(!self.auto.running(), |ui| self.controls(ui));
             });
         egui::CentralPanel::default().show(ui, |ui| self.scope(ui));
 
@@ -3321,30 +3217,6 @@ const FILTER_HINT: &str = "How well Hi-res keeps out what is too fast for the ra
      times over. Each order holds what is too fast down by 13 dB more, and takes 4 dB more \
      off what is just below half the rate. At 2 MS/s and above the device takes too few \
      samples for it, and it is the plain mean.";
-
-/// The scale at which a signal of these volts takes no more than
-/// `AUTO_SPAN_DIVS` and the input is not driven beyond what it takes, and
-/// the position that puts its middle on that of the screen.
-fn auto_scale(volts: &[f32]) -> (Scale, f32) {
-    let min = volts.iter().copied().fold(f32::INFINITY, f32::min);
-    let max = volts.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    if min > max {
-        return (Scale::V1, 0.0);
-    }
-    let scale = Scale::ALL
-        .into_iter()
-        .find(|scale| {
-            max - min <= AUTO_SPAN_DIVS * scale.volts()
-                && min.abs().max(max.abs()) <= 0.9 * scale.range()
-        })
-        .unwrap_or(Scale::V5);
-    let offset_div = -(min + max) / 2.0 / scale.volts();
-    let limit = V_DIVS / 2.0;
-    (
-        scale,
-        ((offset_div * UNITS_PER_DIV).round() / UNITS_PER_DIV).clamp(-limit, limit),
-    )
-}
 
 /// What 0 dB of a unit is.
 fn db_unit_hint(unit: DbUnit) -> &'static str {
@@ -3540,19 +3412,5 @@ mod tests {
         for ratio in [1e-5, 0.0123, 0.0999, 0.5, 9.99] {
             assert!(format_distortion(ratio).len() <= widest(Measure::Thd).len());
         }
-    }
-
-    #[test]
-    fn auto_scales() {
-        // The calibration output through a x10 probe: 0 to 0.2 V.
-        assert_eq!(auto_scale(&[0.0, 0.2]), (Scale::Mv50, -2.0));
-        // 0 to 3.3 V: six divisions of 1 V take it.
-        assert_eq!(auto_scale(&[0.0, 3.3]), (Scale::V1, -1.64));
-        // A small signal on 3 V: the gain that takes 3 V, moved down.
-        let (scale, offset_div) = auto_scale(&[2.99, 3.01]);
-        assert_eq!((scale, offset_div), (Scale::V1, -3.0));
-        // Clipped either way at the gain that takes the most.
-        assert_eq!(auto_scale(&[-5.2, 5.2]), (Scale::V5, 0.0));
-        assert_eq!(auto_scale(&[]), (Scale::V1, 0.0));
     }
 }

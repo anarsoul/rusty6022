@@ -1137,6 +1137,10 @@ move what it draws.
   and `trigger.rs` need no UI, and `probe.rs` takes the mean by hand. To
   move them is to make the library more than the device: for its user to
   say.
+- Auto finds the scales in a block at 1 ms/div, 20 ms: of a signal slower
+  than some 50 Hz that is a part, and the scale is the one for the part.
+  The test `finds_a_slow_one` has it so. The scales could be found again
+  once the time base is.
 - Small: `Generator::set_sample_rate` fails with `Timeout`, the device with
   a stall; `set_scale` takes any channel but 0 for the second;
   `SpectrumAverage::spectrum` is made with every draw; `untriggered_since`
