@@ -23,6 +23,10 @@ No UI, no threads.
   the device make one; the bytes of the calibration output and the coupling.
 - `calibration.rs`: `Calibration`, the 80 bytes of the EEPROM decoded, and
   volts from samples.
+- `decimate.rs`: one sample of the many the device takes for it, as
+  `Acquire` has it: the first, a CIC filter, or the mean with the least and
+  the most. It takes the samples as they are read, with no seams.
+- `trigger.rs`: finding the trigger in the samples.
 - `device.rs`: `Hantek6022`. `open` finds the device, uploads the firmware
   if it has none or an older one, waits for it to come back and reads the
   calibration. Then one method for each request, and `read` for the samples.
@@ -51,10 +55,6 @@ the same.
 - `generator.rs`: the virtual device, which the worker has in place of the
   USB one: told the same, it makes the bytes of the ADC of `Signal`s at
   the rate it is set to, and takes as long as the device to give them.
-- `decimate.rs`: one sample of the many the device takes for it, as
-  `Acquire` has it: the first, a CIC filter, or the mean with the least and
-  the most. It takes the samples as they are read, with no seams.
-- `trigger.rs`: finding the trigger in the samples.
 - `settings.rs`: `Settings`, what the controls show, and `config`, what the
   worker is told of them. `TimeScale`, the time bases.
 - `app.rs`: `App`, the window: what it has of the device, the toolbar,

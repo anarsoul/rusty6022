@@ -7,11 +7,11 @@ use eframe::egui::{self, Color32};
 
 use super::{App, db_unit_hint};
 use crate::analysis::{self, Math, MathOp};
-use crate::decimate;
 use crate::format::{format_distortion, format_math, format_si, format_volts};
 use crate::measure::{self, DbUnit, Measure};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL, Trace};
 use crate::settings::Settings;
+use rusty6022_lib::decimate;
 
 /// As wide as what `format_volts` makes gets, with a sign and without one,
 /// and what `format_math` makes of volts squared.

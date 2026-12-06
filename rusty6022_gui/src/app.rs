@@ -16,7 +16,6 @@ use self::spectrum::{
     SPECTRUM_CAPTURES, SPECTRUM_POINTS_HINT, SpectrumState, spectrum_captures_label,
 };
 use crate::analysis::{self, Math, MathOp, SPECTRUM_POINTS, Volts};
-use crate::decimate;
 use crate::device::{self, Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
 use crate::format::{format_math, format_scale, format_si, format_volts};
@@ -33,6 +32,7 @@ use crate::settings::{
     UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::{State, View};
+use rusty6022_lib::decimate;
 
 const OK_COLOR: Color32 = Color32::from_rgb(0x4c, 0xc3, 0x6a);
 const WARN_COLOR: Color32 = Color32::from_rgb(0xe0, 0xa0, 0x30);

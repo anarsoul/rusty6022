@@ -6,15 +6,15 @@ use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::cal_frequency_byte;
 
 use crate::analysis::{MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, Window};
-use crate::decimate::CIC_ORDERS;
 use crate::generator::Signal;
 use crate::measure::{DbUnit, Measure};
 use crate::retain::Retain;
 use crate::screen::Zoom;
 use crate::settings::{
-    Acquisition, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
+    Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
     TriggerSlope, V_DIVS,
 };
+use rusty6022_lib::decimate::CIC_ORDERS;
 
 /// What the scope screen shows of a capture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]

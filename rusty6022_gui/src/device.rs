@@ -16,10 +16,10 @@ use log::{debug, warn};
 use rusty6022_lib::protocol::{self, Sampling, Scale};
 use rusty6022_lib::{Calibration, Error, Hantek6022, Stage};
 
-use crate::decimate::{Decimated, Decimator};
 use crate::generator::{Generator, Signal};
 use crate::settings::{Acquisition, TriggerMode, TriggerSlope};
-use crate::trigger;
+use rusty6022_lib::decimate::{Decimated, Decimator};
+use rusty6022_lib::trigger;
 
 /// Samples of each channel in a block, as they are shown: two screens of the
 /// most a screen has.
@@ -98,7 +98,7 @@ pub struct Config {
     pub dc: [bool; 2],
     pub sampling: Sampling,
     /// What a sample is made of where the device takes more than one for
-    /// it, and the order of the filter of Hi-res: see [`crate::decimate`].
+    /// it, and the order of the filter of Hi-res: see [`rusty6022_lib::decimate`].
     pub acquisition: Acquisition,
     pub order: u8,
     /// Send the samples as they come, the last screen of them, without a

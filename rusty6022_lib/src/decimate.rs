@@ -4,7 +4,20 @@
 //! base, and up to 200 of its samples make one of those shown. How they
 //! make it is what `Acquire` chooses.
 
-use crate::settings::Acquisition;
+/// What a sample is made of where the device takes more than one for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acquisition {
+    /// The first of them alone.
+    Sample,
+    /// All of them, through a filter: see the top of this file.
+    HiRes,
+    /// Their mean, with the least and the most of them next to it.
+    PeakDetect,
+}
+
+impl Acquisition {
+    pub const ALL: [Self; 3] = [Self::Sample, Self::HiRes, Self::PeakDetect];
+}
 
 /// The orders the filter of Hi-res can have, and the one it has as it
 /// comes.
@@ -274,8 +287,7 @@ impl Decimator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::TriggerSlope;
-    use crate::trigger;
+    use crate::trigger::{self, Slope};
 
     fn run(acquisition: Acquisition, order: u8, ratio: usize, raw: &[u8]) -> Decimated {
         let mut out = Decimated::default();
@@ -466,8 +478,7 @@ mod tests {
             for order in CIC_ORDERS {
                 let decimator = Decimator::new(Acquisition::HiRes, order, ratio);
                 let out = run(Acquisition::HiRes, order, ratio, &raw);
-                let at =
-                    trigger::find(out.trigger(), 140.0, 5.0, TriggerSlope::Rising, 0, 0).unwrap();
+                let at = trigger::find(out.trigger(), 140.0, 5.0, Slope::Rising, 0, 0).unwrap();
                 let raw_at = decimator.raw_at(at);
                 // To a small part of a sample: the line between two
                 // samples is not quite the edge the filter makes.
@@ -481,8 +492,7 @@ mod tests {
                 let decimator = Decimator::new(Acquisition::PeakDetect, order, ratio);
                 let out = run(Acquisition::PeakDetect, order, ratio, &raw);
                 assert_eq!(out.filtered.len(), out.samples.len());
-                let found =
-                    trigger::find(out.trigger(), 140.0, 5.0, TriggerSlope::Rising, 0, 0).unwrap();
+                let found = trigger::find(out.trigger(), 140.0, 5.0, Slope::Rising, 0, 0).unwrap();
                 let at = found - decimator.trigger_delay();
                 assert!(
                     (decimator.raw_at(at) - truth).abs() < 0.12 * ratio as f32,

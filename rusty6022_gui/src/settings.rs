@@ -6,9 +6,11 @@
 
 use rusty6022_lib::protocol::{Sampling, Scale, sampling_for};
 
-use crate::decimate::CIC_ORDER;
 use crate::device::{Config, TriggerConfig};
 use crate::generator::Signal;
+pub use rusty6022_lib::decimate::Acquisition;
+use rusty6022_lib::decimate::CIC_ORDER;
+pub use rusty6022_lib::trigger::Slope as TriggerSlope;
 
 pub const NUM_CHANNELS: usize = 2;
 
@@ -97,17 +99,14 @@ impl TriggerMode {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TriggerSlope {
-    Rising,
-    Falling,
-    Both,
+/// What the controls call a choice that the library has: it has no words
+/// for the window.
+pub trait Label {
+    fn label(self) -> &'static str;
 }
 
-impl TriggerSlope {
-    pub const ALL: [Self; 3] = [Self::Rising, Self::Falling, Self::Both];
-
-    pub fn label(self) -> &'static str {
+impl Label for TriggerSlope {
+    fn label(self) -> &'static str {
         match self {
             Self::Rising => "Rising",
             Self::Falling => "Falling",
@@ -116,21 +115,8 @@ impl TriggerSlope {
     }
 }
 
-/// What a sample is made of where the device takes more than one for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Acquisition {
-    /// The first of them alone.
-    Sample,
-    /// All of them, through a filter: see [`crate::decimate`].
-    HiRes,
-    /// Their mean, with the least and the most of them next to it.
-    PeakDetect,
-}
-
-impl Acquisition {
-    pub const ALL: [Self; 3] = [Self::Sample, Self::HiRes, Self::PeakDetect];
-
-    pub fn label(self) -> &'static str {
+impl Label for Acquisition {
+    fn label(self) -> &'static str {
         match self {
             Self::Sample => "Sample",
             Self::HiRes => "Hi-res",

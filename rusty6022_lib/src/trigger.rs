@@ -1,7 +1,17 @@
 //! The trigger. The device has none: it sends what it samples, and where in
 //! it the signal passes the level is found here.
 
-use crate::settings::TriggerSlope;
+/// The direction the signal passes the level in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slope {
+    Rising,
+    Falling,
+    Both,
+}
+
+impl Slope {
+    pub const ALL: [Self; 3] = [Self::Rising, Self::Falling, Self::Both];
+}
 
 /// Where `samples` pass `level` in the direction of `slope`, with at least
 /// `before` samples before and `after` after: the place of the first such
@@ -14,7 +24,7 @@ pub fn find(
     samples: &[f32],
     level: f32,
     hysteresis: f32,
-    slope: TriggerSlope,
+    slope: Slope,
     before: usize,
     after: usize,
 ) -> Option<f32> {
@@ -36,9 +46,9 @@ pub fn find(
         let rising = side < 0 && last < level && next >= level;
         let falling = side > 0 && last > level && next <= level;
         let wanted = match slope {
-            TriggerSlope::Rising => rising,
-            TriggerSlope::Falling => falling,
-            TriggerSlope::Both => rising || falling,
+            Slope::Rising => rising,
+            Slope::Falling => falling,
+            Slope::Both => rising || falling,
         };
         if rising || falling {
             // It passed: to pass again it has to come back first.
@@ -67,49 +77,40 @@ mod tests {
         let samples = sine(1000, 100.0);
         // Rising through zero at every whole period: the first one is not
         // known to come from below.
-        let at = find(&samples, 0.0, 0.1, TriggerSlope::Rising, 0, 0).unwrap();
+        let at = find(&samples, 0.0, 0.1, Slope::Rising, 0, 0).unwrap();
         assert!((at - 100.0).abs() < 0.01, "{at}");
-        let at = find(&samples, 0.0, 0.1, TriggerSlope::Falling, 0, 0).unwrap();
+        let at = find(&samples, 0.0, 0.1, Slope::Falling, 0, 0).unwrap();
         assert!((at - 50.0).abs() < 0.01, "{at}");
-        let at = find(&samples, 0.0, 0.1, TriggerSlope::Both, 0, 0).unwrap();
+        let at = find(&samples, 0.0, 0.1, Slope::Both, 0, 0).unwrap();
         assert!((at - 50.0).abs() < 0.01, "{at}");
-        let at = find(&samples, 0.0, 0.1, TriggerSlope::Both, 60, 0).unwrap();
+        let at = find(&samples, 0.0, 0.1, Slope::Both, 60, 0).unwrap();
         assert!((at - 100.0).abs() < 0.01, "{at}");
     }
 
     #[test]
     fn room() {
         let samples = sine(1000, 100.0);
-        let at = find(&samples, 0.0, 0.1, TriggerSlope::Rising, 250, 0).unwrap();
+        let at = find(&samples, 0.0, 0.1, Slope::Rising, 250, 0).unwrap();
         assert!((at - 300.0).abs() < 0.01, "{at}");
-        let at = find(&samples, 0.0, 0.1, TriggerSlope::Rising, 250, 650);
+        let at = find(&samples, 0.0, 0.1, Slope::Rising, 250, 650);
         assert!(at.is_some());
-        assert_eq!(
-            find(&samples, 0.0, 0.1, TriggerSlope::Rising, 350, 650),
-            None
-        );
-        assert_eq!(
-            find(&samples, 0.0, 0.1, TriggerSlope::Rising, 0, 2000),
-            None
-        );
+        assert_eq!(find(&samples, 0.0, 0.1, Slope::Rising, 350, 650), None);
+        assert_eq!(find(&samples, 0.0, 0.1, Slope::Rising, 0, 2000), None);
     }
 
     #[test]
     fn part_of_a_sample() {
         // From -1 to 3: zero is a quarter of the way.
         let samples = [-1.0, -1.0, 3.0, 3.0];
-        assert_eq!(
-            find(&samples, 0.0, 0.5, TriggerSlope::Rising, 0, 0),
-            Some(1.25)
-        );
+        assert_eq!(find(&samples, 0.0, 0.5, Slope::Rising, 0, 0), Some(1.25));
     }
 
     #[test]
     fn levels() {
         let samples = sine(1000, 100.0);
-        assert_eq!(find(&samples, 2.0, 0.1, TriggerSlope::Both, 0, 0), None);
-        assert_eq!(find(&[], 0.0, 0.1, TriggerSlope::Both, 0, 0), None);
-        assert_eq!(find(&[1.0], 0.0, 0.1, TriggerSlope::Both, 0, 0), None);
+        assert_eq!(find(&samples, 2.0, 0.1, Slope::Both, 0, 0), None);
+        assert_eq!(find(&[], 0.0, 0.1, Slope::Both, 0, 0), None);
+        assert_eq!(find(&[1.0], 0.0, 0.1, Slope::Both, 0, 0), None);
     }
 
     #[test]
@@ -120,16 +121,13 @@ mod tests {
         let noisy: Vec<f32> = (0..1000)
             .map(|idx| (idx as f32 - 500.0) / 500.0 + if idx % 2 == 0 { 0.05 } else { -0.05 })
             .collect();
-        let at = find(&noisy, 0.0, 0.2, TriggerSlope::Rising, 0, 0).unwrap();
+        let at = find(&noisy, 0.0, 0.2, Slope::Rising, 0, 0).unwrap();
         assert!((at - 500.0).abs() < 30.0, "{at}");
         let after = at.ceil() as usize + 1;
-        assert_eq!(
-            find(&noisy[after..], 0.0, 0.2, TriggerSlope::Rising, 0, 0),
-            None
-        );
+        assert_eq!(find(&noisy[after..], 0.0, 0.2, Slope::Rising, 0, 0), None);
         let flat: Vec<f32> = (0..1000)
             .map(|idx| if idx % 2 == 0 { 0.05 } else { -0.05 })
             .collect();
-        assert_eq!(find(&flat, 0.0, 0.2, TriggerSlope::Both, 0, 0), None);
+        assert_eq!(find(&flat, 0.0, 0.2, Slope::Both, 0, 0), None);
     }
 }

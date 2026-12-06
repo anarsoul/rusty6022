@@ -2,7 +2,6 @@
 
 mod analysis;
 mod app;
-mod decimate;
 mod device;
 mod export;
 mod format;
@@ -14,7 +13,6 @@ mod retain;
 mod screen;
 mod settings;
 mod state;
-mod trigger;
 
 const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
 

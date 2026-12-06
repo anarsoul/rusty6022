@@ -1131,12 +1131,18 @@ move what it draws.
       `app/controls.rs`, the panel of the controls. `format.rs` for the
       `format_*` of `app.rs` and `settings.rs`.
 
+### The library, more than the device
+
+Its user said to move them: nothing else uses the library.
+
+- [x] 11. `decimate.rs` and `trigger.rs` need no UI: into the library, as
+      `decimate` and `trigger`, with what they are told by, `Acquisition`
+      and `TriggerSlope` of `settings.rs`, the last as `trigger::Slope`.
+      `settings.rs` gives both by the names they had. `probe.rs` keeps its
+      mean of one block.
+
 ### Not done
 
-- The library gives bytes, and has `Sampling::oversampling`: `decimate.rs`
-  and `trigger.rs` need no UI, and `probe.rs` takes the mean by hand. To
-  move them is to make the library more than the device: for its user to
-  say.
 - Auto finds the scales in a block at 1 ms/div, 20 ms: of a signal slower
   than some 50 Hz that is a part, and the scale is the one for the part.
   The test `finds_a_slow_one` has it so. The scales could be found again

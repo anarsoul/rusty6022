@@ -5,15 +5,15 @@ use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
 use super::{App, Link, VERSION, grid, info, section, stepper};
-use crate::decimate::CIC_ORDERS;
 use crate::format::{format_cal_frequency, format_scale};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
 use crate::screen::CHANNEL_COLORS;
 use crate::settings::{
-    Acquisition, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
+    Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
     TriggerSlope, UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::View;
+use rusty6022_lib::decimate::CIC_ORDERS;
 
 const ACQUIRE_HINT: &str = "What a sample is made of at the time bases the device samples \
      faster for than they need, up to 200 times: the slower ones, from 500 ns per division \
