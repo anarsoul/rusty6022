@@ -1,0 +1,394 @@
+//! The panel of the controls, a section for each part of the device.
+
+use eframe::egui::{self, RichText};
+use rusty6022_lib::Scale;
+use rusty6022_lib::protocol::CAL_FREQUENCIES;
+
+use super::{App, Link, VERSION, grid, info, section, stepper};
+use crate::decimate::CIC_ORDERS;
+use crate::format::{format_cal_frequency, format_scale};
+use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
+use crate::screen::CHANNEL_COLORS;
+use crate::settings::{
+    Acquisition, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
+    TriggerSlope, UNITS_PER_DIV, V_DIVS,
+};
+use crate::state::View;
+
+const ACQUIRE_HINT: &str = "What a sample is made of at the time bases the device samples \
+     faster for than they need, up to 200 times: the slower ones, from 500 ns per division \
+     on.\n\nSample takes the first of them alone: the noise and the spikes there are \
+     show, and so does what is too fast, as something slower.\n\nHi-res makes it of all \
+     of them with a filter: less noise, more than the eight bits of the ADC, and what is \
+     too fast for the rate is kept out. The header of the screen tells how many bits it is \
+     worth.\n\nPeak detect shows their mean, and behind it a band from the least to the \
+     most of them: a spike too short for the time base still shows. Min, Max and Vpp are \
+     of the band. The trigger is of the filtered signal, as with Hi-res.";
+
+const FILTER_HINT: &str = "How well Hi-res keeps out what is too fast for the rate, and Peak \
+     detect out of its trigger: the mean of the samples the device took, taken so many \
+     times over. Each order holds what is too fast down by 13 dB more, and takes 4 dB more \
+     off what is just below half the rate. At 2 MS/s and above the device takes too few \
+     samples for it, and it is the plain mean.";
+
+const ZOOM_HINT: &str = "Shows a part of the screen larger, below it, at a faster time base. \
+     What it shows is marked on the screen: drag it there, double click to centre it. Key Z.";
+
+impl App {
+    pub(super) fn controls(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for idx in 0..NUM_CHANNELS {
+                self.channel_controls(ui, idx);
+            }
+            self.horizontal_controls(ui);
+            self.trigger_controls(ui);
+            self.test_signal_controls(ui);
+            if self.virtual_connected() {
+                self.signal_controls(ui);
+            }
+            self.device_controls(ui);
+        });
+    }
+
+    /// The square on the calibration output of the device.
+    fn test_signal_controls(&mut self, ui: &mut egui::Ui) {
+        let settings = &mut self.prefs.settings;
+        section(ui, "Test signal", None, true, |ui| {
+            grid(ui, "test_signal", |ui| {
+                ui.label("Frequency").on_hover_text(
+                    "Of the square on the calibration output of the device, of about 2 V.",
+                );
+                stepper(
+                    ui,
+                    "cal_frequency",
+                    &mut settings.cal_frequency,
+                    CAL_FREQUENCIES.into_iter(),
+                    |hz| format_cal_frequency(*hz),
+                );
+                ui.end_row();
+            });
+        });
+    }
+
+    /// What the channels of the virtual device get.
+    fn signal_controls(&mut self, ui: &mut egui::Ui) {
+        let signals = &mut self.prefs.settings.signals;
+        section(ui, "Signal", None, true, |ui| {
+            for (idx, signal) in signals.iter_mut().enumerate() {
+                ui.colored_label(CHANNEL_COLORS[idx], format!("Channel {}", idx + 1));
+                grid(ui, ("signal", idx), |ui| {
+                    ui.label("Waveform");
+                    egui::ComboBox::from_id_salt(("waveform", idx))
+                        .selected_text(signal.waveform.label())
+                        .show_ui(ui, |ui| {
+                            for waveform in Waveform::ALL {
+                                ui.selectable_value(
+                                    &mut signal.waveform,
+                                    waveform,
+                                    waveform.label(),
+                                )
+                                .on_hover_text(waveform.hint());
+                            }
+                        })
+                        .response
+                        .on_hover_text(signal.waveform.hint());
+                    ui.end_row();
+                    if signal.waveform.shaped() {
+                        ui.label("Frequency");
+                        let speed = signal.frequency * 0.005;
+                        ui.add(
+                            egui::DragValue::new(&mut signal.frequency)
+                                .range(FREQUENCIES)
+                                .speed(speed)
+                                .custom_formatter(|hz, _| format_frequency(hz))
+                                .custom_parser(parse_frequency),
+                        );
+                        ui.end_row();
+                        ui.label("Amplitude")
+                            .on_hover_text("From the lowest to the highest.");
+                        ui.add(
+                            egui::DragValue::new(&mut signal.amplitude)
+                                .range(0.0..=100.0)
+                                .speed(0.01)
+                                .suffix(" V"),
+                        );
+                        ui.end_row();
+                        ui.label("Offset");
+                        ui.add(
+                            egui::DragValue::new(&mut signal.offset)
+                                .range(-100.0..=100.0)
+                                .speed(0.01)
+                                .suffix(" V"),
+                        );
+                        ui.end_row();
+                    }
+                    if signal.waveform == Waveform::Sine {
+                        ui.label("THD").on_hover_text(
+                            "The harmonics 2 and 3, as much of each, that make a THD of so \
+                             many percent.",
+                        );
+                        ui.add(
+                            egui::DragValue::new(&mut signal.thd)
+                                .range(0.0..=100.0)
+                                .speed(0.01)
+                                .suffix(" %"),
+                        );
+                        ui.end_row();
+                    }
+                    if signal.waveform != Waveform::Off {
+                        ui.label("Noise").on_hover_text(format!(
+                            "Of the ADC, RMS, in its steps: about {ADC_NOISE} on the device."
+                        ));
+                        ui.add(
+                            egui::DragValue::new(&mut signal.noise)
+                                .range(0.0..=50.0)
+                                .speed(0.01)
+                                .suffix(" steps"),
+                        );
+                        ui.end_row();
+                    }
+                });
+            }
+        });
+    }
+
+    /// What the device can not tell of itself, and what the program and the
+    /// device are, for a bug report.
+    fn device_controls(&mut self, ui: &mut egui::Ui) {
+        let settings = &mut self.prefs.settings;
+        let connected = match &self.link {
+            Link::Connected(connected) => Some(connected),
+            _ => None,
+        };
+        section(ui, "Device", None, false, |ui| {
+            ui.label(format!("Rusty6022 {VERSION}"));
+            if let Some(connected) = connected {
+                ui.label(format!("{}, {}", connected.name, connected.details()));
+            }
+            if ui
+                .button("Copy info")
+                .on_hover_text(
+                    "Copies the versions of the program and the firmware, the system and the \
+                     device, for a bug report.",
+                )
+                .clicked()
+            {
+                ui.ctx().copy_text(info(connected));
+            }
+            ui.checkbox(&mut settings.ac_mod, "Modified for AC coupling")
+                .on_hover_text(
+                    "A device as it is sold is DC coupled only. One that has the capacitors \
+                     and relays of the AC modification put in can be switched: this lets the \
+                     coupling of the channels be chosen. On a device without them it does \
+                     nothing.",
+                );
+        });
+    }
+
+    fn channel_controls(&mut self, ui: &mut egui::Ui, idx: usize) {
+        let color = CHANNEL_COLORS[idx];
+        let ac_mod = self.prefs.settings.ac_mod;
+        let channel = &mut self.prefs.settings.channels[idx];
+        // The scale is told with the probe in it.
+        let probe = channel.probe;
+        section(
+            ui,
+            &format!("Channel {}", idx + 1),
+            Some(color),
+            true,
+            |ui| {
+                ui.checkbox(&mut channel.enabled, "Enabled");
+                ui.add_enabled_ui(channel.enabled, |ui| {
+                    grid(ui, ("channel", idx), |ui| {
+                        ui.label("Scale");
+                        stepper(
+                            ui,
+                            ("scale", idx),
+                            &mut channel.scale,
+                            Scale::ALL.into_iter(),
+                            |v| format!("{}/div", format_scale(*v, probe)),
+                        );
+                        ui.end_row();
+
+                        ui.label("Position");
+                        ui.add(
+                            egui::Slider::new(
+                                &mut channel.offset_div,
+                                -V_DIVS / 2.0..=V_DIVS / 2.0,
+                            )
+                            .step_by(1.0 / UNITS_PER_DIV as f64)
+                            .fixed_decimals(2)
+                            .suffix(" div"),
+                        );
+                        ui.end_row();
+
+                        if ac_mod {
+                            ui.label("Coupling");
+                            ui.horizontal(|ui| {
+                                for option in Coupling::ALL {
+                                    ui.selectable_value(
+                                        &mut channel.coupling,
+                                        option,
+                                        option.label(),
+                                    );
+                                }
+                            });
+                            ui.end_row();
+                        }
+
+                        ui.label("Probe");
+                        ui.horizontal(|ui| {
+                            for option in Probe::ALL {
+                                ui.selectable_value(&mut channel.probe, option, option.label());
+                            }
+                        });
+                        ui.end_row();
+                    });
+                });
+            },
+        );
+    }
+
+    fn horizontal_controls(&mut self, ui: &mut egui::Ui) {
+        let settings = &mut self.prefs.settings;
+        let (zoom_on, zoom) = (&mut self.prefs.zoom_on, &mut self.prefs.zoom);
+        let view = &mut self.prefs.view;
+        section(ui, "Horizontal", None, true, |ui| {
+            grid(ui, "horizontal", |ui| {
+                ui.label("Time base");
+                stepper(
+                    ui,
+                    "time_scale",
+                    &mut settings.time_scale,
+                    TimeScale::all(),
+                    |v| format!("{}/div", v.label()),
+                );
+                ui.end_row();
+
+                ui.label("Position");
+                ui.add(
+                    egui::Slider::new(&mut settings.time_offset_div, -H_DIVS / 2.0..=H_DIVS / 2.0)
+                        .step_by(1.0 / UNITS_PER_DIV as f64)
+                        .fixed_decimals(2)
+                        .suffix(" div"),
+                );
+                ui.end_row();
+
+                ui.label("Zoom").on_hover_text(ZOOM_HINT);
+                let faster: Vec<TimeScale> = TimeScale::all()
+                    .take_while(|scale| *scale != settings.time_scale)
+                    .collect();
+                ui.add_enabled_ui(!faster.is_empty(), |ui| {
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(zoom_on, "").on_hover_text(ZOOM_HINT).changed() && *zoom_on {
+                            *view = View::Time;
+                        }
+                        ui.add_enabled_ui(*zoom_on, |ui| {
+                            stepper(
+                                ui,
+                                "zoom_scale",
+                                &mut zoom.time_scale,
+                                faster.into_iter(),
+                                |v| format!("{}/div", v.label()),
+                            );
+                        });
+                    });
+                })
+                .response
+                .on_disabled_hover_text("There is no time base faster than that of the screen.");
+                ui.end_row();
+
+                ui.label("Acquire").on_hover_text(ACQUIRE_HINT);
+                egui::ComboBox::from_id_salt("acquisition")
+                    .selected_text(settings.acquisition.label())
+                    .show_ui(ui, |ui| {
+                        for acquisition in Acquisition::ALL {
+                            ui.selectable_value(
+                                &mut settings.acquisition,
+                                acquisition,
+                                acquisition.label(),
+                            );
+                        }
+                    })
+                    .response
+                    .on_hover_text(ACQUIRE_HINT);
+                ui.end_row();
+
+                ui.label("Filter").on_hover_text(FILTER_HINT);
+                ui.add_enabled_ui(settings.acquisition != Acquisition::Sample, |ui| {
+                    egui::ComboBox::from_id_salt("hi_res_order")
+                        .selected_text(format!("Order {}", settings.hi_res_order))
+                        .show_ui(ui, |ui| {
+                            for order in CIC_ORDERS {
+                                ui.selectable_value(
+                                    &mut settings.hi_res_order,
+                                    order,
+                                    format!("Order {order}"),
+                                );
+                            }
+                        })
+                        .response
+                        .on_hover_text(FILTER_HINT);
+                });
+                ui.end_row();
+            });
+        });
+    }
+
+    fn trigger_controls(&mut self, ui: &mut egui::Ui) {
+        let settings = &mut self.prefs.settings;
+        // Samples that are shown as they come have none.
+        let rolls = settings.roll();
+        section(ui, "Trigger", None, true, |ui| {
+            ui.add_enabled_ui(!rolls, |ui| {
+                trigger_grid(ui, settings);
+            })
+            .response
+            .on_disabled_hover_text(
+                "At this time base the samples are shown as they come, without a trigger.",
+            );
+        });
+    }
+}
+
+/// The controls of the trigger.
+fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings) {
+    grid(ui, "trigger", |ui| {
+        ui.label("Source");
+        ui.horizontal(|ui| {
+            for ch in 1..=NUM_CHANNELS {
+                let text = RichText::new(format!("CH{}", ch)).color(CHANNEL_COLORS[ch - 1]);
+                ui.selectable_value(&mut settings.trigger_source, ch, text);
+            }
+        });
+        ui.end_row();
+
+        ui.label("Mode");
+        ui.horizontal(|ui| {
+            for option in TriggerMode::ALL {
+                ui.selectable_value(&mut settings.trigger_mode, option, option.label());
+            }
+        });
+        ui.end_row();
+
+        ui.label("Slope");
+        ui.horizontal(|ui| {
+            for option in TriggerSlope::ALL {
+                ui.selectable_value(&mut settings.trigger_slope, option, option.label());
+            }
+        });
+        ui.end_row();
+
+        ui.label("Level");
+        ui.add(
+            egui::Slider::new(
+                &mut settings.trigger_level_div,
+                -V_DIVS / 2.0..=V_DIVS / 2.0,
+            )
+            .step_by(1.0 / UNITS_PER_DIV as f64)
+            .fixed_decimals(2)
+            .suffix(" div"),
+        );
+        ui.end_row();
+    });
+}

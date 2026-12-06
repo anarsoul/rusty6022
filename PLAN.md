@@ -1123,7 +1123,7 @@ move what it draws.
 - [x] 9. The keys of what is made once are tuples without names, `PeakOf`
       of eight; the measurements of a row are a `Vec` by `MEASURE_*`.
       Structs with names for the keys; the places of a row an enum.
-- [ ] 10. `app.rs` is 3586 lines and `App` some 90 fields. Modules below
+- [x] 10. `app.rs` is 3586 lines and `App` some 90 fields. Modules below
       it, which see its fields: `app/auto.rs`, Auto as something of the
       settings and a capture, with tests; `app/spectrum.rs`, the view
       and its rows, what it keeps between draws a struct of its own;

@@ -57,8 +57,14 @@ the same.
 - `trigger.rs`: finding the trigger in the samples.
 - `settings.rs`: `Settings`, what the controls show, and `config`, what the
   worker is told of them. `TimeScale`, the time bases.
-- `app.rs`: `App`, the window: controls, keys, status bar, the views, and
-  `Auto`.
+- `app.rs`: `App`, the window: what it has of the device, the toolbar,
+  keys, status bar and the screen with its views. Below it, in `app/`,
+  parts of `App` that see its fields: `controls.rs`, the panel of the
+  controls; `readout.rs`, the measurements and their table; `spectrum.rs`,
+  the view of the spectrum, with `SpectrumState` for what it keeps between
+  draws; and `auto.rs`, `Auto`, which is of the settings and a capture
+  alone and has tests.
+- `format.rs`: values as they are told, with their units.
 - `screen.rs`: `decode` makes the traces of a frame as the settings have
   them on the screen; drawing of the screen, traces, markers, cursors, and
   of the XY and spectrum graphs. sin(x)/x interpolation.
