@@ -264,6 +264,13 @@ pub struct App {
     /// it was when the levels began to be dragged.
     spectrum_top: f32,
     spectrum_drag_from: Option<f32>,
+    /// The markers of the spectrum, in Hz, and its cursors of levels, in
+    /// its unit: where they were put, once they were shown.
+    spectrum_markers: Option<[f64; 2]>,
+    spectrum_levels: Option<[f32; 2]>,
+    /// What the markers and the cursors of levels read, for the rows of
+    /// the cursors.
+    spectrum_marks: SpectrumMarks,
     spectrum_average: SpectrumAverage,
     /// The spectrum of the last capture alone, and what it was made of:
     /// the capture, by `captures`, the settings its traces were decoded
@@ -360,6 +367,9 @@ impl App {
             spectrum_ref: state.spectrum_ref,
             spectrum_top: 0.0,
             spectrum_drag_from: None,
+            spectrum_markers: state.spectrum_markers,
+            spectrum_levels: state.spectrum_levels,
+            spectrum_marks: SpectrumMarks::default(),
             spectrum_average: SpectrumAverage::default(),
             spectrum_averaged: None,
             spectrum_last: None,
@@ -856,6 +866,8 @@ impl App {
             spectrum_window: self.spectrum_window,
             spectrum_db_per_div: self.spectrum_db_per_div,
             spectrum_ref: self.spectrum_ref,
+            spectrum_markers: self.spectrum_markers,
+            spectrum_levels: self.spectrum_levels,
             // Not what Auto is trying.
             settings: if self.auto.is_some() {
                 self.saved.settings.clone()
@@ -1857,6 +1869,9 @@ impl App {
                 state,
                 state_color,
                 levels_movable: false,
+                markers: None,
+                marked: [None; 2],
+                cursors_level: None,
             },
         );
     }
@@ -1946,6 +1961,13 @@ impl App {
         // The unit of the levels, what the spectrum is of and its peak.
         let mut peak = None;
         let mut drawn_top = None;
+        // Where the markers and the cursors of levels are on the graph, and
+        // what each marker reads there; the span and the bottom of it.
+        let mut markers = None;
+        let mut marked = [None; 2];
+        let mut readings = [None; 2];
+        let mut cursors_level = None;
+        let mut graph = None;
         if let (Some((trace, per_div, unit)), Some(spectrum)) = (source, &spectrum) {
             let name = if trace.channel == MATH_CHANNEL {
                 "Math".to_owned()
@@ -2015,6 +2037,28 @@ impl App {
             if let Some((frequency, level)) = highest {
                 mark = Some([x_of(frequency), y_of(level)]);
             }
+            graph = Some((span, bottom));
+            if self.cursors_time_on {
+                let places = self.spectrum_markers.unwrap_or([span / 4.0, span / 2.0]);
+                // A marker holds onto the highest level within a few
+                // points of it, of those that are drawn there.
+                let bins = span / spectrum.step;
+                let points_per_bin = (size.x - 70.0).max(1.0) as f64 / bins;
+                let reach = (MARKER_REACH / points_per_bin).floor() as usize;
+                for (idx, place) in places.into_iter().enumerate() {
+                    let at = place.min(span);
+                    readings[idx] = spectrum.peak_near(at, reach);
+                    marked[idx] = readings[idx]
+                        .map(|(frequency, level)| [x_of(frequency), y_of(level).max(0.0)]);
+                }
+                markers = Some(places.map(|place| x_of(place.min(span))));
+            }
+            if self.cursors_level_on {
+                let levels = self
+                    .spectrum_levels
+                    .unwrap_or([top - 2.0 * db_per_div, top - 5.0 * db_per_div]);
+                cursors_level = Some(levels.map(|level| (level - bottom) / db_per_div));
+            }
             let made_of = (
                 trace.channel,
                 per_div.to_bits(),
@@ -2023,6 +2067,8 @@ impl App {
                 points,
                 span.to_bits(),
                 window,
+                self.cursors_time_on
+                    .then(|| self.spectrum_markers.map(|places| places.map(f64::to_bits))),
             );
             peak = Some((db, shift, made_of, highest));
         }
@@ -2046,10 +2092,14 @@ impl App {
                 {
                     self.peak_readout.clear();
                 }
-                let values = match peak {
-                    Some((frequency, level)) => vec![Some(frequency), Some(level as f64)],
-                    None => vec![None, None],
-                };
+                // The peak, then what each marker reads.
+                let values = [peak, readings[0], readings[1]]
+                    .into_iter()
+                    .flat_map(|reading| match reading {
+                        Some((frequency, level)) => [Some(frequency), Some(level as f64)],
+                        None => [None, None],
+                    })
+                    .collect();
                 self.peak_readout.add(vec![(made_of.0, values)]);
                 self.peak_readout_of = Some(of);
             }
@@ -2057,6 +2107,12 @@ impl App {
                 ui.ctx().request_repaint_after(due);
             }
             let values = self.peak_readout.row(made_of.0)?;
+            let reads = |at: usize| {
+                self.cursors_time_on
+                    .then_some((values[at]?, values[at + 1]? + shift as f64))
+            };
+            self.spectrum_marks.markers = [reads(2), reads(4)];
+            self.spectrum_marks.unit = db;
             Some(format!(
                 "Peak {}   {:.1} {}",
                 format_si(values[0]?, "Hz"),
@@ -2083,8 +2139,38 @@ impl App {
                 state,
                 state_color,
                 levels_movable: !lines.is_empty(),
+                markers,
+                marked,
+                cursors_level,
             },
         );
+        if told.is_none() {
+            self.spectrum_marks.markers = [None, None];
+        }
+        self.spectrum_marks.levels = cursors_level.and_then(|_| {
+            let (_, bottom) = graph?;
+            Some(self.spectrum_levels.unwrap_or([
+                bottom + (V_DIVS - 2.0) * db_per_div,
+                bottom + (V_DIVS - 5.0) * db_per_div,
+            ]))
+        });
+        // Dragged: put where they were dragged to, and the other where it
+        // is shown.
+        if let Some((span, bottom)) = graph {
+            if let Some((idx, div)) = action.marker {
+                let mut places = self.spectrum_markers.unwrap_or([span / 4.0, span / 2.0]);
+                places[idx] = div as f64 / H_DIVS as f64 * span;
+                self.spectrum_markers = Some(places);
+            }
+            if let Some((idx, div)) = action.cursor_level {
+                let mut levels = self.spectrum_levels.unwrap_or([
+                    bottom + (V_DIVS - 2.0) * db_per_div,
+                    bottom + (V_DIVS - 5.0) * db_per_div,
+                ]);
+                levels[idx] = bottom + div * db_per_div;
+                self.spectrum_levels = Some(levels);
+            }
+        }
         // The levels are dragged in steps of a division, from where they
         // were when that began; a double click has them fit the trace.
         match action.levels {
@@ -2300,12 +2386,25 @@ impl App {
     fn cursor_readout(&mut self, ui: &mut egui::Ui) {
         let name = |text: &str| RichText::new(text).color(screen::CURSOR_COLOR);
 
+        let spectrum = self.view == View::Spectrum;
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.cursors_time_on, name("Time cursors"))
-                .on_hover_text(
-                    "Two cursors to drag on the screen. Times are from the trigger point.",
-                );
-            if self.cursors_time_on {
+            if spectrum {
+                ui.checkbox(&mut self.cursors_time_on, name("Markers"))
+                    .on_hover_text(
+                        "Two markers to drag along the spectrum. Each reads the frequency and \
+                         the level of the highest point within a few points of it: it holds \
+                         onto a peak it is near.",
+                    );
+                if self.cursors_time_on {
+                    self.marker_readout(ui);
+                }
+            } else {
+                ui.checkbox(&mut self.cursors_time_on, name("Time cursors"))
+                    .on_hover_text(
+                        "Two cursors to drag on the screen. Times are from the trigger point.",
+                    );
+            }
+            if self.cursors_time_on && !spectrum {
                 let secs_per_div = self.settings.time_scale.secs();
                 let time = |div: f32| (div - self.settings.time_offset_div) as f64 * secs_per_div;
                 let [x1, x2] = self.cursors_time.map(time);
@@ -2365,11 +2464,26 @@ impl App {
         });
 
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.cursors_level_on, name("Voltage cursors"))
-                .on_hover_text(
-                    "Two cursors to drag on the screen, read in the scale of each channel.",
-                );
-            if self.cursors_level_on {
+            if spectrum {
+                ui.checkbox(&mut self.cursors_level_on, name("Level cursors"))
+                    .on_hover_text("Two cursors to drag on the spectrum, read in its unit.");
+                let marks = &self.spectrum_marks;
+                if self.cursors_level_on
+                    && let Some([y1, y2]) = marks.levels
+                {
+                    ui.label(format!("Y1 {y1:.1} {}", marks.unit));
+                    ui.separator();
+                    ui.label(format!("Y2 {y2:.1} {}", marks.unit));
+                    ui.separator();
+                    ui.label(format!("ΔY {:.1} dB", y2 - y1));
+                }
+            } else {
+                ui.checkbox(&mut self.cursors_level_on, name("Voltage cursors"))
+                    .on_hover_text(
+                        "Two cursors to drag on the screen, read in the scale of each channel.",
+                    );
+            }
+            if self.cursors_level_on && !spectrum {
                 let [y1, y2] = self.cursors_level;
                 for (idx, channel) in self.settings.channels.iter().enumerate() {
                     if !channel.enabled {
@@ -2727,6 +2841,28 @@ impl App {
         }
     }
 
+    /// What the markers of the spectrum read, and how far apart they are.
+    fn marker_readout(&self, ui: &mut egui::Ui) {
+        let marks = &self.spectrum_marks;
+        let unit = marks.unit;
+        for (idx, reading) in marks.markers.iter().enumerate() {
+            match reading {
+                Some((frequency, level)) => ui.label(format!(
+                    "M{} {}  {level:.1} {unit}",
+                    idx + 1,
+                    format_si(*frequency, "Hz")
+                )),
+                None => ui.weak(format!("M{} —", idx + 1)),
+            };
+            ui.separator();
+        }
+        if let [Some((f1, l1)), Some((f2, l2))] = marks.markers {
+            ui.label(format!("Δf {}", format_si(f2 - f1, "Hz")));
+            ui.separator();
+            ui.label(format!("ΔL {:.1} dB", l2 - l1));
+        }
+    }
+
     /// The menu of what the rows of the traces show.
     fn measure_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Measure", |ui| {
@@ -2776,7 +2912,28 @@ type SpectrumOf = ((u64, usize, MathOp, usize, analysis::Window), Settings);
 /// What the peak of a spectrum is of: the channel, or `MATH_CHANNEL`, its
 /// volts to the division as bits, the math, of how many captures the
 /// spectrum is the mean, the samples to the piece and the span as bits.
-type PeakOf = (usize, u32, MathOp, usize, usize, u64, analysis::Window);
+type PeakOf = (
+    usize,
+    u32,
+    MathOp,
+    usize,
+    usize,
+    u64,
+    analysis::Window,
+    Option<Option<[u64; 2]>>,
+);
+
+/// What the markers of the spectrum read, as told: frequency and level in
+/// `unit`; and the levels of its cursors.
+#[derive(Default)]
+struct SpectrumMarks {
+    markers: [Option<(f64, f64)>; 2],
+    levels: Option<[f32; 2]>,
+    unit: &'static str,
+}
+
+/// How far a marker of the spectrum reaches for a peak, in points.
+const MARKER_REACH: f64 = 4.0;
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

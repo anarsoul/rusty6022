@@ -805,6 +805,12 @@ pub struct Graph<'a> {
     pub state_color: Color32,
     /// The levels on the left can be dragged.
     pub levels_movable: bool,
+    /// Markers across, in divisions from the left, and where each reads
+    /// the line, if it does.
+    pub markers: Option<[f32; 2]>,
+    pub marked: [Option<[f32; 2]>; 2],
+    /// Cursors of levels, in divisions from the bottom.
+    pub cursors_level: Option<[f32; 2]>,
 }
 
 /// What the user moved on a graph.
@@ -813,6 +819,11 @@ pub struct GraphAction {
     /// While the levels on the left are dragged, by how many divisions up
     /// since that began; `None` in it for a double click.
     pub levels: Option<Option<f32>>,
+    /// Which of the markers and where it was dragged to, in divisions from
+    /// the left.
+    pub marker: Option<(usize, f32)>,
+    /// Which of the cursors of levels and where, from the bottom.
+    pub cursor_level: Option<(usize, f32)>,
 }
 
 pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) -> GraphAction {
@@ -902,6 +913,78 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) -> GraphAct
     if let Some(mark) = info.mark {
         clipped.circle_stroke(at(mark), 5.0, Stroke::new(1.5, CURSOR_COLOR));
     }
+    // Markers and cursors, over the lines, as those of the screen.
+    let cursor_stroke = |active: bool| {
+        Stroke::new(
+            1.0,
+            CURSOR_COLOR.gamma_multiply(if active { 1.0 } else { 0.7 }),
+        )
+    };
+    if let Some(markers) = info.markers {
+        for (idx, place) in markers.into_iter().enumerate() {
+            let x = at([place.clamp(0.0, h_divs), 0.0]).x;
+            let (scale, moved) = handle(
+                ui,
+                ("marker", idx),
+                Rect::from_min_max(
+                    pos2(x - CURSOR_REACH, rect.top()),
+                    pos2(x + CURSOR_REACH, rect.bottom()),
+                ),
+                false,
+            );
+            if let Some(Some(pos)) = moved {
+                action.marker = Some((idx, ((pos.x - rect.left()) / div.x).clamp(0.0, h_divs)));
+            }
+            painter.extend(Shape::dashed_line(
+                &[pos2(x, rect.top()), pos2(x, rect.bottom())],
+                cursor_stroke(scale > 1.0),
+                6.0,
+                3.0,
+            ));
+            painter.text(
+                pos2(x + 3.0, rect.bottom() - 2.0),
+                Align2::LEFT_BOTTOM,
+                format!("M{}", idx + 1),
+                FontId::proportional(10.0),
+                CURSOR_COLOR,
+            );
+            if let Some(point) = info.marked[idx] {
+                clipped.circle_filled(at(point), 3.5, CURSOR_COLOR);
+            }
+        }
+    }
+    if let Some(cursors) = info.cursors_level {
+        for (idx, place) in cursors.into_iter().enumerate() {
+            let y = at([0.0, place.clamp(0.0, v_divs)]).y;
+            let (scale, moved) = handle(
+                ui,
+                ("level cursor", idx),
+                Rect::from_min_max(
+                    pos2(rect.left(), y - CURSOR_REACH),
+                    pos2(rect.right(), y + CURSOR_REACH),
+                ),
+                true,
+            );
+            if let Some(Some(pos)) = moved {
+                action.cursor_level =
+                    Some((idx, ((rect.bottom() - pos.y) / div.y).clamp(0.0, v_divs)));
+            }
+            painter.extend(Shape::dashed_line(
+                &[pos2(rect.left(), y), pos2(rect.right(), y)],
+                cursor_stroke(scale > 1.0),
+                6.0,
+                3.0,
+            ));
+            painter.text(
+                pos2(rect.right() - 3.0, y - 1.0),
+                Align2::RIGHT_BOTTOM,
+                format!("Y{}", idx + 1),
+                FontId::proportional(10.0),
+                CURSOR_COLOR,
+            );
+        }
+    }
+
     if let Some(label) = info.mark_label {
         // On the background: the lines may pass under it.
         let galley =

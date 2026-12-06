@@ -769,15 +769,23 @@ to 1.4 dB too low.
 The cursors are of `Time` alone. On the spectrum a scope has markers: a
 frequency, and the level of the spectrum there.
 
-- [ ] 1. `show_graph` gives back what was dragged, as `screen::show` does;
+- [x] 1. `show_graph` gives back what was dragged, as `screen::show` does;
       the cursors drawn there, of the same colour.
-- [ ] 2. With `Spectrum` the row of the time cursors is of two markers:
+- [x] 2. With `Spectrum` the row of the time cursors is of two markers:
       dragged along the frequencies, each reads its frequency and the level
       of the spectrum there, of the highest bin within a few points of it,
       so that it holds onto a peak. Then Δf and ΔdB. The row of the voltage
       cursors reads levels on the graph, in the unit of the spectrum. Their
       places are their own, in Hz, not those of the time cursors; they
-      stay when the span changes, and are clipped to it.
-- [ ] 3. What they read changes three times a second, as the peak does: a
-      `Readout` of their own, started anew when the peak's is.
-- [ ] 4. Remembered in `gui.conf`; README.
+      stay when the span changes, and are clipped to it. `Markers` and
+      `Level cursors` there, on and off with the time and voltage cursors.
+      A few points are 4: `Spectrum::peak_near`, the highest bin within
+      as many bins as are in them, set right by the window if it is a peak.
+- [x] 3. What they read changes three times a second, as the peak does: a
+      `Readout` of their own, started anew when the peak's is. Their values
+      are in the row of the peak, which also starts anew when one is
+      moved: what it reads then is told at once.
+- [x] 4. Remembered in `gui.conf`; README.
+- [x] 5. Tried on the device, the PDM at 30 MS/s: put a little off the
+      lines of the bit rate, they read 4.000 and 8.000 MHz; one dragged
+      towards 12 MHz reads 12.00. A cursor of levels dragged.

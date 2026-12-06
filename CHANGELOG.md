@@ -16,6 +16,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Blackman-Harris`, `Hamming` and `Rectangular`; its scale, 1 to 20 dB to
   the division; the level at its top, found or set and dragged; levels in
   dBV, dBu or dBm.
+- Markers on the spectrum, that read the frequency and the level of the
+  peak they are near, and cursors of levels.
 
 ### Changed
 

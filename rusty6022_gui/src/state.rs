@@ -53,6 +53,10 @@ pub struct State {
     pub spectrum_window: Window,
     pub spectrum_db_per_div: f32,
     pub spectrum_ref: Option<f32>,
+    /// The markers of the spectrum, in Hz, and its cursors of levels, in
+    /// its unit, once they were put somewhere.
+    pub spectrum_markers: Option<[f64; 2]>,
+    pub spectrum_levels: Option<[f32; 2]>,
     /// What the controls were set to: the device keeps none of it.
     pub settings: Settings,
 }
@@ -83,6 +87,8 @@ impl Default for State {
             spectrum_window: Window::default(),
             spectrum_db_per_div: 10.0,
             spectrum_ref: None,
+            spectrum_markers: None,
+            spectrum_levels: None,
             settings: Settings::default(),
         }
     }
@@ -306,6 +312,18 @@ impl State {
                             .or(state.spectrum_ref),
                     }
                 }
+                "spectrum_markers" => {
+                    if let Some([a, b]) =
+                        pair(value).filter(|pair| pair.iter().all(|hz| *hz >= 0.0))
+                    {
+                        state.spectrum_markers = Some([a as f64, b as f64]);
+                    }
+                }
+                "spectrum_levels" => {
+                    if let Some(levels) = pair(value) {
+                        state.spectrum_levels = Some(levels);
+                    }
+                }
                 key => take_setting(&mut state.settings, key, value),
             }
         }
@@ -354,6 +372,12 @@ impl State {
         match self.spectrum_ref {
             Some(top) => text += &format!("spectrum_top={top}\n"),
             None => text += "spectrum_top=auto\n",
+        }
+        if let Some([a, b]) = self.spectrum_markers {
+            text += &format!("spectrum_markers={} {}\n", a as f32, b as f32);
+        }
+        if let Some([a, b]) = self.spectrum_levels {
+            text += &format!("spectrum_levels={a} {b}\n");
         }
         text += &settings_text(&self.settings);
         text
@@ -451,6 +475,8 @@ mod tests {
             spectrum_window: Window::FlatTop,
             spectrum_db_per_div: 2.0,
             spectrum_ref: Some(-14.0),
+            spectrum_markers: Some([1250.5, 3e6]),
+            spectrum_levels: Some([-20.0, -47.5]),
             settings,
         };
         assert_eq!(State::from_text(&state.to_text()), state);
@@ -497,7 +523,8 @@ mod tests {
              ch1_scale=8\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
              time_position=nan\ntrigger_source=3\ntrigger_mode=Never\ncal_frequency=7\n\
              zoom_scale=99\nzoom_position=7\ndb_unit=dBW\n\
-             spectrum_window=kaiser\nspectrum_db_per_div=3\nspectrum_top=nan\n",
+             spectrum_window=kaiser\nspectrum_db_per_div=3\nspectrum_top=nan\n\
+             spectrum_markers=-5 7\nspectrum_levels=1 inf\n",
         );
         assert_eq!(state, State::default());
     }

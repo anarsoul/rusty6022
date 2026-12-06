@@ -350,6 +350,15 @@ A second row below the spectrum has its window and its levels:
   (dBm); the same as of `Level` of the measurements. The spectrum of the
   product of the math trace is in dB of one V².
 
+With the spectrum the rows of the cursors are of its own: `Markers` puts
+two markers on it, to drag along the frequencies. Each reads the frequency
+and the level of the highest point within a few points of it, set right
+as the peak is: it holds onto a peak it is put near. Below are how far
+apart they are, in Hz and in dB. `Level cursors` are two levels to drag, in
+the unit of the spectrum. What the markers read changes three times a
+second, as the peak does. They stay where they were put, in Hz, when the
+span changes; one beyond it is at its end.
+
 The spectrum of the stream of bits of before, the PDM of a sound at
 4 Mbit/s: at 1 µs/div, `Sample`, 30 MS/s, 2048 points, the mean of 16
 captures, `Hann`.
