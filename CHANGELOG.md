@@ -24,6 +24,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 - `Virtual` and `--virtual`: a device made in the program, of a sine, a
   square, the calibration output or a recorded PDM, chosen under `Signal`.
+- An error that stops the program, a window that can not be made or a
+  panic, is written to `error.log` and, on Windows, shown in a message
+  box: before, nothing was to be seen of it there.
 
 ### Changed
 

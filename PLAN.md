@@ -1026,3 +1026,30 @@ sine of known harmonics; and for trying the program out.
       `Command::ConnectVirtual` and `Command::Signals`.
 - [x] 4. The UI: `Virtual`, `--virtual`, `Signal`; remembered.
 - [x] 5. README, CHANGELOG; tried with the GUI, against the recording.
+
+## Errors told where they can be seen
+
+On Windows the program is of the Windows subsystem: it has no console, and
+an error that ends it, of `run_native` or a panic, is printed to nowhere.
+For its user nothing happens. What can end it before a window opens is
+above all the renderer: wgpu, which on Windows wants Direct3D 12 or
+Vulkan, which a virtual machine, a remote desktop or a graphics card with
+no driver of its maker do not have.
+
+- `report.rs`: `fatal(text)` writes the versions, the time and the text to
+  `error.log`, and on Windows shows them in a `MessageBoxW` that names the
+  log. The log is where logs of the user's programs go:
+  `%LOCALAPPDATA%\rusty6022\error.log`, `~/Library/Logs/rusty6022/` on
+  macOS, `$XDG_STATE_HOME/rusty6022/` (`~/.local/state`) elsewhere. It is
+  added to, never cut.
+- A panic hook: the hook of the standard library first, as before, then
+  `fatal` with the message, the place, the thread and a backtrace.
+- `main`: an error of `run_native` goes to `fatal`, then is returned as
+  before.
+- No new dependency: `MessageBoxW` is declared as `AttachConsole` is; the
+  time in UTC is made from the seconds of `SystemTime`.
+
+- [x] 1. `report.rs`, the hook, `main`; a test of the time.
+- [x] 2. README (where the log is, for a bug report), CHANGELOG.
+- [ ] 3. Tried: on Linux, a panic forced and no display; on Windows,
+      by the user.

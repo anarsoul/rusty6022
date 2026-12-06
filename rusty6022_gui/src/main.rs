@@ -8,6 +8,7 @@ mod export;
 mod generator;
 mod histogram;
 mod measure;
+mod report;
 mod retain;
 mod screen;
 mod settings;
@@ -44,6 +45,7 @@ fn attach_console() {}
 
 fn main() -> eframe::Result {
     pretty_env_logger::init();
+    report::install_panic_hook();
 
     let mut start = app::Start::Idle;
     let mut virtual_device = false;
@@ -92,9 +94,16 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let result = eframe::run_native(
         "Rusty6022",
         options,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, state, start, virtual_device)))),
-    )
+    );
+    // Most often wgpu finds no adapter: on Windows it wants Direct3D 12 or
+    // Vulkan, which a virtual machine, a remote desktop or a graphics
+    // card with no driver of its maker do not have.
+    if let Err(error) = &result {
+        report::fatal(&format!("The window could not be made: {error}"), "");
+    }
+    result
 }
