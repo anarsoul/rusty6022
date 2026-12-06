@@ -14,6 +14,9 @@ use crate::analysis::{
 use crate::decimate::{self, CIC_ORDERS};
 use crate::device::{self, Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
+use crate::format::{
+    format_cal_frequency, format_distortion, format_math, format_scale, format_si, format_volts,
+};
 use crate::generator::{
     ADC_NOISE, FREQUENCIES, Signal, Waveform, format_frequency, parse_frequency,
 };
@@ -26,8 +29,7 @@ use crate::screen::{
 };
 use crate::settings::{
     Acquisition, BANDWIDTH_HZ, Coupling, H_DIVS, NUM_CHANNELS, Probe, Settings, TimeScale,
-    TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS, format_cal_frequency, format_scale,
-    format_volts,
+    TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::{State, View};
 
@@ -3465,68 +3467,6 @@ fn widest(measure: Measure) -> &'static str {
 /// What THD and THD+N need to be measured.
 const DISTORTION_NEEDS: &str = "Needs at least six whole periods of the signal on the screen.";
 
-/// A distortion, a part of the fundamental, as a percent and in dB of it:
-/// `0.53 % (-45.5 dB)`. With three digits at most, the last of them less
-/// than the noise of the measurement.
-fn format_distortion(ratio: f64) -> String {
-    let percent = ratio * 100.0;
-    let decimals = match percent {
-        p if p < 10.0 => 2,
-        p if p < 100.0 => 1,
-        _ => 0,
-    };
-    match DbUnit::Dbv.level(ratio) {
-        Some(db) => format!("{percent:.decimals$} % ({db:.1} dB)"),
-        None => format!("{percent:.decimals$} %"),
-    }
-}
-
-/// Formats a value in a base unit with a fitting prefix: `0.0123` V as
-/// `12.30 mV`.
-fn format_si(value: f64, unit: &str) -> String {
-    const PREFIXES: [(f64, &str); 6] = [
-        (1e6, "M"),
-        (1e3, "k"),
-        (1.0, ""),
-        (1e-3, "m"),
-        (1e-6, "µ"),
-        (1e-9, "n"),
-    ];
-    let abs = value.abs();
-    let (factor, prefix) = PREFIXES
-        .iter()
-        // What rounds to a thousand of a prefix is one of the next: no
-        // `1000.0 Hz` between `999.9 Hz` and `1.000 kHz`.
-        .find(|(factor, _)| abs >= *factor * 0.99995)
-        .copied()
-        .unwrap_or(if abs == 0.0 { (1.0, "") } else { (1e-9, "n") });
-    let scaled = value / factor;
-    let decimals = if scaled.abs() >= 100.0 {
-        1
-    } else if scaled.abs() >= 10.0 {
-        2
-    } else {
-        3
-    };
-    format!("{:.*} {}{}", decimals, scaled, prefix, unit)
-}
-
-/// A value of the math trace: volts, or volts squared.
-fn format_math(value: f32, unit: &str) -> String {
-    if unit == "V" {
-        return format_volts(value);
-    }
-    let abs = value.abs();
-    let decimals = if abs >= 100.0 {
-        0
-    } else if abs >= 1.0 {
-        2
-    } else {
-        4
-    };
-    format!("{:.*} {}", decimals, value, unit)
-}
-
 fn section(
     ui: &mut egui::Ui,
     title: &str,
@@ -3596,22 +3536,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn si() {
-        assert_eq!(format_si(999.94, "Hz"), "999.9 Hz");
-        assert_eq!(format_si(999.96, "Hz"), "1.000 kHz");
-        assert_eq!(format_si(1000.2, "Hz"), "1.000 kHz");
-        assert_eq!(format_si(0.99996e-3, "s"), "1.000 ms");
-        assert_eq!(format_si(12.5e6, "Hz"), "12.50 MHz");
-        assert_eq!(format_si(0.0, "s"), "0.000 s");
-        assert_eq!(format_si(-2.5e-9, "s"), "-2.500 ns");
-    }
-
-    #[test]
-    fn distortion_text() {
-        assert_eq!(format_distortion(0.0053), "0.53 % (-45.5 dB)");
-        assert_eq!(format_distortion(0.4288), "42.9 % (-7.4 dB)");
-        assert_eq!(format_distortion(1.5), "150 % (3.5 dB)");
-        assert_eq!(format_distortion(0.0), "0.00 %");
+    fn widest_distortion() {
         for ratio in [1e-5, 0.0123, 0.0999, 0.5, 9.99] {
             assert!(format_distortion(ratio).len() <= widest(Measure::Thd).len());
         }

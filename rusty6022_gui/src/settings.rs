@@ -334,80 +334,9 @@ impl Settings {
     }
 }
 
-/// What a division of a channel is worth with its probe: `10 V` for 1 V
-/// with a x10 probe.
-pub fn format_scale(scale: Scale, probe: Probe) -> String {
-    let millivolts = (scale.volts() * probe.factor() * 1000.0).round() as u64;
-    match millivolts {
-        0..1_000 => format!("{} mV", millivolts),
-        1_000..1_000_000 => format!("{} V", millivolts / 1_000),
-        _ => format!("{} kV", millivolts / 1_000_000),
-    }
-}
-
-/// Volts with three digits, whatever their size: `-888 mV`, `8.88 V`,
-/// `88.8 V`, `888 V`, `8.88 kV`. The unit and the place of the point are
-/// those of the rounded value, so that it never has a digit more, and is
-/// never wider than `-888 mV`: the measurements rely on that to stay where
-/// they are.
-pub fn format_volts(volts: f32) -> String {
-    // Adding zero makes a plain one of a negative zero.
-    let millis = (volts * 1000.0).round() + 0.0;
-    if millis.abs() < 1000.0 {
-        return format!("{:.0} mV", millis);
-    }
-    let (value, unit) = if volts.abs() < 999.5 {
-        (volts, "V")
-    } else {
-        (volts / 1000.0, "kV")
-    };
-    let decimals = if value.abs() < 9.995 {
-        2
-    } else if value.abs() < 99.95 {
-        1
-    } else {
-        0
-    };
-    format!("{:.*} {}", decimals, value, unit)
-}
-
-/// A frequency of the calibration output: `1.2 kHz`.
-pub fn format_cal_frequency(hz: u32) -> String {
-    if hz < 1000 {
-        format!("{} Hz", hz)
-    } else if hz.is_multiple_of(1000) {
-        format!("{} kHz", hz / 1000)
-    } else {
-        format!("{:.1} kHz", hz as f32 / 1000.0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn scales_with_probes() {
-        assert_eq!(format_scale(Scale::Mv20, Probe::X1), "20 mV");
-        assert_eq!(format_scale(Scale::Mv100, Probe::X10), "1 V");
-        assert_eq!(format_scale(Scale::V5, Probe::X1000), "5 kV");
-    }
-
-    #[test]
-    fn volts() {
-        assert_eq!(format_volts(0.0), "0 mV");
-        assert_eq!(format_volts(-0.0003), "0 mV");
-        assert_eq!(format_volts(-0.1234), "-123 mV");
-        assert_eq!(format_volts(0.9994), "999 mV");
-        // Not `1000 mV`, nor `10.00 V`.
-        assert_eq!(format_volts(0.9996), "1.00 V");
-        assert_eq!(format_volts(-3.3), "-3.30 V");
-        assert_eq!(format_volts(9.996), "10.0 V");
-        assert_eq!(format_volts(-99.96), "-100 V");
-        assert_eq!(format_volts(999.4), "999 V");
-        assert_eq!(format_volts(999.6), "1.00 kV");
-        assert_eq!(format_volts(-5000.0), "-5.00 kV");
-    }
 
     #[test]
     fn time_scales() {
@@ -485,12 +414,5 @@ mod tests {
         assert_eq!(settings.config().dc, [true, true]);
         settings.ac_mod = true;
         assert_eq!(settings.config().dc, [false, true]);
-    }
-
-    #[test]
-    fn cal_frequencies() {
-        assert_eq!(format_cal_frequency(32), "32 Hz");
-        assert_eq!(format_cal_frequency(1000), "1 kHz");
-        assert_eq!(format_cal_frequency(2500), "2.5 kHz");
     }
 }
