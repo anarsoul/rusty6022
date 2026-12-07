@@ -2006,7 +2006,7 @@ client get what is not so, or takes a core.
       has the level, its frame the signals, rolling too.
 - [x] 3. `remote.rs`: `source_used`, with its tests; `controls.rs`: the
       source used told. README where it tells the trigger.
-- [ ] 4. CHANGELOG.
+- [x] 4. CHANGELOG.
 
 With `--virtual --mcp` under Xvfb, the limit of descriptors put at five
 more than it had, 40 connections that send nothing: the thread that
