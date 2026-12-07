@@ -4,7 +4,7 @@
 //! how many channels. Positions, the trigger and the scales between the
 //! gains are made here, of the samples.
 
-use rusty6022_lib::protocol::{Sampling, Scale, sampling_for};
+use rusty6022_lib::protocol::{Sampling, Scale, fastest_rate, sampling_for};
 
 use crate::analysis::MathOp;
 use crate::device::{BLOCK_SAMPLES, Config, TriggerConfig, TriggerSource};
@@ -295,7 +295,7 @@ impl Settings {
         } else {
             BLOCK_SAMPLES as f64 / sampling.rate as f64
         };
-        sampling.oversampled(block, HI_RES_BLOCK_MOST, channels)
+        sampling.oversampled(block, HI_RES_BLOCK_MOST, fastest_rate(channels))
     }
 
     /// Whether the samples roll through the screen as they come.
