@@ -2028,3 +2028,35 @@ in a row, triggered, the window an arrow to CH1; with channel 2 on it is
 `ch2`, with `math` and no math trace `ch1`, which triggers. At 200 ms a
 division the samples roll and `wait_for_capture` answers with each: a
 frame of the device has no signals, and the wait is as it was.
+
+## What the review of the small things found
+
+Of the commits `7197ac9` to `bc7aa39`, before they are pushed. Nothing
+that is wrong; what is to be set right:
+
+1. `Command::Signals` begins the screen that rolls anew whatever the
+   signals are, those the worker has already too: the first the window
+   sends after it connected are. It is begun anew where they are others.
+   That a change of a signal empties the screen that rolls is kept: the
+   wait is for a frame of the signals alone.
+2. `set` takes any `trigger.source_used`, a number too, and one that is
+   not what the trigger is of. It is refused unless it is what the
+   trigger is of once all of `set` is taken: the settings as they are
+   told are still taken back whole.
+3. The arm of `MATH_CHANNEL` where `controls.rs` names the source used is
+   never reached: the trigger is of the math trace only where that is
+   chosen. It is kept: without it the colour would be looked up beyond
+   the channels, should that change.
+4. The log tells that `accept` began to fail and not that it no longer
+   does. It tells so, at `debug`, with the first connection after.
+
+- [x] 1. `device.rs`: the roll begun anew for other signals alone. Test:
+      the same signals sent again, and the samples that roll go on.
+- [x] 2. `remote.rs`: `source_used` refused where it is not so, with its
+      test.
+- [x] 4. `mcp.rs`: the log.
+
+Without 1 the test fails: the frames have 9, 129, 249, 369 and 489
+samples, and after the same signals 9 again. 2 and 4 are not tried
+through the MCP server: 2 is of `set` alone, which the test has, and 4 is
+a line of the log.
