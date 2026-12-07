@@ -2019,3 +2019,12 @@ amplitude of the sine of channel 1 and `wait_for_capture` at once, six
 times at 1 ms and at 200 ms a division: the Vpp after each is of the
 amplitude just set, at 200 ms three quarters of it, which Hi-res takes
 of 1 kHz there.
+
+On the DSO-6022BE, through the MCP server under Xvfb, CH1 x10 on the
+sound pin of the clock playing a sine of 1 kHz (2.8 V peak to peak about
+2.34 V), Hi-res at 1 ms a division: with `ch2` chosen and channel 2 off,
+`source_used` is `ch1`, and Normal at `level_v` 2.3 has three captures
+in a row, triggered, the window an arrow to CH1; with channel 2 on it is
+`ch2`, with `math` and no math trace `ch1`, which triggers. At 200 ms a
+division the samples roll and `wait_for_capture` answers with each: a
+frame of the device has no signals, and the wait is as it was.
