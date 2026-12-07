@@ -2158,7 +2158,7 @@ as it was. The bits the header tells stay as they are: a guess, ~.
 - [x] 3. GUI: `Flat`, `gui.conf`, `set`/`get_state`, with their tests.
       Test with the virtual device: a sine at 0.02 to 0.3 of the rate,
       Hi-res, the amplitude of its samples, as above.
-- [ ] 4. GUI: the warning, `droop_db`, `beyond_flat`,
+- [x] 4. GUI: the warning, `droop_db`, `beyond_flat`,
       `thd_harmonics_left_out`. Tests: the virtual sine with its second
       and third at a time base where the third is at 0.3 of the rate,
       THD as set; the fifth of a sine made into samples by the

@@ -88,8 +88,17 @@ fn info(device: Option<&Connected>) -> String {
     format!("{}{device}\n", versions())
 }
 
-/// For how many captures after one that looked aliased, or was clipped,
-/// the screen goes on saying so. Not every capture of such a signal looks
+/// A fundamental the samples have less of than the signal, by more than
+/// they are flat to: of a channel, at a frequency, by so many dB.
+#[derive(Clone, Copy, Debug)]
+struct Droop {
+    channel: usize,
+    hz: f64,
+    db: f64,
+}
+
+/// For how many captures after one that looked aliased, was clipped or
+/// read its fundamental low, the screen goes on saying so. Not every capture of such a signal looks
 /// like it, and what the screen says is not to change with each.
 const TOLD_CAPTURES: u8 = 16;
 
@@ -106,6 +115,12 @@ pub struct App {
     /// channel: see [`TOLD_CAPTURES`].
     aliased_lately: u8,
     clipped_lately: [u8; NUM_CHANNELS],
+    /// Of the last capture shown, the trace whose fundamental the samples
+    /// have least of, beyond the part of the rate they are flat in; kept
+    /// for as many captures after it as `droop_lately` has: the period is
+    /// not found in every capture.
+    droop: Option<Droop>,
+    droop_lately: u8,
 
     /// Finding settings that show the signal.
     auto: Auto,
@@ -247,6 +262,8 @@ impl App {
             connecting: None,
             aliased_lately: 0,
             clipped_lately: [0; NUM_CHANNELS],
+            droop: None,
+            droop_lately: 0,
             auto: Auto::default(),
             trigger_of: None,
             mode: AcquireMode::Stop,
@@ -508,6 +525,28 @@ impl App {
             } else {
                 self.aliased_lately.saturating_sub(1)
             };
+            let droop = self
+                .traces
+                .iter()
+                .filter_map(|trace| {
+                    let cycles = measure::cycles(&trace.divs)?;
+                    let secs = self.prefs.settings.time_scale.secs() / trace.per_div as f64;
+                    let hz = 1.0 / (cycles.period as f64 * secs);
+                    frame.config.beyond_flat(hz).then(|| Droop {
+                        channel: trace.channel,
+                        hz,
+                        db: frame.config.droop_db(hz),
+                    })
+                })
+                .max_by(|a, b| a.db.total_cmp(&b.db));
+            self.droop_lately = if droop.is_some() {
+                TOLD_CAPTURES
+            } else {
+                self.droop_lately.saturating_sub(1)
+            };
+            if droop.is_some() || self.droop_lately == 0 {
+                self.droop = droop;
+            }
         }
         for (lately, clipped) in self.clipped_lately.iter_mut().zip(frame.clipped) {
             *lately = if clipped {
@@ -1385,6 +1424,37 @@ impl App {
             decimate::cic_stopband_db(order),
             -20.0 * decimate::cic_response(order, times, 0.5 / times as f64).log10(),
         );
+        // What a trace reads low by, and the hover that tells why.
+        let enabled = |droop: &Droop| {
+            (self.prefs.settings.channels.get(droop.channel - 1))
+                .is_some_and(|channel| channel.enabled)
+        };
+        let droop = self.droop.filter(enabled).map(|droop| {
+            let hz = format_si(droop.hz, "Hz");
+            let of = match frame.config.acquisition {
+                Acquisition::PeakDetect => {
+                    "The mean of Peak detect, which is the trace and what is measured of it \
+                     but Min, Max and Vpp, which are of the band,"
+                }
+                _ if filtered && frame.config.flat => "The filter of Hi-res, with Flat after it,",
+                _ if filtered => "The filter of Hi-res",
+                _ => "The mean of Hi-res",
+            };
+            let flat = if frame.config.acquisition == Acquisition::HiRes && !frame.config.flat {
+                " Flat, next to Filter, gives back what is taken off up to a quarter of the rate."
+            } else {
+                ""
+            };
+            let told = format!(
+                "{of} takes off some of what is next to half the {rate} of this time base: of \
+                 the {hz} of CH{}, {:.1} dB. What is measured of its amplitude is less than it \
+                 is, by that much of a sine; harmonics, higher still, are less by more, and \
+                 THD sets them right where it can.\n\nA faster time base samples \
+                 faster.{flat}",
+                droop.channel, droop.db
+            );
+            (droop, told)
+        });
         let clipped: Vec<usize> = (0..NUM_CHANNELS)
             .filter(|idx| {
                 self.clipped_lately[*idx] > 0 && self.prefs.settings.channels[*idx].enabled
@@ -1416,23 +1486,46 @@ impl App {
                 ),
             )
         } else if self.aliased_lately > 0 {
-            (
-                format!("Aliasing likely: Fs/2 {nyquist}"),
-                WARN_COLOR,
-                format!(
-                    "The samples of a capture had little to do with each other: it looks \
-                     like a signal at or above {nyquist}, half of the {rate} this time base \
-                     is sampled at. Such a signal shows as something slower, in the trace \
-                     and in the spectrum: the device has no filter before its ADC.\n\n{}",
-                    if filtered {
-                        format!("{stopband} A faster time base samples faster.")
-                    } else {
-                        "A faster time base samples faster. At the time bases the device \
-                         samples faster for than they need, `Hi-res` keeps out most of what \
-                         is too fast."
-                            .to_owned()
-                    }
+            let aliased = format!(
+                "The samples of a capture had little to do with each other: it looks like a \
+                 signal at or above {nyquist}, half of the {rate} this time base is sampled \
+                 at. Such a signal shows as something slower, in the trace and in the \
+                 spectrum: the device has no filter before its ADC.\n\n{}",
+                if filtered {
+                    format!("{stopband} A faster time base samples faster.")
+                } else {
+                    "A faster time base samples faster. At the time bases the device samples \
+                     faster for than they need, `Hi-res` keeps out most of what is too fast."
+                        .to_owned()
+                }
+            );
+            // A sine below half the rate looks so too, from a sixth of it
+            // on: what it reads low by is told as well.
+            match &droop {
+                Some((droop, told)) => (
+                    format!(
+                        "Aliasing likely: Fs/2 {nyquist} · CH{} -{:.1} dB",
+                        droop.channel, droop.db
+                    ),
+                    WARN_COLOR,
+                    format!("{aliased}\n\nIf it is not: {told}"),
                 ),
+                None => (
+                    format!("Aliasing likely: Fs/2 {nyquist}"),
+                    WARN_COLOR,
+                    aliased,
+                ),
+            }
+        } else if let Some((droop, told)) = droop {
+            (
+                format!(
+                    "CH{} {} reads {:.1} dB low",
+                    droop.channel,
+                    format_si(droop.hz, "Hz"),
+                    droop.db
+                ),
+                WARN_COLOR,
+                told,
             )
         } else {
             let made = match (times, frame.config.acquisition) {
@@ -1443,8 +1536,14 @@ impl App {
                 (_, Acquisition::HiRes) if filtered => format!(
                     "Each is made of the samples the device took at {raw_rate}, {times} to \
                      one, by a filter of order {order}: worth about {:.0} bits where what \
-                     is in the way is noise.",
-                    decimate::hi_res_bits(times)
+                     is in the way is noise.{}",
+                    decimate::hi_res_bits(times),
+                    if frame.config.flat {
+                        " Flat after it gives back what it takes off up to a quarter of the \
+                         rate."
+                    } else {
+                        ""
+                    }
                 ),
                 (_, Acquisition::HiRes) => {
                     format!("Each is the mean of {times} samples the device took at {raw_rate}.")

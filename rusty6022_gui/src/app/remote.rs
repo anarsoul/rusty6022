@@ -19,7 +19,7 @@ use rusty6022_lib::decimate::CIC_ORDERS;
 use rusty6022_lib::protocol::cal_frequency_byte;
 use serde_json::{Map, Value, json};
 
-use super::readout::named_values;
+use super::readout::{flat_values, named_values};
 use super::{App, Link, VERSION};
 use crate::analysis::{self, MathOp, SPECTRUM_POINTS, Spectrum, Window};
 use crate::device::AcquireMode;
@@ -543,6 +543,13 @@ impl App {
                 "clipped".to_owned(),
                 json!(self.clipped_lately[channel - 1] > 0),
             );
+            let (droop, beyond, left_out) = flat_values(&values);
+            of.insert(
+                "droop_db".to_owned(),
+                json!(droop.map(|droop| num(droop as f32))),
+            );
+            of.insert("beyond_flat".to_owned(), json!(beyond));
+            of.insert("thd_harmonics_left_out".to_owned(), json!(left_out));
             traces.insert(format!("ch{channel}"), Value::Object(of));
         }
         Ok(text(&json!({

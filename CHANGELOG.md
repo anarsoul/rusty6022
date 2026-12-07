@@ -49,6 +49,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   server: `Hi-res` gives back what its filter takes off below a quarter
   of the rate, where a sine read up to 2.7 dB less with order 3. It costs
   a third of a bit of noise, and an edge overshoots by up to 7 %.
+- Where the samples of `Hi-res` or `Peak detect` have less of the
+  fundamental than the signal, by more than 0.1 dB, the header says by
+  how much: `CH1 600.0 Hz reads 0.6 dB low`. `get_measurements` has it
+  as `droop_db` and `beyond_flat`, and `thd_harmonics_left_out`, how many
+  harmonics THD does not count; pointing at `THD` tells the same.
 - `Calibrate zero` under `Device`, and `calibrate_zero` of the MCP server:
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,

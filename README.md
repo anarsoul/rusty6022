@@ -275,6 +275,14 @@ a sine reads its amplitude to within 0.1 dB up to a quarter of the rate.
 It costs a third of a bit of noise and more of what is next to half the
 rate, and an edge overshoots by up to 7 %.
 
+Where the signal is faster than that, the header says by how much it
+reads low, of the fundamental: `CH1 600.0 Hz reads 0.6 dB low` at 200 ms
+per division without `Flat`. From a sixth of the rate on a sine looks
+aliased too, and it is said after that: `Aliasing likely: Fs/2 2.500 kHz
+· CH1 -0.3 dB` of 1.5 kHz with `Flat`. The same is of the mean of `Peak
+detect`, which has no `Flat`: its band is as it is. A faster time base
+samples faster.
+
 The trigger is found in the samples as they are shown, with `Peak detect`
 in those `Hi-res` would show: not in a stream of bits, which passes any
 level all the time. The header tells the rate; pointing at it tells what a
@@ -334,9 +342,10 @@ only `Vpp`, `Mean`, `Min` and `Max`.
   harmonics, the 2nd to the 10th below half the rate, and of all but the
   fundamental, noise too. Each harmonic is taken at its very frequency, and
   set right by what `Hi-res` holds down of it; one it holds down by more
-  than 6 dB is not counted. Six whole periods on the screen at least. The
-  steps of the ADC of eight bits and its noise add about 0.6 % to a sine
-  over the screen, which `Hi-res` brings down.
+  than 6 dB is not counted, and pointing at `THD` tells how many are not.
+  Six whole periods on the screen at least. The steps of the ADC of eight
+  bits and its noise add about 0.6 % to a sine over the screen, which
+  `Hi-res` brings down.
 
 `Time cursors` and `Voltage cursors` put two cursors each on the screen, to
 drag. Times are from the trigger point, voltages in the scale of each
@@ -460,7 +469,7 @@ The tools:
 | `acquire` | `run`, `stop`, `single` or `auto`; the last two answer when done |
 | `set` | Any of the settings: scales, positions, time base, trigger, math, the signals of the virtual device, the view |
 | `wait_for_capture` | Answers once there is a capture made with the settings as they are |
-| `get_measurements` | All the measurements of each trace of the last capture, as numbers |
+| `get_measurements` | All the measurements of each trace of the last capture, as numbers, and by how much the samples read the fundamental low |
 | `get_samples` | The samples on the screen as CSV, thinned, or all into a file |
 | `get_spectrum` | The highest peaks of the spectrum of a trace, and all of it as CSV into a file |
 | `screenshot` | The screen or the window as a PNG, or into a file |

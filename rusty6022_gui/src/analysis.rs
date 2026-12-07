@@ -726,7 +726,7 @@ impl SpectrumAverage {
 
 /// The last harmonic counted, as an audio analyzer counts them: a signal
 /// near a sine has next to nothing above it.
-const HARMONICS_LAST: usize = 10;
+pub const HARMONICS_LAST: usize = 10;
 
 /// How many periods of the fundamental the samples need for
 /// [`distortion`]: the harmonic next to it is as many steps of their
@@ -747,6 +747,9 @@ pub struct Distortion {
     /// THD+N: the RMS value of all but the fundamental, harmonics, noise
     /// and what else there is, of that of the fundamental.
     pub thd_n: f64,
+    /// How many of the harmonics up to [`HARMONICS_LAST`] are not in THD:
+    /// at half the rate or above, or held down too much to be set right.
+    pub left_out: usize,
 }
 
 /// The cosine and the sine of a turn of `frequency` to the sample, at
@@ -823,18 +826,19 @@ pub fn distortion(
         return None;
     }
     let passed = response(frequency);
-    let harmonics: f64 = (2..=HARMONICS_LAST)
+    let counted: Vec<f64> = (2..=HARMONICS_LAST)
         .map(|harmonic| harmonic as f64 * frequency)
         .take_while(|&frequency| frequency < 0.5)
         .filter_map(|frequency| {
             let left = response(frequency) / passed;
             (left >= RESPONSE_LEAST).then(|| power_at(frequency) / (left * left))
         })
-        .sum();
+        .collect();
     let rest = rest_of_sine(samples, &window, frequency)?;
     Some(Distortion {
-        thd: (harmonics / fundamental).sqrt(),
+        thd: (counted.iter().sum::<f64>() / fundamental).sqrt(),
         thd_n: rest.sqrt(),
+        left_out: HARMONICS_LAST - 1 - counted.len(),
     })
 }
 
@@ -1289,6 +1293,8 @@ mod tests {
         let found = distortion(&samples, 7.5, |_| 1.0).unwrap();
         let thd = (0.02f64.powi(2) + 0.01f64.powi(2)).sqrt();
         assert!((found.thd - thd).abs() < 1e-4, "{found:?}");
+        // The fourth to the tenth.
+        assert_eq!(found.left_out, 7);
 
         // A filter that leaves 0.8 of the second and a quarter of the
         // third, the fundamental whole: the second is set right, the third
@@ -1305,9 +1311,46 @@ mod tests {
         let filtered = harmonic_sine(1000, 7.5, &[0.04 * 0.8, 0.02 * 0.25]);
         let found = distortion(&filtered, 7.5, response).unwrap();
         assert!((found.thd - 0.02).abs() < 1e-4, "{found:?}");
+        assert_eq!(found.left_out, 8);
         // Of what the samples have.
         let thd_n = (0.016f64.powi(2) + 0.0025f64.powi(2)).sqrt();
         assert!((found.thd_n - thd_n).abs() < 1e-4, "{found:?}");
+    }
+
+    #[test]
+    fn distortion_through_hi_res() {
+        // A sine at 0.06 of the rate with its fifth at 0.3 and its seventh
+        // at 0.42, 1 % each, made into samples by Hi-res of order 3, 50 to
+        // one. Without Flat the filter leaves 0.40 of the seventh of what
+        // it leaves of the fundamental, too little to set right: it is
+        // left out, and told. With Flat both are set right.
+        use rusty6022_lib::decimate::{self, Acquisition, Decimated, Decimator};
+        const RATIO: usize = 50;
+        let frequency = 0.06;
+        for flat in [false, true] {
+            let mut decimator = Decimator::new(Acquisition::HiRes, 3, RATIO, flat);
+            let mut state = 5u32;
+            let raw = (0..decimator.raw_for(6000)).map(|idx| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                let dither = (state >> 8) as f64 / (1 << 24) as f64 - 0.5;
+                let turn = std::f64::consts::TAU * frequency * idx as f64 / RATIO as f64;
+                let volts = turn.sin() + 0.01 * (5.0 * turn).sin() + 0.01 * (7.0 * turn).sin();
+                (128.0 + 100.0 * volts + dither).round() as u8
+            });
+            let mut out = Decimated::default();
+            decimator.push(raw, &mut out);
+            let response = |part| decimate::response(Acquisition::HiRes, 3, RATIO, flat, part);
+            let found = distortion(&out.samples, 1.0 / frequency, response).unwrap();
+            let (thd, left_out) = if flat {
+                (0.02f64.sqrt() / 10.0, 1)
+            } else {
+                (0.01, 3)
+            };
+            assert!((found.thd - thd).abs() < 0.0005, "{flat}: {found:?}");
+            // The ninth and the tenth are beyond half the rate; without
+            // Flat the seventh and the eighth are held down too much.
+            assert_eq!(found.left_out, left_out + 1, "{flat}: {found:?}");
+        }
     }
 
     #[test]

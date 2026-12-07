@@ -20,7 +20,7 @@ use rusty6022_lib::{Calibration, Error, Hantek6022, Stage};
 use crate::analysis::MathOp;
 use crate::generator::{Generator, Signal};
 use crate::settings::{Acquisition, TriggerMode, TriggerSlope};
-use rusty6022_lib::decimate::{Decimated, Decimator};
+use rusty6022_lib::decimate::{self, Decimated, Decimator};
 use rusty6022_lib::trigger;
 
 /// Samples of each channel in a block, as they are shown: two screens of the
@@ -130,6 +130,38 @@ impl Config {
     /// How many channels the device samples. Channel 2 does not come alone.
     fn channels(&self) -> usize {
         if self.enabled[1] { 2 } else { 1 }
+    }
+
+    /// How much of a sine at `hz` the samples have: what the filter of
+    /// Hi-res takes off of it, with `Flat` after it or not, or the mean of
+    /// Peak detect. See [`decimate::response`].
+    pub fn response(&self, hz: f64) -> f64 {
+        decimate::response(
+            self.acquisition,
+            self.order,
+            self.sampling.oversampling as usize,
+            self.flat,
+            hz / self.sampling.rate as f64,
+        )
+    }
+
+    /// By how many dB the samples have less of a sine at `hz` than the
+    /// signal.
+    pub fn droop_db(&self, hz: f64) -> f64 {
+        // Nothing taken off is 0, not -0, which it would be told as.
+        -20.0 * self.response(hz).max(1e-12).log10() + 0.0
+    }
+
+    /// Whether a sine at `hz` is beyond the part of the rate the samples
+    /// have it as it is in, to within [`decimate::FLAT_DB`].
+    pub fn beyond_flat(&self, hz: f64) -> bool {
+        let flat = decimate::flat_up_to(
+            self.acquisition,
+            self.order,
+            self.sampling.oversampling as usize,
+            self.flat,
+        );
+        hz / self.sampling.rate as f64 > flat
     }
 }
 
@@ -1260,7 +1292,7 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusty6022_lib::decimate;
+    use crate::analysis;
     use rusty6022_lib::protocol::SAMPLINGS;
 
     use crate::screen::MATH_CHANNEL;
@@ -1711,6 +1743,41 @@ mod tests {
     }
 
     #[test]
+    fn droop_of_each() {
+        // 1 MS/s, of 24 at 24 MS/s.
+        let mut settings = Settings::default();
+        let rate = settings.sampling().rate as f64;
+        let config = settings.config();
+        assert!(config.flat);
+        // Flat up to a quarter of the rate, and not at 0.3 of it, where
+        // the filter of order 3 takes off about 4 dB and Flat gives some.
+        assert!(config.droop_db(0.25 * rate).abs() < decimate::FLAT_DB);
+        assert!(!config.beyond_flat(0.25 * rate));
+        assert!(config.beyond_flat(0.3 * rate));
+        let droop = config.droop_db(0.3 * rate);
+        assert!(droop > decimate::FLAT_DB && droop < 2.0, "{droop}");
+        // Without it: 1.7 dB at a fifth of the rate, beyond the flat part
+        // already at a tenth.
+        settings.hi_res_flat = false;
+        let config = settings.config();
+        assert!((config.droop_db(0.2 * rate) - 1.74).abs() < 0.01);
+        assert!(config.beyond_flat(0.1 * rate));
+        assert!(!config.beyond_flat(0.02 * rate));
+        // Sample takes nothing off.
+        settings.acquisition = Acquisition::Sample;
+        let config = settings.config();
+        assert_eq!(config.droop_db(0.4 * rate), 0.0);
+        assert!(config.droop_db(0.4 * rate).is_sign_positive());
+        assert!(!config.beyond_flat(0.49 * rate));
+        // Peak detect: its mean, Flat or not.
+        settings.acquisition = Acquisition::PeakDetect;
+        settings.hi_res_flat = true;
+        let config = settings.config();
+        assert!(config.beyond_flat(0.1 * rate));
+        assert!((config.droop_db(0.2 * rate) - 0.58).abs() < 0.01);
+    }
+
+    #[test]
     fn hi_res_is_flat_to_a_quarter() {
         // A sine of 2 V at 0.02 to 0.3 of the rate, 1 MS/s, of 24 of the
         // device each: what Hi-res reads of it, flat and not.
@@ -1756,6 +1823,48 @@ mod tests {
                 if flat && frequency <= 0.25 {
                     assert!(db(read).abs() < 0.1, "{frequency}: {read} V");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn thd_of_harmonics_near_the_limit() {
+        // A sine at a tenth of the rate with its second and third, the
+        // third at 0.3 of the rate, where Hi-res takes 4 dB off without
+        // Flat: THD as it was set, with Flat and without, each harmonic
+        // set right by what is taken off of it.
+        use crate::generator::Waveform;
+        let handle = virtual_scope();
+        let mut settings = Settings::default();
+        settings.channels[0].scale = Scale::Mv500;
+        let rate = settings.sampling().rate as f64;
+        let signal = Signal {
+            waveform: Waveform::Sine,
+            frequency: 0.1 * rate,
+            amplitude: 4.0,
+            thd: 2.0,
+            ..Signal::default()
+        };
+        handle.send(Command::Signals([signal; 2]));
+        for flat in [false, true] {
+            settings.hi_res_flat = flat;
+            let config = settings.config();
+            handle.acquire(Acquire {
+                mode: AcquireMode::Single,
+                config: config.clone(),
+            });
+            let events = events(&handle, |events| stopped(events) == 0);
+            let (_, volts) = &frames(&events)[0].channels[0];
+            let found =
+                analysis::distortion(volts, 10.0, |part| config.response(part * rate)).unwrap();
+            assert!((found.thd - 0.02).abs() < 0.0006, "{flat}: {found:?}");
+            // The fifth and those after it are at half the rate or above.
+            assert!(found.left_out >= 6, "{found:?}");
+            // Not set right, the third reads less: by 3.5 dB more than
+            // the fundamental without Flat.
+            let as_read = analysis::distortion(volts, 10.0, |_| 1.0).unwrap();
+            if !flat {
+                assert!(as_read.thd < 0.018, "{as_read:?}");
             }
         }
     }

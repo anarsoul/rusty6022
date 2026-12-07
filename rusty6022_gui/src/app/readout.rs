@@ -11,7 +11,6 @@ use crate::format::{format_distortion, format_math, format_si, format_volts};
 use crate::measure::{self, DbUnit, Measure};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL, Trace};
 use crate::settings::Settings;
-use rusty6022_lib::decimate;
 
 /// As wide as what `format_volts` makes gets, with a sign and without one,
 /// and what `format_math` makes of volts squared.
@@ -51,10 +50,17 @@ enum Value {
     Fall,
     Thd,
     ThdN,
+    /// Of THD: how many harmonics it leaves out.
+    LeftOut,
+    /// By how many dB the samples have less of the fundamental than the
+    /// signal, and whether that is beyond the part of the rate they are
+    /// flat in, as one or zero.
+    Droop,
+    BeyondFlat,
 }
 
 impl Value {
-    const COUNT: usize = Self::ThdN as usize + 1;
+    const COUNT: usize = Self::BeyondFlat as usize + 1;
 
     /// A row of these; what is not among them there is none of.
     fn row(values: impl IntoIterator<Item = (Self, Option<f64>)>) -> Vec<Option<f64>> {
@@ -116,6 +122,34 @@ pub(super) fn named_values(values: &[Option<f64>], math: bool) -> Vec<(&'static 
             (measure.name(), value)
         })
         .collect()
+}
+
+/// What a row tells of the fundamental and the samples: by how many dB they
+/// have less of it than the signal, and whether that is beyond the part of
+/// the rate they are flat in; and how many harmonics THD leaves out. Of the
+/// mean of the captures shown, as the rest.
+pub(super) fn flat_values(values: &[Option<f64>]) -> (Option<f64>, Option<bool>, Option<usize>) {
+    (
+        Value::Droop.of(values),
+        Value::BeyondFlat.of(values).map(|beyond| beyond >= 0.5),
+        Value::LeftOut.of(values).map(|left| left.round() as usize),
+    )
+}
+
+/// What the hover of THD tells: what it is of.
+fn thd_told(values: &[Option<f64>]) -> String {
+    let mut told = format!(
+        "Of the harmonics 2 to {}, each set right by what the filter of Hi-res \
+         or the mean takes off of it.",
+        analysis::HARMONICS_LAST
+    );
+    if let (_, _, Some(left @ 1..)) = flat_values(values) {
+        told += &format!(
+            " {left} of them are not counted: at half the rate or above, or held \
+             down too much to set right. A faster time base has them."
+        );
+    }
+    told
 }
 
 /// In place of a measurement there is none of.
@@ -228,21 +262,19 @@ impl App {
                 measure::edges(&trace.divs)
             };
             let secs = |samples: f32| samples as f64 * secs_per_sample;
+            let config = self.frame.as_ref().map(|frame| &frame.config);
             let distortion = cycles.as_ref().filter(|_| distortion).and_then(|cycles| {
                 analysis::distortion(&trace.divs, cycles.period as f64, |frequency| {
-                    self.frame.as_ref().map_or(1.0, |frame| {
-                        let config = &frame.config;
-                        decimate::response(
-                            config.acquisition,
-                            config.order,
-                            config.sampling.oversampling as usize,
-                            config.flat,
-                            frequency,
-                        )
-                    })
+                    // Of turns to the sample, in Hz.
+                    config.map_or(1.0, |config| config.response(frequency / secs_per_sample))
                 })
             });
             let period = cycles.as_ref().map(|cycles| secs(cycles.period));
+            let hz = period.map(|period| 1.0 / period);
+            let droop = config.zip(hz).map(|(config, hz)| config.droop_db(hz));
+            let beyond = config
+                .zip(hz)
+                .map(|(config, hz)| config.beyond_flat(hz) as u8 as f64);
             let duty = cycles.as_ref().map(|cycles| cycles.duty as f64);
             let values = Value::row(levels.into_iter().chain([
                 (Value::Rms, rms.map(f64::from)),
@@ -253,6 +285,12 @@ impl App {
                 (Value::Fall, edges.fall.map(secs)),
                 (Value::Thd, distortion.map(|distortion| distortion.thd)),
                 (Value::ThdN, distortion.map(|distortion| distortion.thd_n)),
+                (
+                    Value::LeftOut,
+                    distortion.map(|distortion| distortion.left_out as f64),
+                ),
+                (Value::Droop, droop),
+                (Value::BeyondFlat, beyond),
             ]));
             rows.push((trace.channel, values));
         }
@@ -461,6 +499,8 @@ impl App {
                             cell(ui, width, value.as_deref().unwrap_or(NO_VALUE), text_color);
                         if let Some(needs) = needs {
                             response.on_hover_text(needs);
+                        } else if matches!(measure, Measure::Thd) {
+                            response.on_hover_text(thd_told(values));
                         }
                     }
                 });
