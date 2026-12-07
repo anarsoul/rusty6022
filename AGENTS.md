@@ -41,8 +41,9 @@ the same.
 
 - `main.rs`: starts eframe with the remembered window size and the icon,
   takes `--connect`, `--run`, `--auto` and `--virtual`, sets up the log,
-  to a file with `--log`, and with `--fallback-adapter` has wgpu take an
-  adapter that is no GPU. `assets/`: the
+  to a file with `--log`, and with `--fallback-adapter`, or once wgpu
+  failed with the adapter it took, has wgpu take an adapter that is no
+  GPU. `assets/`: the
   icon, as SVG and made from it as PNG, ICO and ICNS, the desktop entry for
   Linux, the `Info.plist` of the `.app` the CI makes for macOS, and in
   `pdm/` the bits and edges of the PDM of the virtual device, with

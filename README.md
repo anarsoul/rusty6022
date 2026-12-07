@@ -118,7 +118,9 @@ standard error warnings and above. Where the
 window is drawn wrong or not at all, `--fallback-adapter` draws it
 without the GPU, with a software adapter such as WARP of Windows or
 llvmpipe of Mesa, if the system has one: slower, and telling whether the
-GPU or its driver is at fault. macOS has none.
+GPU or its driver is at fault. macOS has none. Where the GPU fails as
+the window is made, the program takes the software adapter by itself, and
+the log tells why; where it draws wrong, it can not know.
 
 `Virtual` connects to a device made in the program, without one on USB. It
 takes the same settings and gives samples of eight bits, as the device

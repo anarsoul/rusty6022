@@ -30,6 +30,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `--log FILE` writes the log to a file, and the log tells the GPU adapter
   that draws the window: its name, backend, type and driver.
 - `--fallback-adapter` draws without the GPU, with a software adapter.
+  The program takes one by itself where the GPU fails as the window is
+  made.
 
 ### Changed
 

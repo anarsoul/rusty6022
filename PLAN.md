@@ -1251,3 +1251,37 @@ Tried on Linux: the program for `x86_64-pc-windows-gnu` has a `.rsrc`
 section of the size of the icon, where it had none. Not looked at on
 Windows; the build of the CI, on Windows for MSVC, is as it was but for
 the feature left out.
+
+## The software adapter, taken when the GPU fails
+
+Where wgpu fails to make the window with the adapter it took, the program
+is to try once more as with `--fallback-adapter`, without being told to.
+
+What can be helped so: without the flag wgpu already has the software
+adapters among those it chooses of, after the GPUs, so a search that
+finds none finds no software one either. It is what comes after the
+search that the second try is for: a device the adapter does not give,
+`RequestDeviceError`, or a surface of no format, with a driver at fault.
+A GPU that draws wrong, or a driver that crashes, is not known to the
+program: the flag stays for those.
+
+eframe does all of that before it makes the `App`, and with
+`run_and_return`, its default, gives the error back from `run_native`,
+keeping the event loop of winit for a second call.
+
+- [x] 1. `main.rs`: the options made by a function, of the state and
+      whether the software adapter is to be taken. `run_native` once;
+      on `Error::Wgpu`, and where the flag was not given, a warning with
+      the error and `run_native` again with the selector. The second
+      failing as well, `fatal` tells the first error, and the second
+      below it. Any other error ends the program as before.
+- [x] 2. `USAGE`, the README, AGENTS.md and the CHANGELOG.
+- [x] 3. Tried on Linux, X11 of `xvfb`, with a fault made for it, not
+      kept: a device asked of every adapter but the software ones for a
+      texture larger than any has. With llvmpipe of Vulkan there, the
+      warning, then the window with llvmpipe; with it kept away,
+      `VK_LOADER_DRIVERS_DISABLE='*lvp*'`, the program ends and
+      `error.log` has the error of the device and, below it, that there
+      is no software adapter.
+
+Not tried on Windows or macOS, nor with a GPU that fails by itself.
