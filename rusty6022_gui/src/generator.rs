@@ -295,7 +295,8 @@ impl Pdm {
         (secs * Self::rate()).rem_euclid(self.around.len() as f64)
     }
 
-    /// Volts at a time in seconds.
+    /// Volts at a time in seconds: what `next` is checked against.
+    #[cfg(test)]
     fn volts(&self, secs: f64) -> f64 {
         let position = self.position(secs);
         // The last bit, should the rounding have made it the one after.
@@ -334,6 +335,7 @@ impl Pdm {
 
 /// A square through the pole of the input, between `low` and `high`, high
 /// first: where it is at `secs`, settled to the edges as they come.
+#[cfg(test)]
 fn square(secs: f64, frequency: f64, low: f64, high: f64) -> f64 {
     let half = 0.5 / frequency;
     let into = (secs * frequency).rem_euclid(1.0) / frequency;
@@ -349,9 +351,118 @@ fn square(secs: f64, frequency: f64, low: f64, high: f64) -> f64 {
     to + (start - to) * (-since / INPUT_POLE_SECS).exp()
 }
 
+/// A turn, a period of a signal, as a number: where in it a sample is, is
+/// counted in these. One more than the most is the start again, so the
+/// count goes round by itself, and twice the count is the second harmonic.
+const TURN: f64 = 18_446_744_073_709_551_616.0;
+
+/// Where in its period a sample is, and how far from it the next. With
+/// the device at 30 MS/s whatever the time base a sample has 33 ns: where
+/// each is in the period is not found of its time, a division and a
+/// remainder, but counted from the first. What the step is off by adds up
+/// to nothing that matters over a piece that is read.
+struct Turn {
+    at: u64,
+    step: u64,
+}
+
+impl Turn {
+    /// For the samples from a time on, at a rate.
+    fn new(frequency: f64, secs: f64, rate: f64) -> Self {
+        Self {
+            at: ((frequency * secs).rem_euclid(1.0) * TURN) as u64,
+            // More than a period to a sample is what is over of it.
+            step: ((frequency / rate).fract() * TURN) as u64,
+        }
+    }
+
+    fn next(&mut self) -> u64 {
+        let at = self.at;
+        self.at = at.wrapping_add(self.step);
+        at
+    }
+}
+
+/// Places of a period the sine is known at, as a power of two: with a line
+/// between two of them it is off by 3e-7 at most, far less than a step of
+/// the ADC and than what Hi-res makes of them.
+const SINE_PLACE_BITS: u32 = 12;
+
+/// The sine at those places, and at the first again after the last.
+static SINE: LazyLock<Vec<f32>> = LazyLock::new(|| {
+    let places = 1 << SINE_PLACE_BITS;
+    (0..=places)
+        .map(|place| (TAU * place as f64 / places as f64).sin() as f32)
+        .collect()
+});
+
+/// The sine at a place in its period: `sin` took most of a sample.
+#[inline]
+fn sine(sine: &[f32], at: u64) -> f32 {
+    let place = (at >> (64 - SINE_PLACE_BITS)) as usize;
+    // 24 bits of how far it is to the next place: all a `f32` has.
+    let on = (at >> (40 - SINE_PLACE_BITS) & 0xff_ffff) as f32 / (1 << 24) as f32;
+    sine[place] + (sine[place + 1] - sine[place]) * on
+}
+
+/// Time constants of the input after an edge of a square that something
+/// is left of it: 2e-9 of it after these, which is nothing.
+const EDGE_POLES: f64 = 20.0;
+
+/// Places in that time that have a part of their own: 0.08 ns each.
+const EDGE_PLACES: usize = 2048;
+
+/// What is left of an edge in the middle of each place, and nothing in the
+/// last: all later are that one.
+static EDGE: LazyLock<Vec<f32>> = LazyLock::new(|| {
+    (0..EDGE_PLACES)
+        .map(|place| match place + 1 {
+            EDGE_PLACES => 0.0,
+            _ => (-(place as f64 + 0.5) * EDGE_POLES / EDGE_PLACES as f64).exp() as f32,
+        })
+        .collect()
+});
+
+/// The square of `square`, for one sample after another: what is the same
+/// for all of them is found once, and what is left of an edge is taken of
+/// `EDGE`, which is of the middle of a place.
+struct Square {
+    middle: f32,
+    /// From the middle to a level.
+    half: f32,
+    /// How much of that the square is off by at an edge: once for the
+    /// level it comes from, and what it had not reached of that.
+    edge: f32,
+    /// Places of `EDGE` in a turn.
+    places: f64,
+}
+
+impl Square {
+    fn new(frequency: f64, low: f64, high: f64) -> Self {
+        let half = 0.5 / frequency;
+        Self {
+            middle: ((low + high) / 2.0) as f32,
+            half: ((high - low) / 2.0) as f32,
+            edge: (1.0 + (half / 2.0 / INPUT_POLE_SECS).tanh()) as f32,
+            places: EDGE_PLACES as f64 / (frequency * EDGE_POLES * INPUT_POLE_SECS) / TURN,
+        }
+    }
+
+    #[inline]
+    fn volts(&self, edge: &[f32], at: u64) -> f32 {
+        // High in the first half of a turn, and how far into its half.
+        let to = if at >> 63 == 0 { self.half } else { -self.half };
+        let since = (at << 1 >> 1) as f64 * self.places;
+        let left = edge[(since as usize).min(EDGE_PLACES - 1)];
+        self.middle + to * (1.0 - self.edge * left)
+    }
+}
+
 impl Signal {
     /// Volts at a time in seconds; `cal_frequency` is that of the
-    /// calibration output.
+    /// calibration output. What `Generator::fill` makes, where the time is
+    /// not found for each sample, is checked against this.
+    #[cfg(test)]
     pub fn volts(&self, secs: f64, cal_frequency: f64) -> f64 {
         let half = self.amplitude / 2.0;
         match self.waveform {
@@ -422,6 +533,24 @@ impl Noise {
 
     fn normal(&mut self) -> f32 {
         NORMAL[(self.next() >> 48) as usize % NORMALS]
+    }
+}
+
+/// The bytes of the ADC of the volts at its input, one after another: of
+/// its own for each waveform, with the waveform in it and not called.
+#[inline]
+fn convert<'a>(
+    bytes: impl Iterator<Item = &'a mut u8>,
+    zero: f32,
+    steps_per_volt: f32,
+    level: f32,
+    noise: &mut Noise,
+    mut volts: impl FnMut() -> f32,
+) {
+    for byte in bytes {
+        let steps = zero + volts() * steps_per_volt + level * noise.normal();
+        // Rounded: `round` is a call.
+        *byte = (steps.clamp(0.0, 255.0) + 0.5) as u8;
     }
 }
 
@@ -544,31 +673,58 @@ impl Generator {
             let steps_per_volt =
                 scale.steps_per_volt() as f64 / self.calibration.gain(scale, at) as f64;
             let dc = if self.dc[at] { 0.0 } else { signal.dc() };
-            let cal_frequency = self.cal_frequency as f64;
+            let zero = (zero - dc * steps_per_volt) as f32;
+            let steps_per_volt = steps_per_volt as f32;
+            let secs = time + sample as f64 / rate;
             let bytes = samples
                 .iter_mut()
                 .skip(first as usize)
                 .step_by(self.channels);
-            if signal.waveform == Waveform::Pdm {
-                let pdm = &*PDM;
-                let mut place = pdm.place(time + sample as f64 / rate, rate);
-                let zero = (zero - dc * steps_per_volt) as f32;
-                let steps_per_volt = steps_per_volt as f32;
-                for byte in bytes {
-                    let steps = zero
-                        + pdm.next(&mut place) * steps_per_volt
-                        + signal.noise * self.noise.normal();
-                    *byte = (steps.clamp(0.0, 255.0) + 0.5) as u8;
+            // A loop for each waveform, with nothing in it to choose.
+            let noise = &mut self.noise;
+            match signal.waveform {
+                Waveform::Off => convert(bytes, zero, steps_per_volt, signal.noise, noise, || 0.0),
+                Waveform::Sine => {
+                    let table = &**SINE;
+                    let mut turn = Turn::new(signal.frequency, secs, rate);
+                    let half = (signal.amplitude / 2.0) as f32;
+                    let offset = signal.offset as f32;
+                    if signal.thd > 0.0 {
+                        let harmonic = (signal.thd / 100.0 / 2f64.sqrt()) as f32;
+                        convert(bytes, zero, steps_per_volt, signal.noise, noise, || {
+                            let at = turn.next();
+                            let harmonics =
+                                sine(table, at.wrapping_mul(2)) + sine(table, at.wrapping_mul(3));
+                            offset + half * (sine(table, at) + harmonic * harmonics)
+                        });
+                    } else {
+                        convert(bytes, zero, steps_per_volt, signal.noise, noise, || {
+                            offset + half * sine(table, turn.next())
+                        });
+                    }
                 }
-                continue;
-            }
-            for (count, byte) in bytes.enumerate() {
-                let secs = time + (sample + count as u64) as f64 / rate;
-                let volts = signal.volts(secs, cal_frequency) - dc;
-                let steps =
-                    zero + volts * steps_per_volt + (signal.noise * self.noise.normal()) as f64;
-                // Rounded: `round` is a call.
-                *byte = (steps.clamp(0.0, 255.0) + 0.5) as u8;
+                Waveform::Square | Waveform::Calibration => {
+                    let (frequency, low, high) = match signal.waveform {
+                        Waveform::Square => {
+                            let half = signal.amplitude / 2.0;
+                            (signal.frequency, signal.offset - half, signal.offset + half)
+                        }
+                        _ => (self.cal_frequency as f64, 0.0, CALIBRATION_VOLTS),
+                    };
+                    let table = &**EDGE;
+                    let square = Square::new(frequency, low, high);
+                    let mut turn = Turn::new(frequency, secs, rate);
+                    convert(bytes, zero, steps_per_volt, signal.noise, noise, || {
+                        square.volts(table, turn.next())
+                    });
+                }
+                Waveform::Pdm => {
+                    let pdm = &*PDM;
+                    let mut place = pdm.place(secs, rate);
+                    convert(bytes, zero, steps_per_volt, signal.noise, noise, || {
+                        pdm.next(&mut place)
+                    });
+                }
             }
         }
         self.given += samples.len() as u64;
@@ -791,24 +947,101 @@ mod tests {
         let most = 0.1 * (pdm::HIGH - pdm::LOW) as f64 * per_volt + 0.5;
         let end = PDM.around.len() as f64 / Pdm::rate();
         for (rate_id, rate) in [(30, 30e6), (102, 20e3)] {
-            let mut generator = generator(signal, rate_id);
-            generator.set_scale(0, scale).unwrap();
-            let zero = generator.calibration.offset(scale, 0, rate_id == 30) as f64;
-            let gain = generator.calibration.gain(scale, 0) as f64;
             // Three rounds and all but the last samples of a fourth.
-            let time = 4.0 * end - 2000.0 / rate;
-            let mut bytes = vec![0; 3000];
-            generator.fill(time, &mut bytes[..1000]);
-            generator.fill(time, &mut bytes[1000..]);
-            let mut sum = 0.0;
-            for (i, byte) in bytes.iter().enumerate() {
-                let volts = signal.volts(time + i as f64 / rate, 0.0);
-                let off = (*byte as f64 - (zero + volts * per_volt / gain)).abs();
-                assert!(off <= most, "{rate} Sa/s, sample {i}: off by {off}");
-                sum += off;
-            }
-            let mean = sum / bytes.len() as f64;
+            let (off, mean) = off(signal, scale, rate_id, 4.0 * end - 2000.0 / rate);
+            assert!(off <= most, "{rate} Sa/s: off by {off}");
             assert!(mean < 0.5, "{rate} Sa/s: off by {mean} in the mean");
+        }
+    }
+
+    /// How far the bytes of a block from `time` on are from the volts of
+    /// the signal at the time of each, in steps of the ADC: the most and
+    /// the mean. In two pieces, the second going on where the first ended.
+    fn off(signal: Signal, scale: Scale, rate_id: u8, time: f64) -> (f64, f64) {
+        let mut generator = generator(signal, rate_id);
+        generator.set_scale(0, scale).unwrap();
+        let rate = generator.rate as f64;
+        let zero = generator.calibration.offset(scale, 0, rate_id == 30) as f64;
+        let per_volt = (scale.steps_per_volt() / generator.calibration.gain(scale, 0)) as f64;
+        let cal_frequency = generator.cal_frequency as f64;
+        let mut bytes = vec![0; 3000];
+        generator.fill(time, &mut bytes[..1001]);
+        generator.fill(time, &mut bytes[1001..]);
+        let (mut most, mut sum) = (0f64, 0.0);
+        for (i, byte) in bytes.iter().enumerate() {
+            let volts = signal.volts(time + i as f64 / rate, cal_frequency);
+            let off = (*byte as f64 - (zero + volts * per_volt)).abs();
+            most = most.max(off);
+            sum += off;
+        }
+        (most, sum / bytes.len() as f64)
+    }
+
+    #[test]
+    fn sine_counted_is_the_sine() {
+        // Half a step is the rounding; the table is far less.
+        let signal = Signal {
+            frequency: 123_456.7,
+            amplitude: 3.0,
+            offset: -0.3,
+            thd: 5.0,
+            noise: 0.0,
+            ..Signal::default()
+        };
+        for thd in [0.0, 5.0] {
+            let signal = Signal { thd, ..signal };
+            for (rate_id, time) in [(30, 0.0), (30, 1234.5678), (102, 0.25)] {
+                let (most, _) = off(signal, Scale::V1, rate_id, time);
+                assert!(most < 0.502, "THD {thd}, rate {rate_id}, at {time}: {most}");
+            }
+        }
+        // More than a period to a sample.
+        let fast = Signal {
+            frequency: 3e6,
+            ..signal
+        };
+        let (most, _) = off(fast, Scale::V1, 102, 0.25);
+        assert!(most < 0.502, "{most}");
+    }
+
+    #[test]
+    fn square_counted_is_the_square() {
+        // What is left of an edge is of the middle of a place, 0.01 of a
+        // time constant wide: half a hundredth of the step between the
+        // levels off at most, right at the edge, and the rounding.
+        let square = |frequency: f64| Signal {
+            waveform: Waveform::Square,
+            frequency,
+            amplitude: 4.0,
+            offset: 0.5,
+            noise: 0.0,
+            ..Signal::default()
+        };
+        let calibration = Signal {
+            waveform: Waveform::Calibration,
+            noise: 0.0,
+            ..Signal::default()
+        };
+        let most_of = |volts: f64| 0.5 + 0.006 * volts * Scale::V1.steps_per_volt() as f64;
+        for (signal, volts, rate_id, time) in [
+            // An edge up at a whole millisecond and one down half of one on.
+            (square(1000.0), 4.0, 30, 3.0 - 20e-6),
+            (square(1000.0), 4.0, 30, 3.0005 - 20e-6),
+            (square(1000.0), 4.0, 102, 0.25),
+            // Never settled.
+            (square(20e6), 4.0, 30, 0.1),
+            (square(7.3e6), 4.0, 30, 0.1),
+            (square(0.01), 4.0, 30, 50.0 - 20e-6),
+            (calibration, CALIBRATION_VOLTS, 30, 0.0),
+            (calibration, CALIBRATION_VOLTS, 30, 0.0005 - 20e-6),
+        ] {
+            let (most, _) = off(signal, Scale::V1, rate_id, time);
+            let frequency = signal.frequency;
+            assert!(
+                most < most_of(volts),
+                "{:?} of {frequency} Hz, rate {rate_id}, at {time}: {most}",
+                signal.waveform
+            );
         }
     }
 }

@@ -1578,8 +1578,9 @@ Not done:
   1.8 at 20 ms/div. A thread of its own for the generator would take the
   filter off it, a fifth, which is not enough: its samples are to be made
   on several threads at once, the noise begun anew for each part. The
-  PDM no longer: see "The PDM of the virtual device, in the time it
-  takes" below, which needed no thread.
+  PDM no longer, nor the sine and the square: see "The PDM of the
+  virtual device, in the time it takes" below and the section after it,
+  which needed no thread.
 - A capture is not given up when the settings change: at 50 ms/div a
   command waits for the block, a second, as before.
 
@@ -1634,4 +1635,52 @@ middle of its place in the bit, not that of the part of the edge its time
 is in: up to 0.08 of the step between the levels apart, on an edge.
 
 Not in this: the sine, 30 ns a sample, and the square, 45 ns, which are
-late as well at 30 MS/s.
+late as well at 30 MS/s. They have a section of their own, the next.
+
+## The sine and the square of the virtual device, in the time they take
+
+As the PDM before: at 30 MS/s a sample of the sine takes 30 ns and one of
+the square 45, of the 33 there are. A sine is a call of `sin`, three with
+a THD, and a division for its time; a square a remainder, a `tanh` and an
+`exp`.
+
+- Where a sample is in its period is counted, as for the PDM: the whole of
+  a `u64` is a period, so it goes round by itself, and two and three times
+  it are the harmonics. Found of the time once for each piece.
+- The sine: a table of a period, 4096 places, and a line between two of
+  them: off by 3e-7 of the amplitude at most, far below a step of the ADC
+  and what Hi-res makes of them.
+- The square: what is left of an edge after a time, `exp`, in a table of
+  2048 places over 20 time constants of the input, after which nothing is
+  left. A place is 0.08 ns wide. The `tanh` is of the signal, not of a
+  sample.
+- `Signal::volts` stays as what the counted ones are checked against, and
+  is of the tests alone then.
+
+- [x] 1. `generator.rs`: the count, the tables, a loop for each waveform
+      in `fill`. Tests: the bytes against those `Signal::volts` gives, for
+      a sine with a THD and without, a square slow, at 20 MHz and with
+      more than a period to a sample, and the calibration output, at
+      30 MS/s and at 20 kS/s: the sine within the rounding, the square
+      within that and 0.006 of its step.
+- [x] 2. Measured, below.
+- [x] 3. PLAN, where it has this as not done above.
+
+10 M samples at 30 MS/s, release build, i7-9750H, in ms:
+
+| | before | now |
+|---|---|---|
+| no signal | | 56 |
+| sine | 303 | 85 |
+| sine with a THD | | 137 |
+| square, 1 kHz and 20 MHz | 450 | 110 |
+| calibration output | | 109 |
+| PDM | 418, then 78 | 77 |
+
+What is left with no signal is the noise and the byte made of the volts.
+With `--virtual` under Xvfb, Hi-res, one channel, 1 kHz, through the MCP
+server: the sine with a THD has the worker at 52 % of a core and the
+square at 45 %, both with 1.0 captures in a second at 50 ms/div, and the
+square 2.5 at 20 ms/div.
+
+Nothing for the CHANGELOG, as for the PDM.
