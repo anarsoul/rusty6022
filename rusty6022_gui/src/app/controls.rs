@@ -4,7 +4,7 @@ use eframe::egui::{self, RichText};
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
-use super::{App, Link, VERSION, grid, info, section, stepper};
+use super::{App, ERROR_COLOR, Link, VERSION, grid, info, section, stepper};
 use crate::format::{format_cal_frequency, format_scale};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL};
@@ -156,6 +156,7 @@ impl App {
     /// device are, for a bug report.
     fn device_controls(&mut self, ui: &mut egui::Ui) {
         let settings = &mut self.prefs.settings;
+        let (mcp, remote) = (&mut self.prefs.mcp, &self.remote);
         let connected = match &self.link {
             Link::Connected(connected) => Some(connected),
             _ => None,
@@ -182,6 +183,35 @@ impl App {
                      coupling of the channels be chosen. On a device without them it does \
                      nothing.",
                 );
+            // What the command line told is shown, and is not to change.
+            let forced = remote.forced();
+            let mut on = forced.unwrap_or(*mcp);
+            ui.add_enabled_ui(forced.is_none(), |ui| {
+                if ui
+                    .checkbox(&mut on, "MCP server")
+                    .on_hover_text(
+                        "Lets other programs of this computer, an agent most of all, control \
+                         this one: connect, set the controls, capture, and read the \
+                         measurements, the samples and the screen. Any program of this \
+                         computer can, without a password; none of another.",
+                    )
+                    .on_disabled_hover_text("Set with --mcp or --no-mcp for this run.")
+                    .changed()
+                {
+                    *mcp = on;
+                }
+            });
+            if let Some(url) = remote.url() {
+                if ui
+                    .link(&url)
+                    .on_hover_text("What a client is given to connect. Click to copy.")
+                    .clicked()
+                {
+                    ui.ctx().copy_text(url);
+                }
+            } else if let Some(error) = remote.error() {
+                ui.colored_label(ERROR_COLOR, error);
+            }
         });
     }
 

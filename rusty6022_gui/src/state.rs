@@ -90,6 +90,8 @@ pub struct State {
     /// its unit, once they were put somewhere.
     pub spectrum_markers: Option<[f64; 2]>,
     pub spectrum_levels: Option<[f32; 2]>,
+    /// The MCP server, for other programs to control this one.
+    pub mcp: bool,
     /// What the controls were set to: the device keeps none of it.
     pub settings: Settings,
 }
@@ -125,6 +127,7 @@ impl Default for State {
             spectrum_ref: None,
             spectrum_markers: None,
             spectrum_levels: None,
+            mcp: false,
             settings: Settings::default(),
         }
     }
@@ -366,6 +369,7 @@ impl State {
                         state.spectrum_levels = Some(levels);
                     }
                 }
+                "mcp" => state.mcp = value == "true",
                 key => take_setting(&mut state.settings, key, value),
             }
         }
@@ -423,6 +427,7 @@ impl State {
         if let Some([a, b]) = self.spectrum_levels {
             text += &format!("spectrum_levels={a} {b}\n");
         }
+        text += &format!("mcp={}\n", self.mcp);
         text += &settings_text(&self.settings);
         text
     }
@@ -529,6 +534,7 @@ mod tests {
             spectrum_ref: Some(-14.0),
             spectrum_markers: Some([1250.5, 3e6]),
             spectrum_levels: Some([-20.0, -47.5]),
+            mcp: true,
             settings,
         };
         assert_eq!(State::from_text(&state.to_text()), state);

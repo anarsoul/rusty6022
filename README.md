@@ -98,6 +98,7 @@ and used; nothing is ever written to it.
     rusty6022 --log FILE    write the log to FILE
     rusty6022 --fallback-adapter
                             draw without the GPU
+    rusty6022 --mcp         have the MCP server on, see below
 
 `Device` shows the version of the program and, once connected, the device,
 its firmware and its USB ID; `Copy info` copies them, for a bug report.
@@ -382,6 +383,45 @@ or their product. It is offered only while both channels are on.
 `CSV` saves the samples on the screen: the time from the trigger point in
 seconds, the volts of each channel, and the math trace if it is on. `PNG`
 saves a picture of the screen.
+
+### Control by another program
+
+`MCP server` under `Device` has the program listen for clients of the
+[Model Context Protocol](https://modelcontextprotocol.io): an agent, such
+as Claude Code, can then do what is done at the window, and read what it
+shows. It is at
+
+    http://127.0.0.1:6022/mcp
+
+which is what a client is given, as with
+`claude mcp add --transport http rusty6022 http://127.0.0.1:6022/mcp`.
+It is off as the program comes, and remembered. `--mcp` and `--no-mcp`
+have it on or off for one run whatever is remembered, and
+`--mcp-port PORT` on another port.
+
+The tools:
+
+| Tool | |
+| --- | --- |
+| `get_state` | The device, how capturing goes, and all the settings |
+| `connect`, `disconnect` | To the device, or with `virtual` to the virtual one |
+| `acquire` | `run`, `stop`, `single` or `auto`; the last two answer when done |
+| `set` | Any of the settings: scales, positions, time base, trigger, math, the signals of the virtual device, the view |
+| `wait_for_capture` | Answers once there is a capture made with the settings as they are |
+| `get_measurements` | All the measurements of each trace of the last capture, as numbers |
+| `get_samples` | The samples on the screen as CSV, thinned, or all into a file |
+| `get_spectrum` | The highest peaks of the spectrum of a trace, and all of it as CSV into a file |
+| `screenshot` | The screen or the window as a PNG, or into a file |
+
+What a tool does shows in the window as if it had been done there. A
+window that is not drawn, hidden or minimized on some systems, does not
+answer.
+
+Any program of the computer can reach the server, without a password,
+and none of another computer: it listens on 127.0.0.1 alone. A page in a
+browser is refused. `get_samples`, `get_spectrum` and `screenshot` write
+the file they are told to, over what is there, as the user that runs the
+program.
 
 ## Icon
 

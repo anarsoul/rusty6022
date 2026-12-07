@@ -1,6 +1,7 @@
 mod auto;
 mod controls;
 mod readout;
+mod remote;
 mod spectrum;
 
 use std::path::PathBuf;
@@ -12,6 +13,8 @@ use eframe::egui::{self, Color32, RichText};
 
 use self::auto::Auto;
 use self::readout::ReadoutOf;
+pub use self::remote::Options as RemoteOptions;
+use self::remote::Remote;
 use self::spectrum::{
     SPECTRUM_CAPTURES, SPECTRUM_POINTS_HINT, SpectrumState, spectrum_captures_label,
 };
@@ -181,6 +184,9 @@ pub struct App {
     rate_since: Instant,
     rate_count: u32,
     rate: f32,
+
+    /// The MCP server, and what its clients wait for.
+    remote: Remote,
 }
 
 impl App {
@@ -189,6 +195,7 @@ impl App {
         state: State,
         start: Start,
         virtual_device: bool,
+        remote: RemoteOptions,
     ) -> Self {
         // For a fault of drawing: what draws, and with which driver.
         if let Some(render) = &cc.wgpu_render_state {
@@ -268,6 +275,7 @@ impl App {
             rate_since: Instant::now(),
             rate_count: 0,
             rate: 0.0,
+            remote: Remote::new(remote),
         };
         if start >= Start::Connect {
             app.connect(virtual_device);
@@ -1028,6 +1036,30 @@ impl App {
         self.retained_texture.as_ref().map(|texture| texture.id())
     }
 
+    /// The settings were changed: what was captured is shown as they have
+    /// it now.
+    fn decode_shown(&mut self) {
+        if self.decoded.as_ref() != Some(&self.prefs.settings) {
+            if let Some(frame) = &self.frame {
+                self.traces = screen::decode(frame, &self.prefs.settings);
+            }
+            self.decoded = Some(self.prefs.settings.clone());
+        }
+    }
+
+    /// What the header of the screen says of capturing, and its colour.
+    fn scope_state(&self) -> (&'static str, Color32) {
+        match (&self.link, self.mode) {
+            (Link::Connected(_), AcquireMode::Stop) => ("STOP", ERROR_COLOR),
+            (Link::Connected(_), _) if self.prefs.settings.roll() => ("ROLL", OK_COLOR),
+            (Link::Connected(_), _) if self.waiting => ("WAIT", WARN_COLOR),
+            // Shown without a trigger, as the mode Auto does.
+            (Link::Connected(_), _) if !self.triggered => ("AUTO", WARN_COLOR),
+            (Link::Connected(_), _) => ("TRIG", OK_COLOR),
+            _ => ("OFFLINE", IDLE_COLOR),
+        }
+    }
+
     fn scope(&mut self, ui: &mut egui::Ui) {
         self.keep_retained();
         let retained = if self.prefs.view == View::Time {
@@ -1036,14 +1068,7 @@ impl App {
             None
         };
 
-        // The settings were changed: what was captured is shown as they
-        // have it now.
-        if self.decoded.as_ref() != Some(&self.prefs.settings) {
-            if let Some(frame) = &self.frame {
-                self.traces = screen::decode(frame, &self.prefs.settings);
-            }
-            self.decoded = Some(self.prefs.settings.clone());
-        }
+        self.decode_shown();
         // A histogram started anew while nothing comes in has what is
         // shown in it.
         if self.gathers() {
@@ -1088,15 +1113,7 @@ impl App {
             caption += &format!("    {} retained", self.retained.captures());
         }
 
-        let (state, state_color) = match (&self.link, self.mode) {
-            (Link::Connected(_), AcquireMode::Stop) => ("STOP", ERROR_COLOR),
-            (Link::Connected(_), _) if settings.roll() => ("ROLL", OK_COLOR),
-            (Link::Connected(_), _) if self.waiting => ("WAIT", WARN_COLOR),
-            // Shown without a trigger, as the mode Auto does.
-            (Link::Connected(_), _) if !self.triggered => ("AUTO", WARN_COLOR),
-            (Link::Connected(_), _) => ("TRIG", OK_COLOR),
-            _ => ("OFFLINE", IDLE_COLOR),
-        };
+        let (state, state_color) = self.scope_state();
 
         let offsets: Vec<Marker> = settings
             .channels
@@ -1861,6 +1878,7 @@ struct HistogramOf {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.handle_events();
+        self.handle_remote(ui.ctx());
         self.handle_export(ui.ctx());
         self.shortcuts(ui.ctx());
         self.remember(ui.ctx());

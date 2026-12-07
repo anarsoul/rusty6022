@@ -40,7 +40,8 @@ Ported from `hanteker_gui` of hanteker; what is the same there is best kept
 the same.
 
 - `main.rs`: starts eframe with the remembered window size and the icon,
-  takes `--connect`, `--run`, `--auto` and `--virtual`, sets up the log,
+  takes `--connect`, `--run`, `--auto`, `--virtual` and those of the MCP
+  server, sets up the log,
   to a file with `--log`, and with `--fallback-adapter`, or once wgpu
   failed with the adapter it took, has wgpu take an adapter that is no
   GPU. `assets/`: the
@@ -65,8 +66,13 @@ the same.
   parts of `App` that see its fields: `controls.rs`, the panel of the
   controls; `readout.rs`, the measurements and their table; `spectrum.rs`,
   the view of the spectrum, with `SpectrumState` for what it keeps between
-  draws; and `auto.rs`, `Auto`, which is of the settings and a capture
-  alone and has tests.
+  draws; `auto.rs`, `Auto`, which is of the settings and a capture
+  alone and has tests; and `remote.rs`, the tools of the MCP server and
+  what each does with the `App`, as a button does: the settings as JSON
+  there are of a `State` alone and have tests.
+- `mcp.rs`: the MCP server, HTTP on 127.0.0.1 and JSON-RPC, on threads of
+  its own that know nothing of the window: a call of a tool is a `Call`
+  the `App` answers when it is drawn.
 - `format.rs`: values as they are told, with their units.
 - `screen.rs`: `decode` makes the traces of a frame as the settings have
   them on the screen; drawing of the screen, traces, markers, cursors, and
@@ -157,6 +163,9 @@ the `Cargo.toml`s and `v0.1.0-rc1` to `git describe`, with the notes of
   device: `rusty6022 --run` captures without anything being clicked, the
   settings it starts with can be put into `gui.conf` before, and
   `XDG_CONFIG_HOME` keeps that away from the user's own.
+- With `--mcp` the program is controlled and read without a click:
+  `tools/call` posted to `http://127.0.0.1:6022/mcp`, as README tells.
+  A tool added or changed is tried so, with `--virtual`.
 
 ## Conventions
 

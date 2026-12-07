@@ -83,6 +83,41 @@ fn math_value(measure: Measure) -> Option<Value> {
     }
 }
 
+/// Every measurement of a row by the name it is remembered by, as a
+/// number: volts, seconds, hertz, ratios, and the level in dBV. Of the
+/// math trace, with `math`, those it has.
+pub(super) fn named_values(values: &[Option<f64>], math: bool) -> Vec<(&'static str, Option<f64>)> {
+    let period = Value::Period.of(values);
+    let duty = Value::Duty.of(values);
+    Measure::ALL
+        .into_iter()
+        .filter(|measure| !math || math_value(*measure).is_some())
+        .map(|measure| {
+            let value = match measure {
+                Measure::Vpp => Value::Pp.of(values),
+                Measure::Mean => Value::Mean.of(values),
+                Measure::Min => Value::Min.of(values),
+                Measure::Max => Value::Max.of(values),
+                Measure::Rms => Value::Rms.of(values),
+                Measure::AcRms => Value::AcRms.of(values),
+                Measure::Level => Value::AcRms
+                    .of(values)
+                    .and_then(|volts| DbUnit::Dbv.level(volts)),
+                Measure::Freq => period.map(|period| 1.0 / period),
+                Measure::Period => period,
+                Measure::Duty => duty,
+                Measure::HighWidth => period.zip(duty).map(|(period, duty)| period * duty),
+                Measure::LowWidth => period.zip(duty).map(|(period, duty)| period * (1.0 - duty)),
+                Measure::Rise => Value::Rise.of(values),
+                Measure::Fall => Value::Fall.of(values),
+                Measure::Thd => Value::Thd.of(values),
+                Measure::ThdN => Value::ThdN.of(values),
+            };
+            (measure.name(), value)
+        })
+        .collect()
+}
+
 /// In place of a measurement there is none of.
 const NO_VALUE: &str = "—";
 
@@ -132,7 +167,13 @@ impl App {
             {
                 self.readout.clear();
             }
-            self.readout.add(self.measurements(math));
+            // Of a dozen passes over the samples: only when it is shown.
+            let distortion = self
+                .prefs
+                .measures
+                .iter()
+                .any(|measure| matches!(measure, Measure::Thd | Measure::ThdN));
+            self.readout.add(self.measurements(math, distortion));
             self.readout_of = Some(of);
         }
         // Drawn again when it is due, whether captures come or not.
@@ -142,8 +183,9 @@ impl App {
     }
 
     /// Simple measurements of what is on screen: a row for each trace, in
-    /// volts and seconds, each where [`Value`] has it.
-    fn measurements(&self, math: Option<&Math>) -> Vec<measure::Row> {
+    /// volts and seconds, each where [`Value`] has it. THD and THD+N only
+    /// with `distortion`.
+    pub(super) fn measurements(&self, math: Option<&Math>, distortion: bool) -> Vec<measure::Row> {
         // Of a trace with zero at `zero` divisions and `per_div` to the
         // division.
         let min_max_mean = |trace: &Trace, zero: f32, per_div: f32| {
@@ -186,28 +228,19 @@ impl App {
                 measure::edges(&trace.divs)
             };
             let secs = |samples: f32| samples as f64 * secs_per_sample;
-            // Of a dozen passes over the samples: only when it is shown.
-            let distortion = cycles
-                .as_ref()
-                .filter(|_| {
-                    self.prefs
-                        .measures
-                        .iter()
-                        .any(|measure| matches!(measure, Measure::Thd | Measure::ThdN))
-                })
-                .and_then(|cycles| {
-                    analysis::distortion(&trace.divs, cycles.period as f64, |frequency| {
-                        self.frame.as_ref().map_or(1.0, |frame| {
-                            let config = &frame.config;
-                            decimate::response(
-                                config.acquisition,
-                                config.order,
-                                config.sampling.oversampling as usize,
-                                frequency,
-                            )
-                        })
+            let distortion = cycles.as_ref().filter(|_| distortion).and_then(|cycles| {
+                analysis::distortion(&trace.divs, cycles.period as f64, |frequency| {
+                    self.frame.as_ref().map_or(1.0, |frame| {
+                        let config = &frame.config;
+                        decimate::response(
+                            config.acquisition,
+                            config.order,
+                            config.sampling.oversampling as usize,
+                            frequency,
+                        )
                     })
-                });
+                })
+            });
             let period = cycles.as_ref().map(|cycles| secs(cycles.period));
             let duty = cycles.as_ref().map(|cycles| cycles.duty as f64);
             let values = Value::row(levels.into_iter().chain([

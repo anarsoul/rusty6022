@@ -1326,3 +1326,78 @@ nothing of otherwise: the math trace is of volts at the probes.
 
 Can be tried with the virtual device; whether it was tried with a real
 one is to be said.
+
+## An MCP server, to control the program
+
+Another program, an agent most of all, is to do what the user does at
+the window: connect, set the controls, capture, and read what was
+measured. As an MCP server in the program, off unless asked for.
+
+What it is:
+
+- Streamable HTTP of MCP on `127.0.0.1`, port 6022, at `/mcp`: what
+  clients connect to as they are, on Linux, Windows and macOS alike. A
+  request is a POST with one JSON-RPC message and is answered with JSON;
+  there is no stream from the server, GET is refused with 405, and no
+  session. `initialize`, `ping`, `tools/list` and `tools/call` are all
+  it knows.
+- Written here, with `std::net` and a thread for each connection: the
+  SDK would bring tokio and an HTTP server into a program that has
+  neither. `serde_json` is the one new dependency, for the JSON.
+- Local only, and without a password: any program of the computer can
+  reach it, which is why it is off by default. A page in a browser is
+  kept out: a request with an `Origin` that is not of this computer, or
+  a `Host` that is not, is refused, so a name made to point at 127.0.0.1
+  does not help either.
+- The server threads know nothing of the window. A call of a tool goes
+  to the `App` over a channel, with a repaint asked for, and the `App`
+  answers it where it handles the events of the worker: what a tool does
+  is what a button or a control does, through the same code. A window
+  that is not drawn, hidden on Wayland, does not answer: the call then
+  ends with an error that says so, after a minute.
+- On with `MCP server` under `Device`, remembered as `mcp` in `gui.conf`;
+  `--mcp` and `--no-mcp` have it on or off for one run whatever is
+  remembered, and change nothing of that; `--mcp-port` is another port,
+  for one run too. A port that can not be had is told under the box.
+
+The tools:
+
+- `get_state`: the device, whether it captures and how that goes, the
+  rate, what the screen warns of, the error, and all the settings.
+- `connect`, with `virtual`; `disconnect`.
+- `acquire`, with `mode`: `run`, `stop`, `single` or `auto`. `single`
+  and `auto` answer when they are done, or after `timeout_s` with word
+  that they are not.
+- `set`: the settings, each as the window tells it: volts per division
+  with the probe in it, seconds per division, the trigger level in
+  volts of its source. All of a call or none of it: one that can not be
+  is an error that names what can.
+- `wait_for_capture`: answers once a capture made with the settings as
+  they are has come, for a measurement after `set`.
+- `get_measurements`: of each trace, every measurement by its name, as
+  numbers in volts, seconds, hertz and ratios.
+- `get_samples`: the CSV of the export, thinned to `max_points`, or
+  whole into a file at `path`.
+- `get_spectrum`: of a trace of the last capture, made for the call
+  whatever the window shows: the highest peaks, with frequency and level
+  in dBV, and all the levels as CSV into a file at `path`. Of one
+  capture: the mean over captures is of the view alone.
+- `screenshot`: the screen or the window as a PNG, or into a file.
+
+Steps:
+
+- [x] 1. `mcp.rs`: the HTTP of one request and its answer, JSON-RPC,
+      the server and its threads, a `Call` for the window. Tests over a
+      socket.
+- [x] 2. `app/remote.rs`: the tools and what they do with the `App`;
+      `set` and the settings as JSON are of a `State` alone, with tests.
+- [x] 3. `mcp` in `State`, the box under `Device`, `--mcp`, `--no-mcp`,
+      `--mcp-port`.
+- [x] 4. Tried with the virtual device under Xvfb, every tool, from a
+      script that posts the calls. Not with a client of MCP, and not
+      with a device: nothing here is of the device.
+- [x] 5. README, CHANGELOG, AGENTS.
+
+Not done: the cursors, the markers and the scale of the spectrum view,
+retention and the histogram are neither set nor read; a screenshot shows
+them.

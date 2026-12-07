@@ -7,6 +7,7 @@ mod export;
 mod format;
 mod generator;
 mod histogram;
+mod mcp;
 mod measure;
 mod report;
 mod retain;
@@ -16,6 +17,7 @@ mod state;
 
 const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
                  [--log FILE] [--fallback-adapter]
+                 [--mcp | --no-mcp] [--mcp-port PORT]
 
   --connect           connect to the device at the start
   --run               connect, and capture
@@ -24,6 +26,10 @@ const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
   --log FILE          write the log to FILE, made anew
   --fallback-adapter  draw without the GPU, with a software adapter, as
                       is done when the GPU fails
+  --mcp               have the MCP server on for this run, at
+                      http://127.0.0.1:6022/mcp, whatever is set under Device
+  --no-mcp            have it off for this run
+  --mcp-port PORT     have it on another port
   --version           tell the versions of the program and the firmware it
                       brings
   --help              tell this";
@@ -158,6 +164,10 @@ fn main() -> eframe::Result {
     let mut virtual_device = false;
     let mut log = None;
     let mut fallback = false;
+    let mut remote = app::RemoteOptions {
+        forced: None,
+        port: mcp::PORT,
+    };
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
@@ -170,6 +180,12 @@ fn main() -> eframe::Result {
                 None => refuse("--log: of no file"),
             },
             "--fallback-adapter" => fallback = true,
+            "--mcp" => remote.forced = Some(true),
+            "--no-mcp" => remote.forced = Some(false),
+            "--mcp-port" => match arguments.next().map(|port| port.parse()) {
+                Some(Ok(port)) => remote.port = port,
+                _ => refuse("--mcp-port: of no port"),
+            },
             "--help" | "-h" => {
                 attach_console();
                 println!("{USAGE}");
@@ -193,7 +209,15 @@ fn main() -> eframe::Result {
         eframe::run_native(
             "Rusty6022",
             options(&state, fallback),
-            Box::new(move |cc| Ok(Box::new(app::App::new(cc, state, start, virtual_device)))),
+            Box::new(move |cc| {
+                Ok(Box::new(app::App::new(
+                    cc,
+                    state,
+                    start,
+                    virtual_device,
+                    remote,
+                )))
+            }),
         )
     };
     let result = run(fallback);
