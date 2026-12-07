@@ -25,6 +25,45 @@ impl Default for Calibration {
     }
 }
 
+/// The gains of the device, as it is told them: a zero is of a gain, and
+/// of every scale that has it.
+pub const GAINS: [u8; 4] = [10, 5, 2, 1];
+
+/// The sample that 0 V makes, as it was found with the inputs at 0 V: for
+/// each of [`GAINS`] and each channel, at the rates below 30 MS/s and at
+/// those from there on. The EEPROM has the same, of the factory or of
+/// OpenHantek, and may be off by steps; nothing here writes there, and
+/// these are kept elsewhere.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Zeros {
+    pub steps: [[[Option<f32>; 2]; 4]; 2],
+}
+
+impl Zeros {
+    pub fn is_empty(&self) -> bool {
+        self.steps.iter().flatten().flatten().all(Option::is_none)
+    }
+
+    /// The one of the gain that is so many in [`GAINS`], if it was found.
+    pub fn at(&self, high_speed: bool, gain: usize, channel: usize) -> Option<f32> {
+        self.steps[high_speed as usize][gain][channel]
+    }
+
+    /// These, and of `other` what is not among them.
+    pub fn or(&self, other: &Zeros) -> Zeros {
+        let mut zeros = self.clone();
+        for speed in 0..2 {
+            for gain in 0..GAINS.len() {
+                for channel in 0..2 {
+                    let zero = &mut zeros.steps[speed][gain][channel];
+                    *zero = zero.or(other.steps[speed][gain][channel]);
+                }
+            }
+        }
+        zeros
+    }
+}
+
 /// 0x00 and 0xff are what an EEPROM has where nothing was written.
 fn set(byte: u8) -> Option<f32> {
     (byte != 0x00 && byte != 0xff).then_some(byte as f32)
@@ -63,6 +102,25 @@ impl Calibration {
 
     pub fn gain(&self, scale: Scale, channel: usize) -> f32 {
         self.gain[scale.index()][channel]
+    }
+
+    /// This with the zeros that were found in place of its own, for every
+    /// scale of their gain.
+    pub fn with_zeros(&self, zeros: &Zeros) -> Self {
+        let mut calibration = self.clone();
+        for scale in Scale::ALL {
+            let Some(gain) = GAINS.iter().position(|gain| *gain == scale.gain()) else {
+                continue;
+            };
+            for speed in 0..2 {
+                for channel in 0..2 {
+                    if let Some(zero) = zeros.steps[speed][gain][channel] {
+                        calibration.offset[speed][scale.index()][channel] = zero;
+                    }
+                }
+            }
+        }
+        calibration
     }
 
     /// Volts at the input for a sample, or a mean of samples.
@@ -107,6 +165,42 @@ mod tests {
         assert_eq!(calibration.offset(Scale::V5, 0, true), 128.0);
         assert_eq!(calibration.gain(Scale::V5, 0), 1.0);
         assert_eq!(calibration.offset(Scale::Mv50, 0, false), 128.0);
+    }
+
+    #[test]
+    fn zeros() {
+        let mut bytes = [0xff; LENGTH];
+        bytes[14] = 0x83;
+        let calibration = Calibration::from_eeprom(&bytes);
+        assert_eq!(calibration.with_zeros(&Zeros::default()), calibration);
+        let mut zeros = Zeros::default();
+        assert!(zeros.is_empty());
+        // Channel 1 at the gain of 1, at 30 MS/s; channel 2 at 10, below.
+        zeros.steps[1][3][0] = Some(133.1);
+        zeros.steps[0][0][1] = Some(127.5);
+        assert!(!zeros.is_empty());
+        let with = calibration.with_zeros(&zeros);
+        for scale in [Scale::V1, Scale::V2, Scale::V5] {
+            assert_eq!(with.offset(scale, 0, true), 133.1);
+        }
+        for scale in [Scale::Mv20, Scale::Mv50, Scale::Mv100] {
+            assert_eq!(with.offset(scale, 1, false), 127.5);
+        }
+        // The others are as they were, and so is the gain.
+        assert_eq!(with.offset(Scale::V5, 0, false), 131.0);
+        assert_eq!(with.offset(Scale::Mv200, 0, true), 128.0);
+        assert_eq!(with.offset(Scale::V1, 1, true), 128.0);
+        assert_eq!(with.gain(Scale::V1, 0), calibration.gain(Scale::V1, 0));
+        // Every scale has one of the gains.
+        assert!(Scale::ALL.iter().all(|scale| GAINS.contains(&scale.gain())));
+
+        let mut other = Zeros::default();
+        other.steps[1][3][0] = Some(1.0);
+        other.steps[1][2][0] = Some(2.0);
+        let both = zeros.or(&other);
+        assert_eq!(both.steps[1][3][0], Some(133.1));
+        assert_eq!(both.steps[1][2][0], Some(2.0));
+        assert_eq!(both.steps[0][0][1], Some(127.5));
     }
 
     #[test]
