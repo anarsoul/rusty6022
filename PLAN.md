@@ -1846,7 +1846,6 @@ rest.
 Not done:
 
 - The zero of the program's own: below, the user chose it.
-- GPIO20 at 8 Mbit/s at the three rates.
 - Whether `Max` should be 24 MS/s where a stream of bits is measured, or
   at all: one device and one signal do not tell.
 
@@ -1919,3 +1918,19 @@ The probe back on the pin, x10, as before the zeros: 3.580 V at rest at
 the middle of the sine 2.174 V at 30 MS/s and 2.167 V at 24 and 16 MS/s.
 The harmonics and the noise are as they were, at each rate: they are not
 of the zero.
+
+GPIO20 of the clock (push-pull, 8 Mbit/s), the same way, with the zeros,
+a 1 kHz sine, eight captures at each rate, one after the other in turn:
+
+| ADC | at rest | middle of the sine | 2nd | 3rd | THD | noise, sine | noise, rest |
+|---|---|---|---|---|---|---|---|
+| 30 MS/s | 3 mV | 1.572 V | -52 to -55 dBc | -58 to -60 | 0.22 to 0.28 % | 4.0 to 6.6 mV, 5.9 | 1.2 mV |
+| 24 MS/s | 1.4 mV | 1.563 V | -67 to -83 | -58 to -63 | 0.09 to 0.15 % | 3.1 to 8.6 mV, 5.6 | 0.7 mV |
+| 16 MS/s | 2 mV | 1.564 V | -64 to -81 | -59 to -64 | 0.08 to 0.14 % | 3.7 to 8.0 mV, 5.4 | 0.7 mV |
+
+- The noise under the sine is not of the rate of the ADC here either:
+  what the stream has near 30 MHz is not what it is. It differs more
+  from one capture to the next than between the rates, and is not there
+  at rest, where the pin has no edges.
+- The second harmonic at 30 MS/s is the scope's on this pin: it is not
+  there at 24 and 16 MS/s. The third is at all three.
