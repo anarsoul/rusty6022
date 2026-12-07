@@ -34,6 +34,12 @@ pub const ROLL_RATE: u32 = 10_000;
 /// the work it is to make the samples of it. As it is it holds nothing
 /// back: the longest block is a second, of 30 MS/s.
 pub const HI_RES_BLOCK_MOST: u64 = 32_000_000;
+/// The rates of the device there are to choose from for the most the ADC
+/// samples at, below the fastest: see [`Settings::adc_rate`].
+pub const ADC_RATES: [u32; 12] = [
+    24_000_000, 16_000_000, 15_000_000, 12_000_000, 10_000_000, 8_000_000, 6_000_000, 5_000_000,
+    4_000_000, 3_000_000, 2_000_000, 1_000_000,
+];
 /// What the inputs let through, about: the device has no filter before its
 /// ADC, and samples at 30 MS/s at most.
 pub const BANDWIDTH_HZ: f64 = 20e6;
@@ -226,6 +232,12 @@ pub struct Settings {
     pub acquisition: Acquisition,
     /// The order of the filter of Hi-res.
     pub hi_res_order: u8,
+    /// The most the ADC is to sample at where it samples as fast as it
+    /// can, or `None` for that. What is next to a multiple of the rate of
+    /// the ADC, and to 0 Hz, is in what is made of its samples: a stream
+    /// of bits has least of its noise next to the multiples of its own
+    /// rate, and most between them.
+    pub adc_rate: Option<u32>,
     /// What the channels of the virtual device get.
     pub signals: [Signal; NUM_CHANNELS],
     /// The trace computed from both channels. Kept as set while it is not
@@ -254,6 +266,7 @@ impl Default for Settings {
             ac_mod: false,
             acquisition: Acquisition::HiRes,
             hi_res_order: CIC_ORDER,
+            adc_rate: None,
             signals: Default::default(),
             math: MathOp::Off,
         }
@@ -277,8 +290,9 @@ impl Settings {
     /// The rate for the time base: the fastest at which the screen is no
     /// more than `SCREEN_SAMPLES`, and that gets through USB. Where the
     /// samples are made of all the device takes for them, it takes as
-    /// many as it can: see [`Sampling::oversampled`]. `Sample` leaves the
-    /// device at the rate OpenHantek has for the time base.
+    /// many as it can, or as `adc_rate` allows: see
+    /// [`Sampling::oversampled`]. `Sample` leaves the device at the rate
+    /// OpenHantek has for the time base.
     pub fn sampling(&self) -> Sampling {
         let channels = self.sampled_channels();
         let sampling = sampling_for(
@@ -295,7 +309,8 @@ impl Settings {
         } else {
             BLOCK_SAMPLES as f64 / sampling.rate as f64
         };
-        sampling.oversampled(block, HI_RES_BLOCK_MOST, fastest_rate(channels))
+        let fastest = fastest_rate(channels).min(self.adc_rate.unwrap_or(u32::MAX));
+        sampling.oversampled(block, HI_RES_BLOCK_MOST, fastest)
     }
 
     /// Whether the samples roll through the screen as they come.

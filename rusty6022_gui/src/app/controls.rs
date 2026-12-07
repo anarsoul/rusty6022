@@ -5,12 +5,12 @@ use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::CAL_FREQUENCIES;
 
 use super::{App, ERROR_COLOR, Link, VERSION, grid, info, section, stepper};
-use crate::format::{format_cal_frequency, format_scale};
+use crate::format::{format_cal_frequency, format_scale, format_si};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL};
 use crate::settings::{
-    Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
-    TriggerSlope, UNITS_PER_DIV, V_DIVS,
+    ADC_RATES, Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale,
+    TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::View;
 use rusty6022_lib::decimate::CIC_ORDERS;
@@ -32,6 +32,16 @@ const FILTER_HINT: &str = "How well Hi-res keeps out what is too fast for the ra
      times over. Each order holds what is too fast down by 13 dB more, and takes 4 dB more \
      off what is just below half the rate. At 2 MS/s and above the device takes too few \
      samples for it, and it is the plain mean.";
+
+const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak detect: Max is as \
+     fast as it can, 30 MS/s with one channel and 15 MS/s with two. It samples at the fastest \
+     rate no more than this that the rate of the time base is a whole number of, and the \
+     header of the screen tells which.\n\nNothing filters before the ADC, and what the \
+     signal has next to a multiple of the rate the device samples at shows as something \
+     slow. A stream of bits has least of its noise next to the multiples of its own rate \
+     and most between them: the sound in one of 4 Mbit/s has less noise at 24 or 16 MS/s \
+     than at 30 MS/s.\n\nThe zero of the device at 30 MS/s is another than below, and so \
+     is its calibration.";
 
 const ZOOM_HINT: &str = "Shows a part of the screen larger, below it, at a faster time base. \
      What it shows is marked on the screen: drag it there, double click to centre it. Key Z.";
@@ -361,6 +371,24 @@ impl App {
                         })
                         .response
                         .on_hover_text(FILTER_HINT);
+                });
+                ui.end_row();
+
+                ui.label("ADC").on_hover_text(ADC_HINT);
+                ui.add_enabled_ui(settings.acquisition != Acquisition::Sample, |ui| {
+                    let label = |rate: Option<u32>| match rate {
+                        Some(rate) => format_si(rate as f64, "Sa/s"),
+                        None => "Max".to_owned(),
+                    };
+                    egui::ComboBox::from_id_salt("adc_rate")
+                        .selected_text(label(settings.adc_rate))
+                        .show_ui(ui, |ui| {
+                            for rate in std::iter::once(None).chain(ADC_RATES.map(Some)) {
+                                ui.selectable_value(&mut settings.adc_rate, rate, label(rate));
+                            }
+                        })
+                        .response
+                        .on_hover_text(ADC_HINT);
                 });
                 ui.end_row();
             });

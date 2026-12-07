@@ -28,8 +28,8 @@ use crate::mcp::{Answer, Call, Content, Server};
 use crate::measure::Measure;
 use crate::screen::MATH_CHANNEL;
 use crate::settings::{
-    Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
-    TriggerSlope, V_DIVS,
+    ADC_RATES, Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale,
+    TriggerMode, TriggerSlope, V_DIVS,
 };
 use crate::state::{State, View};
 
@@ -742,6 +742,10 @@ pub(super) fn settings_json(prefs: &State) -> Value {
         },
         "acquisition": settings.acquisition.label(),
         "hi_res_order": settings.hi_res_order,
+        "adc_rate_hz": match settings.adc_rate {
+            Some(rate) => json!(rate),
+            None => json!("max"),
+        },
         "math": settings.math.name(),
         "cal_frequency_hz": settings.cal_frequency,
         "ac_mod": settings.ac_mod,
@@ -979,6 +983,7 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
         "trigger",
         "acquisition",
         "hi_res_order",
+        "adc_rate_hz",
         "math",
         "cal_frequency_hz",
         "ac_mod",
@@ -1007,6 +1012,21 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
     if let Some(value) = map.get("hi_res_order") {
         let range = *CIC_ORDERS.start() as f64..=*CIC_ORDERS.end() as f64;
         settings.hi_res_order = number(value, "hi_res_order", range)?.round() as u8;
+    }
+    if let Some(value) = map.get("adc_rate_hz") {
+        let max = value
+            .as_str()
+            .is_some_and(|text| text.eq_ignore_ascii_case("max"));
+        let rate = value
+            .as_f64()
+            .and_then(|rate| ADC_RATES.into_iter().find(|of| *of as f64 == rate));
+        if !max && rate.is_none() {
+            return Err(format!(
+                "adc_rate_hz: \"max\" or one of {}",
+                ADC_RATES.map(|rate| rate.to_string()).join(", ")
+            ));
+        }
+        settings.adc_rate = rate;
     }
     if let Some(value) = map.get("math") {
         settings.math = choice(value, "math", &MathOp::ALL, MathOp::name)?;
@@ -1198,6 +1218,21 @@ fn tools() -> Value {
                                 their mean with the least and the most as a band.",
             },
             "hi_res_order": {"type": "integer", "enum": CIC_ORDERS.collect::<Vec<u8>>()},
+            "adc_rate_hz": {
+                "anyOf": [
+                    {"type": "string", "enum": ["max"]},
+                    {"type": "integer", "enum": ADC_RATES},
+                ],
+                "description": "The most the device samples at with Hi-res and Peak detect; \
+                                `max` is as fast as it can, 30 MS/s with one channel and \
+                                15 MS/s with two. It samples at the fastest rate no more \
+                                than this that the sample rate is a whole number of: \
+                                `adc_sample_rate_hz` of `get_state` tells which. What the \
+                                signal has next to a multiple of that rate shows as \
+                                something slow: for the sound in a stream of bits, a rate \
+                                that is the rate of the bits by a whole number has the \
+                                least noise (24000000 or 16000000 for 4 or 8 Mbit/s).",
+            },
             "math": {
                 "type": "string",
                 "enum": names(&MathOp::ALL, MathOp::name),
@@ -1419,6 +1454,7 @@ mod tests {
             "trigger": {"source": "ch2", "slope": "falling", "mode": "Normal", "level_v": 0.06},
             "acquisition": "peak detect",
             "hi_res_order": 4,
+            "adc_rate_hz": 24_000_000,
             "math": "sub",
             "cal_frequency_hz": 2500,
             "ac_mod": true,
@@ -1446,6 +1482,7 @@ mod tests {
         assert!((settings.trigger_level_div - 1.2).abs() < 1e-5);
         assert_eq!(settings.acquisition, Acquisition::PeakDetect);
         assert_eq!(settings.hi_res_order, 4);
+        assert_eq!(settings.adc_rate, Some(24_000_000));
         assert_eq!(settings.math, MathOp::Sub);
         assert_eq!(settings.cal_frequency, 2500);
         assert!(settings.ac_mod);
@@ -1561,6 +1598,10 @@ mod tests {
             ),
             (json!({"cal_frequency_hz": 7}), "from 32 to 100000"),
             (json!({"hi_res_order": 7}), "from 2 to 4"),
+            (
+                json!({"adc_rate_hz": 7_000_000}),
+                "\"max\" or one of 24000000",
+            ),
             (json!({"smooth": 1}), "true or false"),
         ];
         for (told, part) in faults {

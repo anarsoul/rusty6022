@@ -38,6 +38,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and off unless turned on.
 - The trigger on the math trace: `Math` as the trigger source, where there
   is a math trace.
+- `ADC`: the most the device samples at with `Hi-res` and `Peak detect`,
+  `Max` or a rate from 24 MS/s down, and `adc_rate_hz` of the MCP server.
+  What the signal has next to a multiple of that rate shows as something
+  slow, and the zero of the device at 30 MS/s is another than below it.
 
 ### Changed
 

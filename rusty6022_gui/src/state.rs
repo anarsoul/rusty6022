@@ -11,8 +11,8 @@ use crate::measure::{DbUnit, Measure};
 use crate::retain::Retain;
 use crate::screen::{MATH_CHANNEL, Zoom};
 use crate::settings::{
-    Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
-    TriggerSlope, V_DIVS,
+    ADC_RATES, Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale,
+    TriggerMode, TriggerSlope, V_DIVS,
 };
 use rusty6022_lib::decimate::CIC_ORDERS;
 
@@ -240,6 +240,11 @@ fn take_setting(settings: &mut Settings, key: &str, value: &str) {
                 .ok()
                 .filter(|order| CIC_ORDERS.contains(order)),
         ),
+        // `max`, or anything else, is as fast as it goes.
+        "adc_rate" => set(
+            &mut settings.adc_rate,
+            Some(value.parse().ok().filter(|rate| ADC_RATES.contains(rate))),
+        ),
         _ => {}
     }
 }
@@ -265,6 +270,10 @@ fn settings_text(settings: &Settings) -> String {
     text += &format!("ac_mod={}\n", settings.ac_mod);
     text += &format!("acquire={}\n", settings.acquisition.label());
     text += &format!("hi_res_order={}\n", settings.hi_res_order);
+    match settings.adc_rate {
+        Some(rate) => text += &format!("adc_rate={rate}\n"),
+        None => text += "adc_rate=max\n",
+    }
     text
 }
 
@@ -494,6 +503,7 @@ mod tests {
             ac_mod: true,
             acquisition: Acquisition::PeakDetect,
             hi_res_order: 4,
+            adc_rate: Some(24_000_000),
             math: MathOp::SubReverse,
             ..Settings::default()
         };
