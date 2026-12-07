@@ -2155,7 +2155,7 @@ as it was. The bits the header tells stay as they are: a guess, ~.
       and as `cic_response` has it, within 0.05 dB, without; beyond the
       flat part at 0.3. A level stays as it is, the step where it is, no
       seams.
-- [ ] 3. GUI: `Flat`, `gui.conf`, `set`/`get_state`, with their tests.
+- [x] 3. GUI: `Flat`, `gui.conf`, `set`/`get_state`, with their tests.
       Test with the virtual device: a sine at 0.02 to 0.3 of the rate,
       Hi-res, the amplitude of its samples, as above.
 - [ ] 4. GUI: the warning, `droop_db`, `beyond_flat`,

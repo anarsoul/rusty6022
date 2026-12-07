@@ -113,9 +113,11 @@ pub struct Config {
     pub dc: [bool; 2],
     pub sampling: Sampling,
     /// What a sample is made of where the device takes more than one for
-    /// it, and the order of the filter of Hi-res: see [`rusty6022_lib::decimate`].
+    /// it, the order of the filter of Hi-res, and whether `Flat` is after
+    /// it: see [`rusty6022_lib::decimate`].
     pub acquisition: Acquisition,
     pub order: u8,
+    pub flat: bool,
     /// Send the samples as they come, the last screen of them, without a
     /// trigger.
     pub roll: bool,
@@ -459,6 +461,7 @@ struct Stream {
     channels: usize,
     acquisition: Acquisition,
     order: u8,
+    flat: bool,
     /// Bytes still to drop: see [`protocol::SETTLE_BYTES`].
     settling: usize,
     /// Bytes read that are not a sample of every channel yet.
@@ -485,10 +488,11 @@ impl Stream {
             channels,
             acquisition: config.acquisition,
             order: config.order,
+            flat: config.flat,
             settling: protocol::SETTLE_BYTES.div_ceil(channels) * channels,
             rest: Vec::new(),
             decimators: (0..channels)
-                .map(|_| Decimator::new(config.acquisition, config.order, ratio, false))
+                .map(|_| Decimator::new(config.acquisition, config.order, ratio, config.flat))
                 .collect(),
             volts: Default::default(),
             count: 0,
@@ -508,6 +512,7 @@ impl Stream {
             && self.channels == config.channels()
             && self.acquisition == config.acquisition
             && self.order == config.order
+            && self.flat == config.flat
     }
 
     /// Takes what was read. The filters begin with the first sample after
@@ -1255,6 +1260,7 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusty6022_lib::decimate;
     use rusty6022_lib::protocol::SAMPLINGS;
 
     use crate::screen::MATH_CHANNEL;
@@ -1505,8 +1511,12 @@ mod tests {
                 let fastest = all.sampling();
                 assert_eq!((fastest.raw_rate(), fastest.oversampling), (30_000_000, 1));
                 let ratio = sampling.oversampling as usize;
-                let decimator =
-                    Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio, false);
+                let decimator = Decimator::new(
+                    Acquisition::HiRes,
+                    settings.hi_res_order,
+                    ratio,
+                    settings.hi_res_flat,
+                );
                 let raw = pdm_samples(&all, fastest, secs, decimator.raw_for(count));
                 // Back to the steps they were, to within a part of 10^5.
                 let scale = settings.channels[0].scale;
@@ -1517,8 +1527,13 @@ mod tests {
                         as u8
                 });
                 let mut out = Decimated::default();
-                Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio, false)
-                    .push(steps, &mut out);
+                Decimator::new(
+                    Acquisition::HiRes,
+                    settings.hi_res_order,
+                    ratio,
+                    settings.hi_res_flat,
+                )
+                .push(steps, &mut out);
                 out.samples
                     .iter()
                     .map(|steps| calibration.volts(*steps, scale, 0, &sampling))
@@ -1693,6 +1708,56 @@ mod tests {
             .collect();
         assert!(counts.len() >= 10, "{counts:?}");
         assert!(counts.is_sorted(), "{counts:?}");
+    }
+
+    #[test]
+    fn hi_res_is_flat_to_a_quarter() {
+        // A sine of 2 V at 0.02 to 0.3 of the rate, 1 MS/s, of 24 of the
+        // device each: what Hi-res reads of it, flat and not.
+        use crate::generator::Waveform;
+        let handle = virtual_scope();
+        let mut settings = Settings::default();
+        settings.channels[0].scale = Scale::Mv500;
+        let sampling = settings.sampling();
+        assert_eq!((sampling.rate, sampling.oversampling), (1_000_000, 24));
+        let db = |ratio: f64| 20.0 * ratio.log10();
+        for frequency in [0.02, 0.1, 0.2, 0.25, 0.3] {
+            let signal = Signal {
+                waveform: Waveform::Sine,
+                frequency: frequency * sampling.rate as f64,
+                amplitude: 4.0,
+                ..Signal::default()
+            };
+            handle.send(Command::Signals([signal; 2]));
+            for flat in [false, true] {
+                settings.hi_res_flat = flat;
+                handle.acquire(Acquire {
+                    mode: AcquireMode::Single,
+                    config: settings.config(),
+                });
+                let events = events(&handle, |events| stopped(events) == 0);
+                let frame = frames(&events)[0];
+                assert_eq!(frame.signals, Some([signal; 2]));
+                let (_, volts) = &frame.channels[0];
+                // Whole periods at every frequency: 100 samples are.
+                let volts = &volts[..volts.len() / 100 * 100];
+                let (mut re, mut im) = (0.0, 0.0);
+                for (idx, volts) in volts.iter().enumerate() {
+                    let (sin, cos) = (std::f64::consts::TAU * frequency * idx as f64).sin_cos();
+                    re += *volts as f64 * cos;
+                    im += *volts as f64 * sin;
+                }
+                let read = re.hypot(im) / volts.len() as f64;
+                let told = decimate::response(Acquisition::HiRes, 3, 24, flat, frequency);
+                assert!(
+                    (db(read) - db(told)).abs() < 0.05,
+                    "{frequency} {flat}: {read} V, {told}"
+                );
+                if flat && frequency <= 0.25 {
+                    assert!(db(read).abs() < 0.1, "{frequency}: {read} V");
+                }
+            }
+        }
     }
 
     /// The mean of channel 1 of a single capture, in volts.

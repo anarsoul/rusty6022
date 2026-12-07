@@ -45,6 +45,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   30 MS/s is another than below it. At 30 MS/s, `Max` with one channel,
   the ADC is less linear: a sine has harmonics there that it has not at
   24 MS/s.
+- `Flat`, next to `Filter`, on as it comes, and `hi_res_flat` of the MCP
+  server: `Hi-res` gives back what its filter takes off below a quarter
+  of the rate, where a sine read up to 2.7 dB less with order 3. It costs
+  a third of a bit of noise, and an edge overshoots by up to 7 %.
 - `Calibrate zero` under `Device`, and `calibrate_zero` of the MCP server:
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,

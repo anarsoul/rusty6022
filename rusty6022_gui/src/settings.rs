@@ -234,6 +234,8 @@ pub struct Settings {
     pub acquisition: Acquisition,
     /// The order of the filter of Hi-res.
     pub hi_res_order: u8,
+    /// Hi-res has `Flat` after its filter: see [`rusty6022_lib::decimate::Flat`].
+    pub hi_res_flat: bool,
     /// The most the ADC is to sample at where it samples as fast as it
     /// can, or `None` for that. What is next to a multiple of the rate of
     /// the ADC, and to 0 Hz, is in what is made of its samples: a stream
@@ -271,6 +273,7 @@ impl Default for Settings {
             ac_mod: false,
             acquisition: Acquisition::HiRes,
             hi_res_order: CIC_ORDER,
+            hi_res_flat: true,
             adc_rate: Some(ADC_RATE),
             signals: Default::default(),
             math: MathOp::Off,
@@ -409,6 +412,7 @@ impl Settings {
             sampling,
             acquisition: self.acquisition,
             order: self.hi_res_order,
+            flat: self.hi_res_flat,
             roll: self.roll(),
             cal_frequency: self.cal_frequency,
             trigger: TriggerConfig {

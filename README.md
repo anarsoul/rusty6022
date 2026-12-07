@@ -268,6 +268,13 @@ between half the rate and the rate is held down less, and still shows as
 something slower. With fewer than four samples for one it is the plain
 mean: at 10 MS/s and above, and with two channels at 5 MS/s.
 
+It takes off some of what is below half the rate too: of order 3, 0.4 dB
+at a tenth of the rate, 1.7 dB at a fifth, 2.7 dB at a quarter. `Flat`,
+on as it comes, gives that back after it with a short filter of its own:
+a sine reads its amplitude to within 0.1 dB up to a quarter of the rate.
+It costs a third of a bit of noise and more of what is next to half the
+rate, and an edge overshoots by up to 7 %.
+
 The trigger is found in the samples as they are shown, with `Peak detect`
 in those `Hi-res` would show: not in a stream of bits, which passes any
 level all the time. The header tells the rate; pointing at it tells what a

@@ -269,6 +269,7 @@ fn take_setting(settings: &mut Settings, key: &str, value: &str) {
                 }
             }),
         ),
+        "hi_res_flat" => set(&mut settings.hi_res_flat, on),
         "hi_res_order" => set(
             &mut settings.hi_res_order,
             value
@@ -306,6 +307,7 @@ fn settings_text(settings: &Settings) -> String {
     text += &format!("ac_mod={}\n", settings.ac_mod);
     text += &format!("acquire={}\n", settings.acquisition.label());
     text += &format!("hi_res_order={}\n", settings.hi_res_order);
+    text += &format!("hi_res_flat={}\n", settings.hi_res_flat);
     match settings.adc_rate {
         Some(rate) => text += &format!("adc_rate={rate}\n"),
         None => text += "adc_rate=max\n",
@@ -548,6 +550,7 @@ mod tests {
             ac_mod: true,
             acquisition: Acquisition::PeakDetect,
             hi_res_order: 4,
+            hi_res_flat: false,
             adc_rate: Some(24_000_000),
             math: MathOp::SubReverse,
             ..Settings::default()

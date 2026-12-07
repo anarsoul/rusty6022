@@ -821,6 +821,7 @@ pub(super) fn settings_json(prefs: &State) -> Value {
         },
         "acquisition": settings.acquisition.label(),
         "hi_res_order": settings.hi_res_order,
+        "hi_res_flat": settings.hi_res_flat,
         "adc_rate_hz": match settings.adc_rate {
             Some(rate) => json!(rate),
             None => json!("max"),
@@ -1083,6 +1084,7 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
         "trigger",
         "acquisition",
         "hi_res_order",
+        "hi_res_flat",
         "adc_rate_hz",
         "math",
         "cal_frequency_hz",
@@ -1112,6 +1114,9 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
     if let Some(value) = map.get("hi_res_order") {
         let range = *CIC_ORDERS.start() as f64..=*CIC_ORDERS.end() as f64;
         settings.hi_res_order = number(value, "hi_res_order", range)?.round() as u8;
+    }
+    if let Some(value) = map.get("hi_res_flat") {
+        settings.hi_res_flat = boolean(value, "hi_res_flat")?;
     }
     if let Some(value) = map.get("adc_rate_hz") {
         let max = value
@@ -1326,6 +1331,14 @@ fn tools() -> Value {
                                 their mean with the least and the most as a band.",
             },
             "hi_res_order": {"type": "integer", "enum": CIC_ORDERS.collect::<Vec<u8>>()},
+            "hi_res_flat": {
+                "type": "boolean",
+                "description": "Hi-res gives back what its filter takes off below a quarter \
+                                of the sample rate, true as it comes: a sine reads its \
+                                amplitude to within 0.1 dB there, where order 3 takes 1.7 dB \
+                                off at a fifth of the rate without it. It costs a third of a \
+                                bit of noise, and edges overshoot by up to 7 %.",
+            },
             "adc_rate_hz": {
                 "anyOf": [
                     {"type": "string", "enum": ["max"]},
@@ -1583,6 +1596,7 @@ mod tests {
             "trigger": {"source": "ch2", "slope": "falling", "mode": "Normal", "level_v": 0.06},
             "acquisition": "peak detect",
             "hi_res_order": 4,
+            "hi_res_flat": false,
             "adc_rate_hz": 24_000_000,
             "math": "sub",
             "cal_frequency_hz": 2500,
@@ -1611,6 +1625,7 @@ mod tests {
         assert!((settings.trigger_level_div - 1.2).abs() < 1e-5);
         assert_eq!(settings.acquisition, Acquisition::PeakDetect);
         assert_eq!(settings.hi_res_order, 4);
+        assert!(!settings.hi_res_flat);
         assert_eq!(settings.adc_rate, Some(24_000_000));
         assert_eq!(settings.math, MathOp::Sub);
         assert_eq!(settings.cal_frequency, 2500);
@@ -1770,6 +1785,7 @@ mod tests {
             ),
             (json!({"cal_frequency_hz": 7}), "from 32 to 100000"),
             (json!({"hi_res_order": 7}), "from 2 to 4"),
+            (json!({"hi_res_flat": "yes"}), "true or false"),
             (
                 json!({"adc_rate_hz": 7_000_000}),
                 "\"max\" or one of 24000000",

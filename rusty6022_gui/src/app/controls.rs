@@ -34,6 +34,12 @@ const FILTER_HINT: &str = "How well Hi-res keeps out what is too fast for the ra
      off what is just below half the rate. At 2 MS/s and above the device takes too few \
      samples for it, and it is the plain mean.";
 
+const FLAT_HINT: &str = "Hi-res gives back what its filter takes off below a quarter of the \
+     rate: a sine reads its amplitude to within 0.1 dB there. Without it the filter of order \
+     3 takes 0.4 dB off at a tenth of the rate, 1.7 dB at a fifth and 2.7 dB at a \
+     quarter.\n\nWhat it costs: a third of a bit of noise, more of what is next to half the \
+     rate, and an edge overshoots by up to 7 %.";
+
 const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak detect, 24 MS/s as it \
      comes: Max is as fast as it can, 30 MS/s with one channel and 15 MS/s with two. It \
      samples at the fastest rate no more than this that the rate of the time base is a whole \
@@ -418,20 +424,27 @@ impl App {
                 ui.end_row();
 
                 ui.label("Filter").on_hover_text(FILTER_HINT);
-                ui.add_enabled_ui(settings.acquisition != Acquisition::Sample, |ui| {
-                    egui::ComboBox::from_id_salt("hi_res_order")
-                        .selected_text(format!("Order {}", settings.hi_res_order))
-                        .show_ui(ui, |ui| {
-                            for order in CIC_ORDERS {
-                                ui.selectable_value(
-                                    &mut settings.hi_res_order,
-                                    order,
-                                    format!("Order {order}"),
-                                );
-                            }
-                        })
-                        .response
-                        .on_hover_text(FILTER_HINT);
+                ui.horizontal(|ui| {
+                    ui.add_enabled_ui(settings.acquisition != Acquisition::Sample, |ui| {
+                        egui::ComboBox::from_id_salt("hi_res_order")
+                            .selected_text(format!("Order {}", settings.hi_res_order))
+                            .show_ui(ui, |ui| {
+                                for order in CIC_ORDERS {
+                                    ui.selectable_value(
+                                        &mut settings.hi_res_order,
+                                        order,
+                                        format!("Order {order}"),
+                                    );
+                                }
+                            })
+                            .response
+                            .on_hover_text(FILTER_HINT);
+                    });
+                    ui.add_enabled_ui(settings.acquisition == Acquisition::HiRes, |ui| {
+                        ui.checkbox(&mut settings.hi_res_flat, "Flat")
+                            .on_hover_text(FLAT_HINT)
+                            .on_disabled_hover_text("Of Hi-res alone.");
+                    });
                 });
                 ui.end_row();
 
