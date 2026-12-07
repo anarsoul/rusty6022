@@ -190,6 +190,19 @@ impl App {
         start: Start,
         virtual_device: bool,
     ) -> Self {
+        // For a fault of drawing: what draws, and with which driver.
+        if let Some(render) = &cc.wgpu_render_state {
+            let adapter = render.adapter.get_info();
+            log::info!(
+                "GPU adapter: {}, backend {:?}, device type {:?}, driver {:?}, {:?}",
+                adapter.name,
+                adapter.backend,
+                adapter.device_type,
+                adapter.driver,
+                adapter.driver_info
+            );
+        }
+
         let device = DeviceHandle::spawn(cc.egui_ctx.clone());
 
         // Asked to end from outside, with a signal or by a closing terminal:

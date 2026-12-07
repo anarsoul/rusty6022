@@ -1179,3 +1179,42 @@ put right in the commit that brought it.
   `SpectrumAverage::spectrum` is made with every draw; `untriggered_since`
   stays over a change of the trigger mode; clippy runs on Linux only, so
   not on what is for Windows.
+
+## The log in a file, and the GPU
+
+For a fault of drawing that is of the GPU or its driver, on a system of
+another: what the program logs is to be had as a file, on Windows too,
+where it has no console; it tells which adapter wgpu took; and the
+program can be told to draw without the GPU, to see whether the fault
+stays.
+
+- [x] 1. `--log FILE`: the log goes to the file, made anew, in place of
+      the standard error, each line with its time and without colours.
+      At the level `info` where `RUST_LOG` does not say another: the
+      default, errors alone, would leave the file empty. The logger is
+      set up after the arguments are read. A file that can not be made
+      ends the program as an argument not understood does. No new
+      dependency: the builder of `pretty_env_logger` and the
+      `env_logger` it brings.
+- [x] 2. The adapter, logged at `info` once the window is made: name,
+      backend, device type, driver and what the driver tells of itself,
+      from `wgpu_render_state` of the `CreationContext`.
+- [x] 3. `--fallback-adapter`: as `force_fallback_adapter` of wgpu,
+      which egui-wgpu has no option for and always asks for as false:
+      a `native_adapter_selector` that takes the first adapter of the
+      type `Cpu` that can draw to the window, as wgpu does for the
+      flag, and fails, to `error.log`, where there is none.
+- [x] 4. `USAGE`, the README, AGENTS.md and the CHANGELOG tell of both.
+
+- [x] 5. Without `RUST_LOG` the standard error gets warnings and above,
+      where it got errors alone: the program and the library log no
+      error, and what they tell of the device is a warning.
+
+In the file `zbus` and `tracing` are kept to warnings: at `info` the
+accessibility bus of Linux tells every byte it sends.
+
+Tried on Linux, X11, with `--virtual`: the file, with times and without
+colours; the adapter in it and, with `RUST_LOG=info`, on the standard
+error; `--fallback-adapter` failing with the adapters named, there being
+no software one for Vulkan here, and with `LIBGL_ALWAYS_SOFTWARE=1
+WGPU_BACKEND=gl` taking llvmpipe. Not tried on Windows or macOS.

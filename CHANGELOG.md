@@ -27,9 +27,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An error that stops the program, a window that can not be made or a
   panic, is written to `error.log` and, on Windows, shown in a message
   box: before, nothing was to be seen of it there.
+- `--log FILE` writes the log to a file, and the log tells the GPU adapter
+  that draws the window: its name, backend, type and driver.
+- `--fallback-adapter` draws without the GPU, with a software adapter.
 
 ### Changed
 
+- Warnings are logged to the standard error without `RUST_LOG` being
+  set: before, errors alone were, and the program logs none.
 - The measurements are a table, a column for each, that goes on below
   where the window is too narrow.
 

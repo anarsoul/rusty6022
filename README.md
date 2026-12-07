@@ -89,6 +89,9 @@ and used; nothing is ever written to it.
     rusty6022 --auto        connect, and find settings that show the signal
     rusty6022 --virtual     to the virtual device, with any of the above
     rusty6022 --version     tell the versions of the program and its firmware
+    rusty6022 --log FILE    write the log to FILE
+    rusty6022 --fallback-adapter
+                            draw without the GPU
 
 `Device` shows the version of the program and, once connected, the device,
 its firmware and its USB ID; `Copy info` copies them, for a bug report.
@@ -99,6 +102,17 @@ shown in a message box, `~/Library/Logs/rusty6022` on macOS and
 of the part that has the device is written there too; the window stays,
 says it is not connected and where the log is, and the program is to be
 started again.
+
+`--log FILE` writes what the program logs to the file, made anew with
+every start, in place of the standard error, which on Windows goes
+nowhere: among it the GPU adapter that draws the window, its name,
+backend, type and driver. `RUST_LOG` sets how much is logged, as
+`RUST_LOG=debug`; without it the file gets `info` and above, the
+standard error warnings and above. Where the
+window is drawn wrong or not at all, `--fallback-adapter` draws it
+without the GPU, with a software adapter such as WARP of Windows or
+llvmpipe of Mesa, if the system has one: slower, and telling whether the
+GPU or its driver is at fault.
 
 `Virtual` connects to a device made in the program, without one on USB. It
 takes the same settings and gives samples of eight bits, as the device

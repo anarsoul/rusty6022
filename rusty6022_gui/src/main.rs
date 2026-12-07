@@ -15,13 +15,17 @@ mod settings;
 mod state;
 
 const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
+                 [--log FILE] [--fallback-adapter]
 
-  --connect  connect to the device at the start
-  --run      connect, and capture
-  --auto     connect, and find settings that show the signal
-  --virtual  to a device made in the program, of signals made in it
-  --version  tell the versions of the program and the firmware it brings
-  --help     tell this";
+  --connect           connect to the device at the start
+  --run               connect, and capture
+  --auto              connect, and find settings that show the signal
+  --virtual           to a device made in the program, of signals made in it
+  --log FILE          write the log to FILE, made anew
+  --fallback-adapter  draw without the GPU, with a software adapter
+  --version           tell the versions of the program and the firmware it
+                      brings
+  --help              tell this";
 
 /// A program of the Windows subsystem has no console: what it prints goes
 /// nowhere unless it takes that of the command line it was started from.
@@ -42,18 +46,99 @@ fn attach_console() {
 #[cfg(not(all(windows, not(debug_assertions))))]
 fn attach_console() {}
 
+/// To the standard error, or to the file at `path`, made anew: a log of
+/// one run, where on Windows there is no console to have it from.
+fn init_log(path: Option<&str>) -> std::io::Result<()> {
+    use pretty_env_logger::env_logger::Target;
+
+    let mut builder = match path {
+        Some(path) => {
+            let file = std::fs::File::create(path)?;
+            // Colours are left out of what is not a terminal.
+            let mut builder = pretty_env_logger::formatted_timed_builder();
+            builder.target(Target::Pipe(Box::new(file)));
+            // Errors alone, which is what there is without `RUST_LOG`,
+            // would leave a file asked for empty.
+            builder.filter_level(log::LevelFilter::Info);
+            // The accessibility bus of Linux tells every byte it sends.
+            builder.filter_module("zbus", log::LevelFilter::Warn);
+            builder.filter_module("tracing", log::LevelFilter::Warn);
+            builder
+        }
+        None => {
+            let mut builder = pretty_env_logger::formatted_builder();
+            // Nothing here logs an error: what there is to tell of the
+            // device, a request sent again or a read cut short, is a
+            // warning, and is not to need `RUST_LOG` to be seen.
+            builder.filter_level(log::LevelFilter::Warn);
+            builder
+        }
+    };
+    if let Ok(filters) = std::env::var("RUST_LOG") {
+        builder.parse_filters(&filters);
+    }
+    builder.init();
+    Ok(())
+}
+
+/// What `force_fallback_adapter` of wgpu does, which egui-wgpu always asks
+/// for as false: the first adapter that is no GPU, as llvmpipe or WARP.
+fn fallback_adapter(
+    adapters: &[eframe::wgpu::Adapter],
+    surface: Option<&eframe::wgpu::Surface<'_>>,
+) -> Result<eframe::wgpu::Adapter, String> {
+    adapters
+        .iter()
+        .find(|adapter| {
+            adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu
+                && surface.is_none_or(|surface| adapter.is_surface_supported(surface))
+        })
+        .cloned()
+        .ok_or_else(|| {
+            let found: Vec<String> = adapters
+                .iter()
+                .map(|adapter| {
+                    let info = adapter.get_info();
+                    format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+                })
+                .collect();
+            format!(
+                "no software adapter that can draw to the window, of: {}",
+                if found.is_empty() {
+                    "none".to_owned()
+                } else {
+                    found.join(", ")
+                }
+            )
+        })
+}
+
+/// An argument that can not be followed.
+fn refuse(text: &str) -> ! {
+    attach_console();
+    eprintln!("{text}\n\n{USAGE}");
+    std::process::exit(2);
+}
+
 fn main() -> eframe::Result {
-    pretty_env_logger::init();
     report::install_panic_hook();
 
     let mut start = app::Start::Idle;
     let mut virtual_device = false;
-    for argument in std::env::args().skip(1) {
+    let mut log = None;
+    let mut fallback = false;
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--connect" => start = start.max(app::Start::Connect),
             "--run" => start = start.max(app::Start::Run),
             "--auto" => start = app::Start::Auto,
             "--virtual" => virtual_device = true,
+            "--log" => match arguments.next() {
+                Some(path) => log = Some(path),
+                None => refuse("--log: of no file"),
+            },
+            "--fallback-adapter" => fallback = true,
             "--help" | "-h" => {
                 attach_console();
                 println!("{USAGE}");
@@ -64,18 +149,17 @@ fn main() -> eframe::Result {
                 print!("{}", app::versions());
                 return Ok(());
             }
-            other => {
-                attach_console();
-                eprintln!("{other}: not understood\n\n{USAGE}");
-                std::process::exit(2);
-            }
+            other => refuse(&format!("{other}: not understood")),
         }
+    }
+    if let Err(error) = init_log(log.as_deref()) {
+        refuse(&format!("--log {}: {error}", log.unwrap_or_default()));
     }
 
     let state = state::State::load();
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("the icon is a PNG");
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title(format!("Rusty6022 - {}", app::VERSION))
             // A window on Wayland has no icon of its own: it gets that of
@@ -92,6 +176,11 @@ fn main() -> eframe::Result {
             .with_min_inner_size([1200.0, 560.0]),
         ..Default::default()
     };
+    if fallback
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
+    {
+        setup.native_adapter_selector = Some(std::sync::Arc::new(fallback_adapter));
+    }
 
     let result = eframe::run_native(
         "Rusty6022",
