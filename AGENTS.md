@@ -25,7 +25,8 @@ No UI, no threads.
   Hi-res and Peak detect have; the bytes of the calibration output and the
   coupling.
 - `calibration.rs`: `Calibration`, the 80 bytes of the EEPROM decoded, and
-  volts from samples.
+  volts from samples; `Zeros`, the sample that 0 V makes as it was found,
+  in place of the offsets of the EEPROM.
 - `decimate.rs`: one sample of the many the device takes for it, as
   `Acquire` has it: the first, a CIC filter, or the mean with the least and
   the most. It takes the samples as they are read, with no seams.
@@ -129,7 +130,8 @@ What it does that is not obvious; the protocol document has the rest.
 - At 30 MS/s the ADC is a step higher than at every rate below, at all
   gains, and the EEPROM has offsets of their own for it: they are of the
   rate of the ADC, whatever is made of its samples. The factory's may be
-  off by steps.
+  off by steps: the worker finds the zeros with the inputs at 0 V when
+  asked, and the window keeps them in `gui.conf` by the serial number.
 - Whether it has the AC modification the device can not tell.
 
 ## Building and checking

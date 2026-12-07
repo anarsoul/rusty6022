@@ -322,7 +322,8 @@ Measured on a DSO-6022BE (2026-12-07): the mean byte of a level that does not ch
 rate from 100 kS/s to 24 MS/s and 1.07 higher at 30 MS/s, at all four gains. The high speed offsets are of
 the rate of the ADC, whatever is made of its samples. The factory values of that device were 132 (low) and
 130 (high) for channel 1 at every scale: two lower where the ADC is one higher, so its levels at 30 MS/s
-read three steps more than below. A pin driven low read 0.03 V with the low speed offsets.
+read three steps more than below. A pin driven low read 0.03 V with the low speed offsets. rusty6022 can find
+the zeros itself, the same way as the procedure below, and keeps them on the host (`calibration::Zeros`).
 
 Since only 4 hardware gains exist, the three x10 steps (20/50/100 mV) and the three x1 steps (1/2/5 V) normally
 carry the same values.

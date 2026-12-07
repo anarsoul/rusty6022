@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use rusty6022_lib::Scale;
+use rusty6022_lib::calibration::GAINS;
 use rusty6022_lib::decimate::CIC_ORDERS;
 use rusty6022_lib::protocol::cal_frequency_byte;
 use serde_json::{Map, Value, json};
@@ -100,6 +101,8 @@ enum Wait {
     Auto,
     /// A capture after so many, made with the settings as they are.
     Capture(u64),
+    /// The zeros found, or not.
+    Zeroed,
 }
 
 /// What a tool does with a call.
@@ -269,6 +272,36 @@ impl App {
                 self.capturing()?;
                 Ok(Reply::When(Wait::Capture(self.captures)))
             }
+            "calibrate_zero" => {
+                let map = object(arguments, "calibrate_zero", &["forget", "timeout_s"])?;
+                if !self.connected() {
+                    return Err("No device is connected: `connect` first.".to_owned());
+                }
+                if map
+                    .get("forget")
+                    .map(|value| boolean(value, "forget"))
+                    .transpose()?
+                    == Some(true)
+                {
+                    if self.zeroing {
+                        return Err("Zeros are being found: forget them after that.".to_owned());
+                    }
+                    self.forget_zero();
+                    return Ok(Reply::Now(text(&self.zeros_json())));
+                }
+                if !self.has_serial() {
+                    return Err(
+                        "The device tells no serial number to keep its zeros by.".to_owned()
+                    );
+                }
+                if self.prefs.settings.enabled_channels().is_empty() {
+                    return Err("No channel is enabled.".to_owned());
+                }
+                if !self.calibrate_zero() {
+                    return Err("Zeros are being found already.".to_owned());
+                }
+                Ok(Reply::When(Wait::Zeroed))
+            }
             "get_measurements" => self.remote_measurements().map(Reply::Now),
             "get_samples" => self.remote_samples(arguments).map(Reply::Now),
             "get_spectrum" => self.remote_spectrum(arguments).map(Reply::Now),
@@ -344,6 +377,7 @@ impl App {
                          `acquire` with mode `stop` ends it."
                     }
                     Wait::Auto => "Auto has not found settings yet, and goes on.",
+                    Wait::Zeroed => "The zeros are not found yet.",
                     Wait::Capture(_) => {
                         "No capture yet: with the trigger mode Normal there is none until \
                          the signal passes the trigger level."
@@ -374,6 +408,15 @@ impl App {
             _ if !self.connected() => {
                 return Some(Err("The device was disconnected.".to_owned()));
             }
+            Wait::Zeroed => {
+                if self.zeroing {
+                    return None;
+                }
+                return Some(match &self.error {
+                    Some(fault) => Err(fault.clone()),
+                    None => Ok(text(&self.zeros_json())),
+                });
+            }
             Wait::Single => self.mode == AcquireMode::Stop,
             Wait::Auto => !self.auto.running(),
             Wait::Capture(after) => {
@@ -393,6 +436,33 @@ impl App {
         done.then(|| Ok(text(&self.state_json(false))))
     }
 
+    /// The zeros there are for the device that is connected: what it
+    /// samples at 0 V, in steps of the ADC, of each channel and gain.
+    fn zeros_json(&self) -> Value {
+        let Some(zeros) = self.zeros() else {
+            return json!({"zeros": null});
+        };
+        let mut channels = Map::new();
+        for channel in 0..NUM_CHANNELS {
+            let mut gains = Map::new();
+            for (index, gain) in GAINS.into_iter().enumerate() {
+                let mut found = Map::new();
+                for (speed, name) in ["below_30_msps", "at_30_msps"].into_iter().enumerate() {
+                    if let Some(steps) = zeros.at(speed == 1, index, channel) {
+                        found.insert(name.to_owned(), num(steps));
+                    }
+                }
+                if !found.is_empty() {
+                    gains.insert(format!("x{gain}"), Value::Object(found));
+                }
+            }
+            if !gains.is_empty() {
+                channels.insert(format!("ch{}", channel + 1), Value::Object(gains));
+            }
+        }
+        json!({"zeros": channels})
+    }
+
     /// The device, how capturing goes and, with `settings`, what the
     /// controls are set to.
     fn state_json(&self, settings: bool) -> Value {
@@ -404,6 +474,7 @@ impl App {
                 "name": connected.name,
                 "details": connected.details(),
                 "virtual": connected.is_virtual(),
+                "zero_calibrated": self.zeros().is_some(),
             }),
         };
         let clipped: Vec<String> = (0..NUM_CHANNELS)
@@ -1300,6 +1371,25 @@ fn tools() -> Value {
             "name": "disconnect",
             "description": "Disconnects from the device.",
             "inputSchema": nothing,
+        },
+        {
+            "name": "calibrate_zero",
+            "description": "Finds what the device samples at 0 V, of the channels that are \
+                enabled, at each of its gains, below 30 MS/s and at 30 MS/s, and has the \
+                levels from that in place of the calibration in the device, which may be \
+                off by a tenth of a division, at 30 MS/s most of all. The inputs of those \
+                channels have to be at 0 V: ask the user to short them, the tip of the \
+                probe to its own ground clip, before calling this, and do not call it \
+                without. It takes a second, is refused if an input is not at 0 V, and \
+                answers with the zeros, in steps of the ADC. They are kept by the program \
+                for this device; nothing is written to the device. `device.zero_calibrated` \
+                of `get_state` tells whether there are any. With `forget` those of the \
+                device are forgotten.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"forget": {"type": "boolean"}, "timeout_s": timeout},
+                "additionalProperties": false,
+            },
         },
         {
             "name": "acquire",

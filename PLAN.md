@@ -1845,7 +1845,77 @@ rest.
 
 Not done:
 
-- The zero of the program's own, above.
+- The zero of the program's own: below, the user chose it.
 - GPIO20 at 8 Mbit/s at the three rates.
 - Whether `Max` should be 24 MS/s where a stream of bits is measured, or
   at all: one device and one signal do not tell.
+
+## A zero of the program's own
+
+The offsets of the EEPROM may be off by steps, those for 30 MS/s by
+three on the device at hand, and nothing here writes the EEPROM. The
+program finds the zero itself, with the inputs at 0 V, and keeps it in
+`gui.conf`, for the device with that serial number.
+
+- Lib, `calibration.rs`: `Zeros`, the sample that 0 V makes for each of
+  the four gains and each channel, below 30 MS/s and at it, where it was
+  found; `Calibration::with_zeros` has them in place of the offsets of
+  the EEPROM, for every scale of the gain. The gain is not touched.
+- The worker, `Command::CalibrateZero(channels)`: for each gain, the
+  mean of 100 000 samples of each channel asked for at 10 MS/s, and of
+  channel 1 at 30 MS/s with it alone: channel 2 is never sampled at
+  30 MS/s. As OpenHantek has it, an input is not at 0 V whose samples
+  are more than 10 steps apart or whose mean is more than 20 from 128:
+  then it is an error and nothing is changed. `Event::Zeroed` has the
+  serial number and the zeros; the device is told anew what is asked
+  for and goes on.
+- `Command::Zeros`, the zeros there are for each serial number, which
+  the worker has before it connects and uses for the device that has
+  one of them: no capture is made with others. `Connected` has the
+  serial number; the virtual device is `virtual`.
+- The window: `Calibrate zero` under `Device`, of the channels that are
+  on, and `Forget` where the device has one; the status bar tells what
+  was found. `zero=` in `gui.conf`, a line for each device.
+- The MCP server: `calibrate_zero`, with `forget`; it answers with the
+  zeros when they are found.
+
+- [x] 1. Lib: `Zeros`, `with_zeros`. Tests.
+- [x] 2. GUI: the worker, with tests on the virtual device: the zeros
+      found are those of its calibration; with 20 mV at the inputs a
+      level reads 20 mV less after it, at both rates; a sine is refused
+      and changes nothing.
+- [x] 3. GUI: the window, `gui.conf`, the MCP server, with tests.
+      README, CHANGELOG, AGENTS, the protocol document.
+- [x] 4. On the device, the probe shorted: the zeros, and the level of
+      the short and of a pin at 30 and 24 MS/s after it.
+
+On the DSO-6022BE, the probe of channel 1 shorted to its clip, x10, 1 V a
+division, through the MCP server under Xvfb. Before, with the offsets of
+the EEPROM: 0.160 V with the ADC at 30 MS/s, 0.037 V at 24 MS/s, 0.039 V
+with Sample at 10 MS/s. With the probe on a pin at 3.6 V it was refused.
+The zeros found, in steps:
+
+| gain | below 30 MS/s | at 30 MS/s | EEPROM |
+|---|---|---|---|
+| x10 | 132.95 | 134.00 | 132, 130 |
+| x5 | 132.27 | 133.49 | 132, 130 |
+| x2 | 131.93 | 133.01 | 132, 130 |
+| x1 | 131.74 | 133.00 | 132, 130 |
+
+After: -0.1 mV at 30 MS/s, -1.0 mV at 24 MS/s, 1.0 mV with Sample; at
+0.2, 2, 5 and 10 V a division within 6 mV at both rates, but for 48 mV at
+10 V a division and 24 MS/s, a tenth of a step there.
+
+A zero is no better than the noise lets the mean be: where the samples
+are all the same, at the gain of 1 and at 30 MS/s, it is that sample, and
+what 0 V makes may be half a step from it.
+
+The probe at x1, shorted, against the zeros found at x10: within 0.08 of
+a step at all four gains, at 30 and at 24 MS/s. The zeros are not of the
+probe: one set for a device is enough.
+
+The probe back on the pin, x10, as before the zeros: 3.580 V at rest at
+30 MS/s, 3.577 V at 24 and at 16 MS/s, where it was 3.737 V and 3.613 V;
+the middle of the sine 2.174 V at 30 MS/s and 2.167 V at 24 and 16 MS/s.
+The harmonics and the noise are as they were, at each rate: they are not
+of the zero.

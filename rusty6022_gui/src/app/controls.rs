@@ -13,6 +13,7 @@ use crate::settings::{
     TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::View;
+use rusty6022_lib::calibration::{GAINS, Zeros};
 use rusty6022_lib::decimate::CIC_ORDERS;
 
 const ACQUIRE_HINT: &str = "What a sample is made of at the time bases the device samples \
@@ -42,6 +43,24 @@ const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak dete
      and most between them: the sound in one of 4 Mbit/s has less noise at 24 or 16 MS/s \
      than at 30 MS/s.\n\nThe zero of the device at 30 MS/s is another than below, and so \
      is its calibration.";
+
+/// The zeros that were found, a line for each channel and gain.
+fn zeros_told(zeros: &Zeros) -> String {
+    let mut lines = Vec::new();
+    for channel in 0..NUM_CHANNELS {
+        for (index, gain) in GAINS.into_iter().enumerate() {
+            let [below, at] = [false, true].map(|fast| zeros.at(fast, index, channel));
+            let line = match (below, at) {
+                (None, None) => continue,
+                (Some(below), None) => format!("{below}"),
+                (None, Some(at)) => format!("{at} at 30 MS/s"),
+                (Some(below), Some(at)) => format!("{below}, {at} at 30 MS/s"),
+            };
+            lines.push(format!("CH{} x{gain}: {line}", channel + 1));
+        }
+    }
+    lines.join("\n")
+}
 
 const ZOOM_HINT: &str = "Shows a part of the screen larger, below it, at a faster time base. \
      What it shows is marked on the screen: drag it there, double click to centre it. Key Z.";
@@ -167,12 +186,15 @@ impl App {
     /// What the device can not tell of itself, and what the program and the
     /// device are, for a bug report.
     fn device_controls(&mut self, ui: &mut egui::Ui) {
+        let zeros = self.zeros().map(zeros_told);
+        let (zeroing, has_serial) = (self.zeroing, self.has_serial());
         let settings = &mut self.prefs.settings;
         let (mcp, remote) = (&mut self.prefs.mcp, &self.remote);
         let connected = match &self.link {
             Link::Connected(connected) => Some(connected),
             _ => None,
         };
+        let (mut calibrate, mut forget) = (false, false);
         section(ui, "Device", None, false, |ui| {
             ui.label(format!("Rusty6022 {VERSION}"));
             if let Some(connected) = connected {
@@ -195,6 +217,36 @@ impl App {
                      coupling of the channels be chosen. On a device without them it does \
                      nothing.",
                 );
+            ui.horizontal(|ui| {
+                let hint = "Finds what the device samples at 0 V, at each of its gains, below \
+                     30 MS/s and at it, and has the levels from that: the device keeps the \
+                     same in its EEPROM, as the factory wrote it, and that may be off by a \
+                     tenth of a division or more, at 30 MS/s most of all.\n\nShort the \
+                     inputs of the channels that are on first: the tip of the probe to its \
+                     own ground clip. It takes a second. What is found is kept by the \
+                     program for this device; nothing is written to the device.";
+                let found = match &zeros {
+                    Some(zeros) => format!("{hint}\n\nFound, in steps of the ADC:\n{zeros}"),
+                    None if connected.is_some() && !has_serial => {
+                        format!("{hint}\n\nThis device tells no serial number to keep them by.")
+                    }
+                    None => hint.to_owned(),
+                };
+                calibrate = ui
+                    .add_enabled(has_serial && !zeroing, egui::Button::new("Calibrate zero"))
+                    .on_hover_text(&found)
+                    .on_disabled_hover_text(&found)
+                    .clicked();
+                if zeros.is_some() {
+                    let hint = "Forgets the zeros that were found for this device: the levels \
+                         are from those of its EEPROM again.";
+                    forget = ui
+                        .add_enabled(!zeroing, egui::Button::new("Forget"))
+                        .on_hover_text(hint)
+                        .on_disabled_hover_text(hint)
+                        .clicked();
+                }
+            });
             // What the command line told is shown, and is not to change.
             let forced = remote.forced();
             let mut on = forced.unwrap_or(*mcp);
@@ -225,6 +277,12 @@ impl App {
                 ui.colored_label(ERROR_COLOR, error);
             }
         });
+        if calibrate {
+            self.calibrate_zero();
+        }
+        if forget {
+            self.forget_zero();
+        }
     }
 
     fn channel_controls(&mut self, ui: &mut egui::Ui, idx: usize) {

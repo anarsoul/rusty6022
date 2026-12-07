@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui;
 use log::{debug, warn};
+use rusty6022_lib::calibration::{GAINS, Zeros};
 use rusty6022_lib::protocol::{self, Sampling, Scale};
 use rusty6022_lib::{Calibration, Error, Hantek6022, Stage};
 
@@ -145,6 +146,13 @@ pub enum Command {
     Disconnect,
     /// What the channels of the virtual device get.
     Signals([Signal; 2]),
+    /// The zeros that were found, each with the serial number of its
+    /// device: the worker has them before it connects, and no capture is
+    /// made without those of the device.
+    Zeros(Vec<(String, Zeros)>),
+    /// Find the zeros of these channels, whose inputs are at 0 V: see
+    /// [`Worker::calibrate_zero`].
+    CalibrateZero([bool; 2]),
     /// Set the device up, and capture or stop. With the number of the
     /// request, counted by [`DeviceHandle::acquire`]: see
     /// [`Event::AcquireStopped`].
@@ -179,6 +187,8 @@ pub struct Connected {
     pub firmware: u16,
     /// Vendor and product, as it runs the firmware.
     pub usb_id: (u16, u16),
+    /// What its zeros are kept by.
+    pub serial: String,
 }
 
 impl Connected {
@@ -205,6 +215,9 @@ pub enum Event {
     Connecting(&'static str),
     Disconnected,
     Frame(Frame),
+    /// The zeros of the device with this serial number, after some were
+    /// found: all it has.
+    Zeroed(String, Zeros),
     /// Acquisition is running but there is no trigger.
     Waiting,
     /// Acquisition has ended: after a single capture, or because of an
@@ -590,6 +603,42 @@ impl Scope {
     fn calibration(&self) -> &Calibration {
         either!(self, device => device.calibration())
     }
+
+    /// What its zeros are kept by.
+    fn serial(&self) -> String {
+        match self {
+            Scope::Usb(device) => device.serial().to_owned(),
+            Scope::Virtual(_) => VIRTUAL_SERIAL.to_owned(),
+        }
+    }
+}
+
+/// The serial number of the device made in the program.
+pub const VIRTUAL_SERIAL: &str = "virtual";
+
+/// How many samples of a channel a zero is the mean of.
+const ZERO_SAMPLES: usize = 100_000;
+/// An input is not at 0 V whose samples are further apart than this, in
+/// steps, or whose mean is further from the middle, as OpenHantek has it.
+const ZERO_NOISE_MOST: u8 = 10;
+const ZERO_OFF_MOST: f64 = 20.0;
+/// The rates the zeros are found at, as the device is told them: one
+/// below 30 MS/s, where the ADC is the same at all of them, with both
+/// channels, and 30 MS/s, where it is a step higher, with channel 1
+/// alone: channel 2 is never sampled at it.
+const ZERO_RATES: [(u8, usize); 2] = [(10, 2), (30, 1)];
+
+/// Why no zeros were found.
+enum ZeroError {
+    Device(Error),
+    /// The channel, from 0, whose input is not at 0 V.
+    NotZero(usize),
+}
+
+impl From<Error> for ZeroError {
+    fn from(error: Error) -> Self {
+        Self::Device(error)
+    }
 }
 
 struct Worker {
@@ -602,6 +651,10 @@ struct Worker {
     /// What the channels of the virtual device get, whether it is there or
     /// not.
     signals: [Signal; 2],
+    /// The zeros that were found, by the serial number of their device.
+    zeros: Vec<(String, Zeros)>,
+    /// That of the device, with its zeros.
+    calibration: Calibration,
     acquire: Option<Acquire>,
     /// The number of the request that is.
     serial: u64,
@@ -631,6 +684,8 @@ impl Worker {
             ctx,
             device: None,
             signals: Default::default(),
+            zeros: Vec::new(),
+            calibration: Calibration::default(),
             acquire: None,
             serial: 0,
             told: Told::default(),
@@ -707,6 +762,25 @@ impl Worker {
                     generator.set_signals(signals);
                 }
             }
+            Command::Zeros(zeros) => {
+                self.zeros = zeros;
+                self.calibrate();
+            }
+            Command::CalibrateZero(channels) => match self.calibrate_zero(channels) {
+                Ok(()) => {}
+                Err(ZeroError::Device(error)) => self.fail(error),
+                Err(ZeroError::NotZero(channel)) => {
+                    self.emit(Event::Error(format!(
+                        "The input of CH{} is not at 0 V: short it, the tip of the probe \
+                         to its ground clip, and try again. No zero was changed.",
+                        channel + 1
+                    )));
+                    // It goes on with what was asked for before.
+                    if let Err(error) = self.set_up() {
+                        self.fail(error);
+                    }
+                }
+            },
             Command::Disconnect => {
                 self.device = None;
                 self.forget();
@@ -723,6 +797,92 @@ impl Worker {
                 }
             }
         }
+    }
+
+    /// The calibration of the device, with the zeros there are for it.
+    fn calibrate(&mut self) {
+        let Some(device) = &self.device else {
+            return;
+        };
+        let serial = device.serial();
+        let zeros = self.zeros.iter().find(|(of, _)| *of == serial);
+        self.calibration = match zeros {
+            Some((_, zeros)) => device.calibration().with_zeros(zeros),
+            None => device.calibration().clone(),
+        };
+    }
+
+    /// Finds the sample that 0 V makes, of `channels`, whose inputs are at
+    /// 0 V: for each gain the mean of the samples at a rate below 30 MS/s
+    /// and, of channel 1, at 30 MS/s. The EEPROM has the same and may be
+    /// off by steps: 3 at 30 MS/s on a DSO-6022BE as the factory left it.
+    /// All of them are found or none is changed.
+    fn calibrate_zero(&mut self, channels: [bool; 2]) -> Result<(), ZeroError> {
+        let Some(device) = &mut self.device else {
+            return Ok(());
+        };
+        // Whatever it was told, it is told other things now.
+        self.told = Told::default();
+        self.roll = None;
+        self.sampling = false;
+        let mut found = Zeros::default();
+        for (index, gain) in GAINS.into_iter().enumerate() {
+            let Some(scale) = Scale::ALL.into_iter().find(|scale| scale.gain() == gain) else {
+                continue;
+            };
+            for channel in 0..2 {
+                device.set_scale(channel, scale)?;
+            }
+            for (speed, (rate, count)) in ZERO_RATES.into_iter().enumerate() {
+                if !(0..count).any(|channel| channels[channel]) {
+                    continue;
+                }
+                device.set_channels(count as u8)?;
+                device.set_sample_rate(rate)?;
+                let bytes = protocol::SETTLE_BYTES + ZERO_SAMPLES * count;
+                let mut raw = vec![0; bytes.next_multiple_of(protocol::PACKET_BYTES)];
+                device.start()?;
+                let read = device.read(&mut raw, Duration::from_secs(2));
+                device.stop()?;
+                if read? < raw.len() {
+                    return Err(Error::Timeout.into());
+                }
+                let raw = &raw[protocol::SETTLE_BYTES..];
+                for channel in (0..count).filter(|channel| channels[*channel]) {
+                    let (mut sum, mut least, mut most) = (0u64, u8::MAX, u8::MIN);
+                    for sample in of_channel(raw, count, channel) {
+                        sum += sample as u64;
+                        least = least.min(sample);
+                        most = most.max(sample);
+                    }
+                    let mean = sum as f64 / (raw.len() / count) as f64;
+                    if most - least > ZERO_NOISE_MOST
+                        || (mean - protocol::ZERO as f64).abs() > ZERO_OFF_MOST
+                    {
+                        return Err(ZeroError::NotZero(channel));
+                    }
+                    // To a hundredth of a step: the mean is no better.
+                    found.steps[speed][index][channel] =
+                        Some(((mean * 100.0).round() / 100.0) as f32);
+                }
+            }
+        }
+        let serial = device.serial();
+        let zeros = match self.zeros.iter_mut().find(|(of, _)| *of == serial) {
+            Some((_, zeros)) => {
+                *zeros = found.or(zeros);
+                zeros.clone()
+            }
+            None => {
+                self.zeros.push((serial.clone(), found.clone()));
+                found
+            }
+        };
+        self.calibrate();
+        self.emit(Event::Zeroed(serial, zeros));
+        // On with what was asked for before.
+        self.set_up()?;
+        Ok(())
     }
 
     /// What is known of a device is not known of the next.
@@ -754,8 +914,10 @@ impl Worker {
                     name: device.model().name().to_owned(),
                     firmware: device.firmware_version(),
                     usb_id: device.usb_id(),
+                    serial: device.serial().to_owned(),
                 };
                 self.device = Some(Scope::Usb(device));
+                self.calibrate();
                 self.emit(Event::Connected(connected));
                 // What was asked for before there was a device.
                 if let Err(error) = self.set_up() {
@@ -769,10 +931,12 @@ impl Worker {
     fn connect_virtual(&mut self) {
         self.device = Some(Scope::Virtual(Generator::new(self.signals)));
         self.forget();
+        self.calibrate();
         self.emit(Event::Connected(Connected {
             name: "Virtual 6022".to_owned(),
             firmware: 0,
             usb_id: (0, 0),
+            serial: VIRTUAL_SERIAL.to_owned(),
         }));
         if let Err(error) = self.set_up() {
             self.fail(error);
@@ -909,7 +1073,7 @@ impl Worker {
             let piece = &mut self.raw[..READ_MOST.min(bytes - read)];
             let secs = piece.len() as f64 / per_second;
             let got = device.read(piece, Duration::from_secs_f64(2.0 * secs + 1.0))?;
-            stream.push(&piece[..got], config, device.calibration());
+            stream.push(&piece[..got], config, &self.calibration);
             read += got;
             if got < piece.len() {
                 break;
@@ -1025,7 +1189,7 @@ impl Worker {
         self.raw.resize(bytes, 0);
         let secs = bytes as f64 / (config.sampling.raw_rate() as f64 * channels as f64);
         let read = device.read(&mut self.raw, Duration::from_secs_f64(4.0 * secs + 1.0))?;
-        roll.push(&self.raw[..read], config, device.calibration());
+        roll.push(&self.raw[..read], config, &self.calibration);
         roll.keep_screen(config);
         // Not after every read: at the rates the device is read at there
         // are hundreds of them in a second. A single capture ends with the
@@ -1413,6 +1577,108 @@ mod tests {
         }
         // With one channel alone, and not where 24 MS/s was asked for.
         assert!(high_speed > 4);
+    }
+
+    /// A level that does not change, on both channels.
+    fn level(volts: f64) -> Command {
+        use crate::generator::Waveform;
+        Command::Signals(
+            [Signal {
+                waveform: Waveform::Sine,
+                amplitude: 0.0,
+                offset: volts,
+                ..Signal::default()
+            }; 2],
+        )
+    }
+
+    /// The mean of channel 1 of a single capture, in volts.
+    fn mean_of_capture(handle: &DeviceHandle, settings: &Settings) -> f32 {
+        handle.acquire(Acquire {
+            mode: AcquireMode::Single,
+            config: settings.config(),
+        });
+        let events = events(handle, |events| stopped(events) == 0);
+        let (_, volts) = &frames(&events)[0].channels[0];
+        volts.iter().sum::<f32>() / volts.len() as f32
+    }
+
+    fn zeroed(handle: &DeviceHandle) -> Result<(String, Zeros), String> {
+        let done = |event: &Event| matches!(event, Event::Zeroed(..) | Event::Error(_));
+        let events = events(handle, |events| !events.iter().any(done));
+        match events.into_iter().find(done) {
+            Some(Event::Zeroed(serial, zeros)) => Ok((serial, zeros)),
+            Some(Event::Error(error)) => Err(error),
+            _ => panic!("neither zeros nor an error"),
+        }
+    }
+
+    #[test]
+    fn zeros_are_found() {
+        let handle = virtual_scope();
+        // With 20 mV at the inputs: what is found is that much off what
+        // the device has, at every gain.
+        handle.send(level(0.02));
+        handle.send(Command::CalibrateZero([true, true]));
+        let (serial, zeros) = zeroed(&handle).unwrap();
+        assert_eq!(serial, VIRTUAL_SERIAL);
+        let calibration = crate::generator::calibration();
+        for (index, gain) in GAINS.into_iter().enumerate() {
+            let scale = Scale::ALL
+                .into_iter()
+                .find(|scale| scale.gain() == gain)
+                .unwrap();
+            for (speed, channel) in [(0, 0), (0, 1), (1, 0)] {
+                let found = zeros.steps[speed][index][channel].unwrap();
+                let is = calibration.offset(scale, channel, speed == 1)
+                    + 0.02 * scale.steps_per_volt() / calibration.gain(scale, channel);
+                assert!(
+                    (found - is).abs() < 0.15,
+                    "x{gain} {speed} {channel}: {found}, {is}"
+                );
+            }
+            // Channel 2 is never sampled at 30 MS/s.
+            assert_eq!(zeros.steps[1][index][1], None);
+        }
+
+        // A level reads 20 mV less for it, whatever the ADC is run at.
+        handle.send(level(0.32));
+        let mut settings = Settings::default();
+        for acquisition in [Acquisition::Sample, Acquisition::HiRes] {
+            settings.acquisition = acquisition;
+            assert_eq!(
+                settings.sampling().high_speed(),
+                acquisition == Acquisition::HiRes
+            );
+            let mean = mean_of_capture(&handle, &settings);
+            assert!((mean - 0.3).abs() < 0.01, "{acquisition:?}: {mean} V");
+        }
+
+        // An input that is not at 0 V is refused, and nothing changes: not
+        // those of a channel that was not asked for either.
+        handle.send(Command::Signals(Default::default()));
+        handle.send(Command::CalibrateZero([true, false]));
+        let error = zeroed(&handle).unwrap_err();
+        assert!(error.contains("CH1 is not at 0 V"), "{error}");
+        handle.send(level(0.32));
+        let mean = mean_of_capture(&handle, &settings);
+        assert!((mean - 0.3).abs() < 0.01, "after a refusal: {mean} V");
+
+        // Channel 1 alone, at 0 V now: channel 2 keeps what it had.
+        handle.send(level(0.0));
+        handle.send(Command::CalibrateZero([true, false]));
+        let (_, again) = zeroed(&handle).unwrap();
+        assert_eq!(again.steps[0][3][1], zeros.steps[0][3][1]);
+        assert!((again.steps[1][3][0].unwrap() - 129.0).abs() < 0.15);
+
+        // Without them the device is as its calibration has it.
+        handle.send(Command::Zeros(vec![(VIRTUAL_SERIAL.to_owned(), zeros)]));
+        handle.send(level(0.32));
+        let mean = mean_of_capture(&handle, &settings);
+        assert!((mean - 0.3).abs() < 0.01, "told: {mean} V");
+        handle.send(Command::Zeros(vec![("another".to_owned(), again)]));
+        let mean = mean_of_capture(&handle, &settings);
+        assert!((mean - 0.32).abs() < 0.01, "of another device: {mean} V");
     }
 
     #[test]

@@ -35,6 +35,7 @@ use crate::settings::{
     UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::{State, View};
+use rusty6022_lib::calibration::Zeros;
 use rusty6022_lib::decimate;
 
 const OK_COLOR: Color32 = Color32::from_rgb(0x4c, 0xc3, 0x6a);
@@ -116,6 +117,10 @@ pub struct App {
     sent_acquire: Option<Acquire>,
     /// What the channels of the virtual device were told to get.
     sent_signals: Option<[Signal; NUM_CHANNELS]>,
+    /// The zeros the worker was told of.
+    sent_zeros: Option<Vec<(String, Zeros)>>,
+    /// Whether the worker is finding zeros.
+    zeroing: bool,
     waiting: bool,
     /// Whether the last capture had a trigger.
     triggered: bool,
@@ -247,6 +252,8 @@ impl App {
             mode: AcquireMode::Stop,
             sent_acquire: None,
             sent_signals: None,
+            sent_zeros: None,
+            zeroing: false,
             waiting: false,
             triggered: false,
             frame: None,
@@ -304,8 +311,9 @@ impl App {
         self.link = Link::Connecting;
         self.connecting = None;
         self.sent_acquire = None;
-        // What its channels get, before it is there.
+        // What its channels get, and its zeros, before it is there.
         self.sync_signals();
+        self.sync_zeros();
         self.device.send(if virtual_device {
             Command::ConnectVirtual
         } else {
@@ -322,6 +330,62 @@ impl App {
             self.device
                 .send(Command::Signals(self.prefs.settings.signals));
             self.sent_signals = Some(self.prefs.settings.signals);
+        }
+    }
+
+    fn sync_zeros(&mut self) {
+        if self.sent_zeros.as_ref() != Some(&self.prefs.zeros) {
+            self.device.send(Command::Zeros(self.prefs.zeros.clone()));
+            self.sent_zeros = Some(self.prefs.zeros.clone());
+        }
+    }
+
+    /// The zeros that were found for the device that is connected.
+    fn zeros(&self) -> Option<&Zeros> {
+        let Link::Connected(connected) = &self.link else {
+            return None;
+        };
+        self.prefs
+            .zeros
+            .iter()
+            .find(|(serial, _)| *serial == connected.serial)
+            .map(|(_, zeros)| zeros)
+    }
+
+    /// Whether the device that is connected tells a serial number: its
+    /// zeros are kept by that, and without one they would be those of
+    /// every device that tells none.
+    fn has_serial(&self) -> bool {
+        matches!(&self.link, Link::Connected(connected) if !connected.serial.is_empty())
+    }
+
+    /// Has the worker find the zeros of the channels that are on, whose
+    /// inputs are at 0 V. Whether it was asked to.
+    fn calibrate_zero(&mut self) -> bool {
+        let channels = [0, 1].map(|idx| self.prefs.settings.channels[idx].enabled);
+        if !self.has_serial() || self.zeroing || !channels.contains(&true) {
+            return false;
+        }
+        self.end_auto();
+        self.error = None;
+        self.notice = None;
+        self.zeroing = true;
+        self.device.send(Command::CalibrateZero(channels));
+        true
+    }
+
+    /// The device that is connected is as its EEPROM has it again. Not
+    /// while its zeros are being found: the worker would find them, be
+    /// told to forget them, and the window be told of them after that.
+    fn forget_zero(&mut self) {
+        if self.zeroing {
+            return;
+        }
+        if let Link::Connected(connected) = &self.link {
+            self.prefs
+                .zeros
+                .retain(|(serial, _)| *serial != connected.serial);
+            self.sync_zeros();
         }
     }
 
@@ -356,6 +420,15 @@ impl App {
                     self.mode = AcquireMode::Stop;
                     self.sent_acquire = None;
                     self.waiting = false;
+                    self.zeroing = false;
+                }
+                Event::Zeroed(serial, zeros) => {
+                    self.zeroing = false;
+                    self.prefs.zeros.retain(|(of, _)| *of != serial);
+                    self.prefs.zeros.push((serial, zeros));
+                    // The worker has them: it found them.
+                    self.sent_zeros = Some(self.prefs.zeros.clone());
+                    self.notice = Some("Zero calibrated".to_owned());
                 }
                 Event::Frame(frame) => self.take_frame(frame, Some(idx) == last_frame),
                 Event::Waiting => self.waiting = true,
@@ -375,6 +448,8 @@ impl App {
                         self.mode = AcquireMode::Stop;
                         self.end_auto();
                     }
+                    // Whatever failed, no zeros are being found any more.
+                    self.zeroing = false;
                     self.error = Some(message);
                 }
             }
@@ -505,6 +580,7 @@ impl App {
     /// Sends whatever changed in the UI to the worker.
     fn sync(&mut self) {
         self.sync_signals();
+        self.sync_zeros();
         if !self.connected() {
             return;
         }

@@ -110,6 +110,17 @@ of the part that has the device is written there too; the window stays,
 says it is not connected and where the log is, and the program is to be
 started again.
 
+`Calibrate zero` under `Device` finds what the device samples at 0 V, at
+each of its gains, below 30 MS/s and at it, and the levels are from that. The
+device has the same in its EEPROM, as the factory wrote it, in whole
+steps of the ADC, and that may be off by more: three steps at 30 MS/s on
+the one tried, a tenth of a division. Short the inputs of the channels
+that are on first, the tip of the probe to its own ground clip; an input
+that is not at 0 V is refused. What is found is kept by the program for
+the device with that serial number, and `Forget` drops it; the EEPROM is
+not written. A device that tells no serial number has none to keep them
+by, and no `Calibrate zero`.
+
 `--log FILE` writes what the program logs to the file, made anew with
 every start, in place of the standard error, which on Windows goes
 nowhere: among it the GPU adapter that draws the window, its name,
@@ -231,9 +242,9 @@ multiples of its own rate and most between them: for one of 4 or
 30 MS/s the ADC is not as it is below: its zero is a step higher, for
 which the device has a calibration of its own, and on the one device
 tried that was three steps off, 12 mV at the input at 100 mV per
-division, and a sine in a stream of bits had harmonics there that it had
-not at 24 and 16 MS/s. Where the level or the harmonics count, compare
-with 24 MS/s.
+division, which `Calibrate zero` sets right, and a sine in a stream of
+bits had harmonics there that it had not at 24 and 16 MS/s. Where the
+harmonics count, compare with 24 MS/s.
 
 - `Sample`: the first alone, as a scope does that only leaves samples out.
   Noise and spikes show, and what is too fast shows as something slower.

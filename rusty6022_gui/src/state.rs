@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use rusty6022_lib::Scale;
+use rusty6022_lib::calibration::Zeros;
 use rusty6022_lib::protocol::cal_frequency_byte;
 
 use crate::analysis::{MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, Window};
@@ -92,6 +93,9 @@ pub struct State {
     pub spectrum_levels: Option<[f32; 2]>,
     /// The MCP server, for other programs to control this one.
     pub mcp: bool,
+    /// The zeros that were found, each with the serial number of its
+    /// device: see [`Zeros`].
+    pub zeros: Vec<(String, Zeros)>,
     /// What the controls were set to: the device keeps none of it.
     pub settings: Settings,
 }
@@ -128,9 +132,41 @@ impl Default for State {
             spectrum_markers: None,
             spectrum_levels: None,
             mcp: false,
+            zeros: Vec::new(),
             settings: Settings::default(),
         }
     }
+}
+
+/// The zeros of a device as a line has them: sixteen of them, `-` where
+/// there is none, in the order of [`Zeros::steps`], and the serial
+/// number, which is the rest of the line whatever it has.
+fn zeros_of(text: &str) -> Option<(String, Zeros)> {
+    let mut fields = text.splitn(17, ' ');
+    let mut zeros = Zeros::default();
+    for zero in zeros.steps.iter_mut().flatten().flatten() {
+        *zero = match fields.next()? {
+            "-" => None,
+            steps => Some(
+                steps
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|steps| steps.is_finite())?,
+            ),
+        };
+    }
+    Some((fields.next()?.to_owned(), zeros))
+}
+
+fn zeros_text(serial: &str, zeros: &Zeros) -> String {
+    let fields: Vec<String> = zeros
+        .steps
+        .iter()
+        .flatten()
+        .flatten()
+        .map(|zero| zero.map_or("-".to_owned(), |steps| steps.to_string()))
+        .collect();
+    format!("{} {serial}", fields.join(" "))
 }
 
 fn pair(text: &str) -> Option<[f32; 2]> {
@@ -318,6 +354,12 @@ impl State {
                         state.zoom.centre_div = div;
                     }
                 }
+                "zero" => {
+                    if let Some((serial, zeros)) = zeros_of(value) {
+                        state.zeros.retain(|(of, _)| *of != serial);
+                        state.zeros.push((serial, zeros));
+                    }
+                }
                 "smooth" => state.smooth = value != "false",
                 "export_dir" if !value.is_empty() => state.export_dir = Some(PathBuf::from(value)),
                 "retain" => state.retain = Retain::from_name(value).unwrap_or(state.retain),
@@ -437,6 +479,9 @@ impl State {
             text += &format!("spectrum_levels={a} {b}\n");
         }
         text += &format!("mcp={}\n", self.mcp);
+        for (serial, zeros) in &self.zeros {
+            text += &format!("zero={}\n", zeros_text(serial, zeros));
+        }
         text += &settings_text(&self.settings);
         text
     }
@@ -545,6 +590,17 @@ mod tests {
             spectrum_markers: Some([1250.5, 3e6]),
             spectrum_levels: Some([-20.0, -47.5]),
             mcp: true,
+            zeros: vec![
+                ("40B291D1B941".to_owned(), {
+                    let mut zeros = Zeros::default();
+                    zeros.steps[0][0][0] = Some(132.41);
+                    zeros.steps[1][3][0] = Some(133.5);
+                    zeros.steps[0][2][1] = Some(127.0);
+                    zeros
+                }),
+                // A serial number is what the device says it is.
+                ("of two = words".to_owned(), Zeros::default()),
+            ],
             settings,
         };
         assert_eq!(State::from_text(&state.to_text()), state);
