@@ -200,21 +200,83 @@ impl Default for Signal {
     }
 }
 
-/// The bits of the PDM, one to a byte, and the edges between them.
+/// The PDM: for each bit of the recording what a level in it is of, and
+/// the levels there are.
 struct Pdm {
-    bits: Vec<bool>,
+    /// The two bits before each bit, itself and the one after, the first
+    /// of them the highest: the edge before it and the two after are of
+    /// these, and no other is near enough to be seen. Those at the ends
+    /// have the bits of the other end: the recording goes round.
+    around: Vec<u8>,
+    /// Volts for each of the 16 there are of four bits, at each of
+    /// `PDM_PLACES` in the bit.
+    levels: Vec<f32>,
 }
 
-/// Bits around the one a time is in that its value needs: the edge before
-/// it, and the two after.
-const PDM_AROUND: std::ops::RangeInclusive<i64> = -2..=1;
+/// Places in a bit that have a level of their own, as a power of two: half
+/// a nanosecond each, a quarter of a part of the tables of the edges. More
+/// of them would not be in the cache with the rest that a sample needs.
+const PDM_PLACE_BITS: u32 = 8;
+const PDM_PLACES: usize = 1 << PDM_PLACE_BITS;
 
-static PDM: LazyLock<Pdm> = LazyLock::new(|| Pdm {
-    bits: PDM_BITS
+static PDM: LazyLock<Pdm> = LazyLock::new(|| {
+    let bits: Vec<bool> = PDM_BITS
         .iter()
         .flat_map(|byte| (0..8).rev().map(move |bit| byte >> bit & 1 == 1))
-        .collect(),
+        .collect();
+    let len = bits.len() as i64;
+    Pdm {
+        around: (0..len)
+            .map(|at| {
+                (-2..=1).fold(0, |around, of| {
+                    around << 1 | bits[(at + of).rem_euclid(len) as usize] as u8
+                })
+            })
+            .collect(),
+        // In the middle of each place.
+        levels: (0..16)
+            .flat_map(|around| {
+                (0..PDM_PLACES)
+                    .map(move |place| pdm_level(around, (place as f64 + 0.5) / PDM_PLACES as f64))
+            })
+            .collect(),
+    }
 });
+
+/// Volts `into` a bit, 0 to 1 of it, with the bits `around` it as `Pdm`
+/// has them.
+fn pdm_level(around: u8, into: f64) -> f32 {
+    // The bit so many after the one this is in.
+    let bit = |after: i32| around >> (1 - after) & 1 == 1;
+    let mut level = bit(0) as u8 as f32;
+    // Each edge near enough to be seen in its table: they start
+    // `EDGE_BEFORE` samples before it and are a little over two bits.
+    let parts = pdm::EDGE_PARTS as f64;
+    for edge in -1..=1 {
+        let (before, after) = (bit(edge - 1), bit(edge));
+        if before == after {
+            continue;
+        }
+        let samples = (into - edge as f64) * pdm::BIT_SAMPLES;
+        let index = (samples + pdm::EDGE_BEFORE as f64) * parts;
+        if index < 0.0 || index >= pdm::RISING.len() as f64 {
+            continue;
+        }
+        if after {
+            level += pdm::RISING[index as usize];
+        } else {
+            level -= pdm::FALLING[index as usize];
+        }
+    }
+    pdm::LOW + (pdm::HIGH - pdm::LOW) * level
+}
+
+/// Where in the recording a sample is, and how far from it the next: in
+/// bits, the lower half of the number the part of one.
+struct PdmPlace {
+    at: u64,
+    step: u64,
+}
 
 impl Pdm {
     /// Bits a second.
@@ -222,60 +284,51 @@ impl Pdm {
         30e6 / pdm::BIT_SAMPLES
     }
 
+    #[cfg(test)]
     fn bit(&self, at: i64) -> bool {
-        self.bits[at.rem_euclid(self.bits.len() as i64) as usize]
+        self.around[at.rem_euclid(self.around.len() as i64) as usize] >> 1 & 1 == 1
     }
 
-    /// Volts at a time in seconds: the bits over and over.
+    /// The bit a time in seconds is in and how far into it: the bits over
+    /// and over.
+    fn position(&self, secs: f64) -> f64 {
+        (secs * Self::rate()).rem_euclid(self.around.len() as f64)
+    }
+
+    /// Volts at a time in seconds.
     fn volts(&self, secs: f64) -> f64 {
-        let mut round = f64::NAN;
-        self.volts_in(secs, &mut round)
+        let position = self.position(secs);
+        // The last bit, should the rounding have made it the one after.
+        let at = (position as usize).min(self.around.len() - 1);
+        pdm_level(self.around[at], position - at as f64) as f64
     }
 
-    /// The same for one time after another: `round` is kept between them,
-    /// and is no number at first. It is how many bits there were in the
-    /// rounds through the recording before this one, which is a division
-    /// to find and mostly the same as the last time. With the device at
-    /// 30 MS/s whatever the time base this is what a capture of the
-    /// virtual one takes its time for.
-    fn volts_in(&self, secs: f64, round: &mut f64) -> f64 {
-        let len = self.bits.len() as i64;
-        let bits = secs * Self::rate();
-        let mut position = bits - *round;
-        if !(0.0..len as f64).contains(&position) {
-            position = bits.rem_euclid(len as f64);
-            *round = bits - position;
+    /// For the samples from a time on, at a rate. With the device at
+    /// 30 MS/s whatever the time base a sample has 33 ns: where each is in
+    /// the recording is not found of its time, a division and more, but
+    /// counted from the first. What the step is off by adds up to nothing
+    /// that matters over a piece that is read.
+    fn place(&self, secs: f64, rate: f64) -> PdmPlace {
+        let whole = (1u64 << 32) as f64;
+        PdmPlace {
+            at: (self.position(secs) * whole) as u64,
+            step: (Self::rate() / rate * whole) as u64,
         }
-        let at = position as i64;
-        // Most are not near the ends, and need not be wrapped round.
-        let bit = |i: i64| {
-            if at + PDM_AROUND.start() >= 0 && at + PDM_AROUND.end() < len {
-                self.bits[i as usize]
-            } else {
-                self.bit(i)
-            }
-        };
-        let mut level = bit(at) as u8 as f32;
-        // Each edge near enough to be seen in its table: they start
-        // `EDGE_BEFORE` samples before it and are a little over two bits.
-        let parts = pdm::EDGE_PARTS as f64;
-        for edge in at - 1..=at + 1 {
-            let (before, after) = (bit(edge - 1), bit(edge));
-            if before == after {
-                continue;
-            }
-            let samples = (position - edge as f64) * pdm::BIT_SAMPLES;
-            let index = (samples + pdm::EDGE_BEFORE as f64) * parts;
-            if index < 0.0 || index >= pdm::RISING.len() as f64 {
-                continue;
-            }
-            if after {
-                level += pdm::RISING[index as usize];
-            } else {
-                level -= pdm::FALLING[index as usize];
-            }
+    }
+
+    /// Volts of the sample at a place, which is then that of the next:
+    /// what `volts` gives, but for the middle of the place in the bit.
+    #[inline]
+    fn next(&self, place: &mut PdmPlace) -> f32 {
+        let len = self.around.len();
+        let mut bit = (place.at >> 32) as usize;
+        while bit >= len {
+            place.at -= (len as u64) << 32;
+            bit -= len;
         }
-        (pdm::LOW + (pdm::HIGH - pdm::LOW) * level) as f64
+        let into = (place.at >> (32 - PDM_PLACE_BITS)) as usize & (PDM_PLACES - 1);
+        place.at += place.step;
+        self.levels[(self.around[bit] as usize) << PDM_PLACE_BITS | into]
     }
 }
 
@@ -492,19 +545,26 @@ impl Generator {
                 scale.steps_per_volt() as f64 / self.calibration.gain(scale, at) as f64;
             let dc = if self.dc[at] { 0.0 } else { signal.dc() };
             let cal_frequency = self.cal_frequency as f64;
-            let pdm = (signal.waveform == Waveform::Pdm).then(|| &*PDM);
-            let mut round = f64::NAN;
-            for (count, byte) in samples
+            let bytes = samples
                 .iter_mut()
                 .skip(first as usize)
-                .step_by(self.channels)
-                .enumerate()
-            {
+                .step_by(self.channels);
+            if signal.waveform == Waveform::Pdm {
+                let pdm = &*PDM;
+                let mut place = pdm.place(time + sample as f64 / rate, rate);
+                let zero = (zero - dc * steps_per_volt) as f32;
+                let steps_per_volt = steps_per_volt as f32;
+                for byte in bytes {
+                    let steps = zero
+                        + pdm.next(&mut place) * steps_per_volt
+                        + signal.noise * self.noise.normal();
+                    *byte = (steps.clamp(0.0, 255.0) + 0.5) as u8;
+                }
+                continue;
+            }
+            for (count, byte) in bytes.enumerate() {
                 let secs = time + (sample + count as u64) as f64 / rate;
-                let volts = match pdm {
-                    Some(pdm) => pdm.volts_in(secs, &mut round),
-                    None => signal.volts(secs, cal_frequency),
-                } - dc;
+                let volts = signal.volts(secs, cal_frequency) - dc;
                 let steps =
                     zero + volts * steps_per_volt + (signal.noise * self.noise.normal()) as f64;
                 // Rounded: `round` is a call.
@@ -695,7 +755,7 @@ mod tests {
         }
         let middle = ((pdm::LOW + pdm::HIGH) / 2.0) as f64;
         assert!((sum / count as f64 - middle).abs() < 0.03);
-        let run = (2..pdm.bits.len() as i64)
+        let run = (2..pdm.around.len() as i64)
             .find(|&at| (at - 2..at + 3).all(|bit| pdm.bit(bit)))
             .unwrap();
         let secs = (run as f64 + 0.5) / Pdm::rate();
@@ -711,6 +771,44 @@ mod tests {
         for at in 0..10_000 {
             let secs = (at as f64 + 0.5) / Pdm::rate();
             assert_eq!(pdm.volts(secs) > middle, pdm.bit(at), "bit {at}");
+        }
+    }
+    #[test]
+    fn pdm_counted_is_the_pdm() {
+        // The bytes of the PDM, where each is counted from the one
+        // before, against the level at the time of each: a place in a bit
+        // is finer than a part of an edge, which is 0.08 of the step
+        // between the levels where it is steepest, so that is how far
+        // apart the two may be, and mostly they are not. Fast and slow,
+        // and over the end of the recording.
+        let signal = Signal {
+            waveform: Waveform::Pdm,
+            noise: 0.0,
+            ..Signal::default()
+        };
+        let scale = Scale::Mv200;
+        let per_volt = scale.steps_per_volt() as f64;
+        let most = 0.1 * (pdm::HIGH - pdm::LOW) as f64 * per_volt + 0.5;
+        let end = PDM.around.len() as f64 / Pdm::rate();
+        for (rate_id, rate) in [(30, 30e6), (102, 20e3)] {
+            let mut generator = generator(signal, rate_id);
+            generator.set_scale(0, scale).unwrap();
+            let zero = generator.calibration.offset(scale, 0, rate_id == 30) as f64;
+            let gain = generator.calibration.gain(scale, 0) as f64;
+            // Three rounds and all but the last samples of a fourth.
+            let time = 4.0 * end - 2000.0 / rate;
+            let mut bytes = vec![0; 3000];
+            generator.fill(time, &mut bytes[..1000]);
+            generator.fill(time, &mut bytes[1000..]);
+            let mut sum = 0.0;
+            for (i, byte) in bytes.iter().enumerate() {
+                let volts = signal.volts(time + i as f64 / rate, 0.0);
+                let off = (*byte as f64 - (zero + volts * per_volt / gain)).abs();
+                assert!(off <= most, "{rate} Sa/s, sample {i}: off by {off}");
+                sum += off;
+            }
+            let mean = sum / bytes.len() as f64;
+            assert!(mean < 0.5, "{rate} Sa/s: off by {mean} in the mean");
         }
     }
 }

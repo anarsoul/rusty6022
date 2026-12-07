@@ -1577,6 +1577,61 @@ Not done:
   longer than one of the device: 0.8 captures in a second at 50 ms/div,
   1.8 at 20 ms/div. A thread of its own for the generator would take the
   filter off it, a fifth, which is not enough: its samples are to be made
-  on several threads at once, the noise begun anew for each part.
+  on several threads at once, the noise begun anew for each part. The
+  PDM no longer: see "The PDM of the virtual device, in the time it
+  takes" below, which needed no thread.
 - A capture is not given up when the settings change: at 50 ms/div a
   command waits for the block, a second, as before.
+
+## The PDM of the virtual device, in the time it takes
+
+At 30 MS/s a sample has 33 ns, and one of the PDM of the virtual device
+takes 42: a block of it is late, as told above. Measured, release build,
+i7-9750H, 10 M samples: the noise is 3 to 6 ns of the 42 and is left as it
+is; the rest is the time of each sample found by a division, where it is
+in the recording, and three edges looked for with branches on bits that
+are as good as random.
+
+What a sample is depends on the bit it is in, the two before, the one
+after, and where in the bit it is. So:
+
+- A table of the levels, in volts: the 16 of those four bits by 256 places
+  in a bit, 16 KB, made once of what makes a level now. A place is 0.5 ns
+  wide; the edges are in parts of 2 ns as before.
+- For each bit of the recording the four around it, in place of the bit
+  alone: no more memory, and nothing to wrap round at its ends.
+- Where a sample is in the recording is counted, a fixed step added for
+  each: found of the time once for each piece that is filled, so that
+  nothing adds up.
+- `Signal::volts` of the PDM stays what it is, the level at a time, and is
+  what the table is checked against.
+
+A prototype of this took 7.5 ns a sample. All rates go this way, not only
+the fastest.
+
+- [x] 1. `generator.rs`: the table, the four bits, the count; `fill` with
+      a loop of its own for the PDM. A test: the bytes of blocks, at
+      30 MS/s and at 20 kS/s, over the end of the recording, against those
+      `Signal::volts` gives: no further off than a part of an edge is
+      high, and less than half a step of the ADC in the mean.
+- [x] 2. Measured again, below.
+- [x] 3. PLAN, where it has this as not done above. Nothing for the
+      CHANGELOG: the virtual device was in no release yet.
+
+10 M samples of the PDM took 418 ms and take 78, 7.8 ns each, with one
+channel and with two. With `--virtual` under Xvfb, Hi-res, the PDM,
+through the MCP server:
+
+| | worker | captures in a second | before |
+|---|---|---|---|
+| 50 ms/div, one channel | 40 | 1.0 | 0.8 |
+| 20 ms/div, one channel | 39 | 2.5 | 1.8 |
+| 50 ms/div, two channels | 41 | 1.0 | |
+| 20 ms/div, two channels | 38 | 2.5 | |
+
+The worker was at a whole core. The level of a sample is now that of the
+middle of its place in the bit, not that of the part of the edge its time
+is in: up to 0.08 of the step between the levels apart, on an edge.
+
+Not in this: the sine, 30 ns a sample, and the square, 45 ns, which are
+late as well at 30 MS/s.
