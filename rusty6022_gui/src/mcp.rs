@@ -37,6 +37,9 @@ const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 /// waits for sooner than this: see `app::remote`.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long a connection is not tried for after one could not be had.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
 /// The versions of the protocol whose clients are answered in their own,
 /// the last first: a client of another version is answered in that one,
 /// as the protocol has it. What is done here is the same in all of them.
@@ -159,12 +162,30 @@ impl Drop for Server {
 }
 
 fn accept(listener: TcpListener, shared: Arc<Shared>) {
+    // Whether the last `accept` failed: told once, not each time.
+    let mut failing = false;
     for stream in listener.incoming() {
         if shared.stop.load(Ordering::Relaxed) {
             break;
         }
-        let Ok(stream) = stream else {
-            continue;
+        let stream = match stream {
+            Ok(stream) => {
+                if failing {
+                    log::debug!("MCP: connections are accepted again");
+                }
+                failing = false;
+                stream
+            }
+            Err(error) => {
+                if !failing {
+                    log::warn!("MCP: no connection accepted: {error}");
+                    failing = true;
+                }
+                // With no descriptors left it fails again at once, until
+                // a client is done: without a pause that takes a core.
+                thread::sleep(ACCEPT_PAUSE);
+                continue;
+            }
         };
         let shared = shared.clone();
         // A thread for each: a call may wait for a capture while the

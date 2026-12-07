@@ -1999,7 +1999,7 @@ client get what is not so, or takes a core.
 - CHANGELOG: the empty line in the list under `Changed`, and the line
   longer than the others in the entry of `Hi-res`.
 
-- [ ] 1. `mcp.rs`: the wait after an error of `accept`. Tried under
+- [x] 1. `mcp.rs`: the wait after an error of `accept`. Tried under
       `prlimit` with the descriptors used up: the CPU of the thread.
 - [ ] 2. `device.rs`: `Frame::signals`, the roll begun anew;
       `remote.rs`: the wait. Test: after `Signals` a capture of a level
@@ -2007,3 +2007,8 @@ client get what is not so, or takes a core.
 - [ ] 3. `remote.rs`: `source_used`, with its tests; `controls.rs`: the
       source used told. README where it tells the trigger.
 - [ ] 4. CHANGELOG.
+
+With `--virtual --mcp` under Xvfb, the limit of descriptors put at five
+more than it had, 40 connections that send nothing: the thread that
+accepts took 3.01 s of CPU in 3 s before, none after, and the log has
+the error once for each time it began to fail.
