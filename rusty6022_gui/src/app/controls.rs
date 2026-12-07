@@ -486,6 +486,20 @@ fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings) {
             .on_disabled_hover_text(
                 "There is no math trace: it needs both channels and `Math` set.",
             );
+            // The source chosen is kept for when it is there again; until
+            // then the trigger, and the level, are of another.
+            let used = settings.trigger_channel();
+            if used != settings.trigger_source {
+                let (name, color) = match used {
+                    MATH_CHANNEL => ("Math".to_owned(), screen::MATH_COLOR),
+                    ch => (format!("CH{ch}"), CHANNEL_COLORS[ch - 1]),
+                };
+                ui.label(RichText::new(format!("→ {name}")).color(color))
+                    .on_hover_text(format!(
+                        "What is chosen is not there: the trigger, and its level, are of \
+                         {name} until it is."
+                    ));
+            }
         });
         ui.end_row();
 

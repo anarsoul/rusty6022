@@ -61,6 +61,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   set: before, errors alone were, and the program logs none.
 - The measurements are a table, a column for each, that goes on below
   where the window is too narrow.
+- Where the trigger source chosen is not there, a channel that is off,
+  an arrow next to the sources tells which channel the trigger is of.
 
 ### Fixed
 

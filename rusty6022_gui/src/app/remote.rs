@@ -771,6 +771,13 @@ fn trigger_scale(settings: &Settings) -> (f32, f32) {
     }
 }
 
+fn source_name(source: usize) -> String {
+    match source {
+        MATH_CHANNEL => "math".to_owned(),
+        channel => format!("ch{channel}"),
+    }
+}
+
 fn names<T: Copy>(all: &[T], name: impl Fn(T) -> &'static str) -> Vec<&'static str> {
     all.iter().map(|value| name(*value)).collect()
 }
@@ -805,10 +812,8 @@ pub(super) fn settings_json(prefs: &State) -> Value {
         "time_per_div": settings.time_scale.secs(),
         "time_position_div": num(settings.time_offset_div),
         "trigger": {
-            "source": match settings.trigger_source {
-                MATH_CHANNEL => "math".to_owned(),
-                channel => format!("ch{channel}"),
-            },
+            "source": source_name(settings.trigger_source),
+            "source_used": source_name(settings.trigger_channel()),
             "slope": settings.trigger_slope.label(),
             "mode": settings.trigger_mode.label(),
             "level_v": num((settings.trigger_level_div - zero) * per_div),
@@ -999,7 +1004,16 @@ fn time_scale(value: &Value, what: &str) -> Result<TimeScale, String> {
 const SOURCES: [&str; 3] = ["ch1", "ch2", "math"];
 
 fn set_trigger(settings: &mut Settings, value: &Value) -> Result<(), String> {
-    let keys = ["source", "slope", "mode", "level_v", "level_div"];
+    // `source_used` is told, not set: it is taken for the settings to be
+    // taken back as they are told, where it is so. See the end.
+    let keys = [
+        "source",
+        "source_used",
+        "slope",
+        "mode",
+        "level_v",
+        "level_div",
+    ];
     let map = object(value, "trigger", &keys)?;
     if let Some(value) = map.get("source") {
         settings.trigger_source = match value.as_str() {
@@ -1042,6 +1056,18 @@ fn set_trigger(settings: &mut Settings, value: &Value) -> Result<(), String> {
     } else if let Some(value) = map.get("level_div") {
         let limit = limit as f64;
         settings.trigger_level_div = number(value, "trigger.level_div", -limit..=limit)? as f32;
+    }
+    // The channels, the math and the source are set by now: one that
+    // names another than the trigger is of meant to set it, or the level
+    // of it.
+    if let Some(value) = map.get("source_used") {
+        let used = source_name(settings.trigger_channel());
+        if value.as_str() != Some(&used) {
+            return Err(format!(
+                "trigger.source_used is told, not set, and is {used} with these settings: \
+                 set trigger.source, with its channel on or the math trace there"
+            ));
+        }
     }
     Ok(())
 }
@@ -1249,6 +1275,14 @@ fn tools() -> Value {
                 "enum": SOURCES,
                 "description": "`math` only while there is a math trace.",
             },
+            "source_used": {
+                "type": "string",
+                "enum": SOURCES,
+                "description": "Told, not set: what the trigger is of, which is not the \
+                                source where the channel chosen is off, or there is no \
+                                math trace. `level_v` is of it. Another than it is is \
+                                refused.",
+            },
             "slope": {"type": "string", "enum": names(&TriggerSlope::ALL, Label::label)},
             "mode": {
                 "type": "string",
@@ -1259,8 +1293,8 @@ fn tools() -> Value {
             },
             "level_v": {
                 "type": "number",
-                "description": "The level in volts of the source, at the probe. It has to be \
-                                on the screen at the scale and position of the source.",
+                "description": "The level in volts of the source used, at the probe. It has \
+                                to be on the screen at the scale and position of it.",
             },
             "level_div": {
                 "type": "number",
@@ -1624,6 +1658,49 @@ mod tests {
         // The place on the screen, if that is what is told.
         set(&mut state, &json!({"trigger": {"level_div": 2.5}})).unwrap();
         assert_eq!(state.settings.trigger_level_div, 2.5);
+    }
+
+    #[test]
+    fn source_used() {
+        // What the trigger is of where the source chosen is not there:
+        // the level is of that, and is told so.
+        let mut state = State::default();
+        let told = json!({
+            "ch1": {"volts_per_div": 1},
+            "ch2": {"volts_per_div": 0.1},
+            "trigger": {"source": "ch2", "level_div": 1},
+        });
+        set(&mut state, &told).unwrap();
+        let trigger = &settings_json(&state)["trigger"];
+        assert_eq!(trigger["source"], "ch2");
+        assert_eq!(trigger["source_used"], "ch1");
+        assert_eq!(trigger["level_v"], 1.0);
+        // Taken back as it is told, and it changes nothing.
+        let json = settings_json(&state);
+        let mut again = State::default();
+        set(&mut again, &json).unwrap();
+        assert_eq!(again, state);
+        // One that is not so is refused: it would be taken for set.
+        for used in [json!("ch2"), json!("math"), json!(1)] {
+            let told = json!({"trigger": {"source_used": used}});
+            assert!(set(&mut state.clone(), &told).is_err(), "{used}");
+        }
+        // It is of the settings as they are after all of `set`.
+        let told = json!({"ch2": {"enabled": true}, "trigger": {"source_used": "ch2"}});
+        set(&mut state.clone(), &told).unwrap();
+
+        set(&mut state, &json!({"ch2": {"enabled": true}})).unwrap();
+        let trigger = &settings_json(&state)["trigger"];
+        assert_eq!(trigger["source_used"], "ch2");
+        assert_eq!(trigger["level_v"], 0.1);
+
+        // Math chosen with no math trace.
+        set(&mut state, &json!({"trigger": {"source": "math"}})).unwrap();
+        let trigger = &settings_json(&state)["trigger"];
+        assert_eq!(
+            (&trigger["source"], &trigger["source_used"]),
+            (&json!("math"), &json!("ch1"))
+        );
     }
 
     #[test]

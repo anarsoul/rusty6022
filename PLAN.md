@@ -2004,7 +2004,7 @@ client get what is not so, or takes a core.
 - [x] 2. `device.rs`: `Frame::signals`, the roll begun anew;
       `remote.rs`: the wait. Test: after `Signals` a capture of a level
       has the level, its frame the signals, rolling too.
-- [ ] 3. `remote.rs`: `source_used`, with its tests; `controls.rs`: the
+- [x] 3. `remote.rs`: `source_used`, with its tests; `controls.rs`: the
       source used told. README where it tells the trigger.
 - [ ] 4. CHANGELOG.
 

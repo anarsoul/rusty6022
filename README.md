@@ -205,7 +205,10 @@ is a voltage: it goes along when its channel is moved or scaled.
 
 The trigger source is a channel or, where there is one, the math trace:
 the level is then of the math trace, in its unit, around the centre of
-the screen. `Auto` puts the trigger on a channel.
+the screen. `Auto` puts the trigger on a channel. Where the source chosen
+is not there, a channel that is off or no math trace, the trigger is of
+the other channel, or of channel 1, and an arrow next to the sources tells
+which; the source chosen is kept for when it is there again.
 
 The time bases are from 100 ns to 10 s per division. The device samples at
 30 MS/s at most with one channel and 15 MS/s with two, all that gets
