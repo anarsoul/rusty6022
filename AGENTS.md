@@ -21,8 +21,9 @@ No UI, no threads.
   the four gains; `RATES`, the rates the firmware knows by their byte;
   `SAMPLINGS` and `sampling_for`, the rates in use and how many samples of
   the device make one, as OpenHantek has them; `Sampling::oversampled`, the
-  same rate of the device as fast as it goes, which Hi-res and Peak detect
-  have; the bytes of the calibration output and the coupling.
+  same rate of the device as fast as it goes or is allowed to, which
+  Hi-res and Peak detect have; the bytes of the calibration output and the
+  coupling.
 - `calibration.rs`: `Calibration`, the 80 bytes of the EEPROM decoded, and
   volts from samples.
 - `decimate.rs`: one sample of the many the device takes for it, as
@@ -125,6 +126,10 @@ What it does that is not obvious; the protocol document has the rest.
 - The EEPROM holds the calibration and, in its first eight bytes, what the
   device is to the bus. Nothing here writes to it, and nothing should
   without the user asking for exactly that.
+- At 30 MS/s the ADC is a step higher than at every rate below, at all
+  gains, and the EEPROM has offsets of their own for it: they are of the
+  rate of the ADC, whatever is made of its samples. The factory's may be
+  off by steps.
 - Whether it has the AC modification the device can not tell.
 
 ## Building and checking

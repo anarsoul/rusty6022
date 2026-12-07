@@ -1324,7 +1324,7 @@ mod tests {
                 let raw = pdm_samples(&all, fastest, secs, decimator.raw_for(count));
                 // Back to the steps they were, to within a part of 10^5.
                 let scale = settings.channels[0].scale;
-                let calibration = Calibration::default();
+                let calibration = crate::generator::calibration();
                 let zero = calibration.offset(scale, 0, true);
                 let steps = raw.iter().map(|volts| {
                     (volts * scale.steps_per_volt() * calibration.gain(scale, 0) + zero).round()
@@ -1365,6 +1365,57 @@ mod tests {
     }
 
     #[test]
+    fn level_is_of_no_rate() {
+        // The zero of the device at 30 MS/s is another than below: what
+        // is made of its samples has the one of the rate the ADC is run
+        // at, not of the rate of the samples. A level that does not
+        // change reads the same whatever both are. A step is 0.04 V here.
+        use crate::generator::Waveform;
+        let handle = virtual_scope();
+        handle.send(Command::Signals(
+            [Signal {
+                waveform: Waveform::Sine,
+                amplitude: 0.0,
+                offset: 0.3,
+                ..Signal::default()
+            }; 2],
+        ));
+        let mut settings = Settings::default();
+        let mut high_speed = 0;
+        for both in [false, true] {
+            settings.channels[1].enabled = both;
+            for acquisition in Acquisition::ALL {
+                settings.acquisition = acquisition;
+                for adc_rate in [None, Some(24_000_000)] {
+                    settings.adc_rate = adc_rate;
+                    for secs in [100e-9, 20e-6, 1e-3, 20e-3] {
+                        settings.time_scale = TimeScale::at_least(secs);
+                        let config = settings.config();
+                        high_speed += config.sampling.high_speed() as usize;
+                        handle.acquire(Acquire {
+                            mode: AcquireMode::Single,
+                            config: config.clone(),
+                        });
+                        let events = events(&handle, |events| stopped(events) == 0);
+                        let frame = frames(&events)[0];
+                        assert_eq!(frame.config, config);
+                        assert_eq!(frame.channels.len(), 1 + both as usize);
+                        for (channel, volts) in &frame.channels {
+                            let mean = volts.iter().sum::<f32>() / volts.len() as f32;
+                            assert!(
+                                (mean - 0.3).abs() < 0.01,
+                                "CH{channel} {acquisition:?} {adc_rate:?} {secs} s: {mean} V"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // With one channel alone, and not where 24 MS/s was asked for.
+        assert!(high_speed > 4);
+    }
+
+    #[test]
     fn roll_reads() {
         // 20 kS/s of one channel: two packets in 51 ms.
         assert_eq!(roll_read_bytes(&SAMPLINGS[0], 1), 1024);
@@ -1386,7 +1437,7 @@ mod tests {
             oversampling: 2,
         };
         config.trigger.screen = 5.0;
-        let calibration = Calibration::default();
+        let calibration = crate::generator::calibration();
         let mut roll = Stream::new(&config);
         assert!(roll.fits(&config));
         roll.settling = 4;

@@ -554,6 +554,20 @@ fn convert<'a>(
     }
 }
 
+/// The calibration of the virtual device. As a device has it, the zero at
+/// 30 MS/s is another than below, where its ADC is a step off: on a
+/// DSO-6022BE the bytes of a level that does not change were 1.07 higher
+/// at 30 MS/s than at any rate below, at every gain. What is made of the
+/// samples has to take the zero of the rate the ADC is run at.
+pub fn calibration() -> Calibration {
+    let mut eeprom = [0xff; rusty6022_lib::calibration::LENGTH];
+    for at in 0..16 {
+        // Channel 1 a step higher, channel 2 a step lower.
+        eeprom[16 + at] = if at % 2 == 0 { 129 } else { 127 };
+    }
+    Calibration::from_eeprom(&eeprom)
+}
+
 /// The virtual device.
 pub struct Generator {
     scales: [Scale; 2],
@@ -581,7 +595,7 @@ impl Generator {
             dc: [true; 2],
             cal_frequency: 1000,
             signals,
-            calibration: Calibration::default(),
+            calibration: calibration(),
             epoch: Instant::now(),
             started: None,
             given: 0,

@@ -231,7 +231,8 @@ The firmware has no rate below 20 kS/s. Slow effective rates are produced on the
 The ADC has no filter before it: the slower it is run, the more of the signal is above half its rate and
 shows as something slower, in the averaged samples too. Any rate that is the effective one by a whole number
 makes it as well; rusty6022 runs the ADC at 30 MS/s, or 15 MS/s with two channels, where the samples are made
-of all of them (`Sampling::oversampled`), and by this table where one is taken of them.
+of all of them (`Sampling::oversampled`), or at a slower one that is chosen, and by this table where one is
+taken of them.
 OpenHantek table (effective rate, rate ID, oversampling):
 
 | Effective | ID  | Avg | Effective | ID | Avg | Effective | ID | Avg |
@@ -316,6 +317,12 @@ Encoding for writing: offset valid only for `96 < offset < 140`: `raw = round(of
 Difference between the two reference implementations when the fine byte is unset (factory state):
 OpenHantek then ignores the raw offset too and uses 128.0; the python library uses the factory raw byte alone.
 Using the raw byte alone is the more useful behaviour for a new implementation.
+
+Measured on a DSO-6022BE (2026-12-07): the mean byte of a level that does not change is the same at every
+rate from 100 kS/s to 24 MS/s and 1.07 higher at 30 MS/s, at all four gains. The high speed offsets are of
+the rate of the ADC, whatever is made of its samples. The factory values of that device were 132 (low) and
+130 (high) for channel 1 at every scale: two lower where the ADC is one higher, so its levels at 30 MS/s
+read three steps more than below. A pin driven low read 0.03 V with the low speed offsets.
 
 Since only 4 hardware gains exist, the three x10 steps (20/50/100 mV) and the three x1 steps (1/2/5 V) normally
 carry the same values.

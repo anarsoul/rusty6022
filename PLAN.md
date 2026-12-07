@@ -1738,3 +1738,114 @@ Not done:
   worker reads a block of any length, not a multiple of 1024.
 - `HI_RES_BLOCK_MOST` holds nothing back, and is of Peak detect as well.
 - CHANGELOG: an empty line after the entry of `Hi-res` under `Changed`.
+
+## The zero at 30 MS/s, and the rate of the ADC chosen
+
+Of what was measured of a clock's sound pins (a stream of bits at 4 and
+8 Mbit/s, x10, 1 V a division), two things were the scope's: every level
+0.14 V higher than the day before, and noise in the sound that is the
+stream's near 30 MHz.
+
+### The zero
+
+Measured on the DSO-6022BE, the probe on a pin at rest (3.6 V), 1 M
+samples of channel 1 at each rate, twice, the mean of the bytes:
+
+| gain | 100 kS/s to 24 MS/s | 30 MS/s |
+|---|---|---|
+| x10 | 222.38 to 222.54 | 223.50, 223.52 |
+| x5 | 177.82 to 177.95 | 178.95, 178.96 |
+| x2 | 149.83 to 149.97 | 150.99, 150.99 |
+| x1 | 141.00 | 142.05, 142.06 |
+
+The ADC is a step higher at 30 MS/s and nowhere else, whatever the gain:
+the offsets for it are of the rate of the ADC, as a6e03f0 has it. The
+EEPROM of this device, written by the factory alone, has the zero of
+channel 1 at 132 below 30 MS/s and at 130 there, at every scale: two
+lower where the ADC is one higher. So 30 MS/s reads 3.1 steps more than
+the rates below, 12 mV at the input at x10, 0.12 V through the probe:
+what was seen. Which of the two is off the samples do not tell; a pin
+that is driven low read 0.03 V with the offsets below 30 MS/s and 0.16 V
+with those of it, so it is those of 30 MS/s, by three steps.
+
+Nothing in the program is wrong there, and nothing writes the EEPROM.
+Not done, to be decided by the user: a zero of the program's own, found
+with the inputs shorted and kept in `gui.conf` (as the `ini` of
+OpenHantek), or the calibration of OpenHantek, which writes the EEPROM.
+Until then a rate of the ADC below 30 MS/s has the offsets that are
+right on this device.
+
+- [x] 1. The virtual device has a calibration with the zero at 30 MS/s
+      apart from the one below, as a device has: that the worker takes
+      the one of the rate of the ADC has a test then. Test: a level that
+      does not change reads the same in Sample and in Hi-res, with one
+      channel and two, at time bases of both.
+
+### The rate of the ADC
+
+At 30 MS/s what the signal has within 20 kHz of 30 MHz is in the sound.
+For a stream of bits at 4 Mbit/s that is 7.5 times its rate, between its
+images, where its shaped noise is most. At a rate of the ADC that is the
+rate of the bits by a whole number, 24 or 16 MS/s, it is what the stream
+has next to a multiple of its rate: as little as next to 0 Hz, and less
+by the null of the bits' own shape there.
+
+- `Settings::adc_rate`: `None`, as fast as it goes, or the most the ADC
+  is to sample at with Hi-res and Peak detect. The rate it has is the
+  fastest of the device that is no more than that, gets through USB with
+  the channels there are, and is the rate of the samples by a whole
+  number; never slower than Sample has it. So 24 MS/s is 24 MS/s where
+  the time base allows (not at 5 MS/s, nor with two channels: 12 MS/s
+  there if chosen), and the header and `get_state` tell what it is.
+- The choice: `Max` and the rates of the device from 24 MS/s down to
+  1 MS/s. `ADC` in the controls, below `Filter`, disabled with Sample;
+  `adc_rate_hz` of `set`, `"max"` or one of them; `adc_rate` in
+  `gui.conf`.
+
+- [x] 2. Lib: `Sampling::oversampled` takes the fastest rate allowed in
+      place of the channels. Tests.
+- [x] 3. GUI: the setting, the control, `gui.conf`, the MCP server, with
+      their tests. README, CHANGELOG, the protocol document, the skill.
+- [x] 4. Tried on the device, through the MCP server under Xvfb: below.
+      Not with `--virtual`, which the tests have.
+
+The test of 1 fails with the zero taken by the rate of the samples:
+0.339 V for 0.3 V.
+
+On the DSO-6022BE, GPIO5 of the clock (open drain, 4 Mbit/s), x10, 1 V a
+division, Hi-res of order 3, 200 kS/s, three captures of 10 000 samples
+each; harmonics 2 to 10 fitted, the noise what is left from 20 Hz to
+20 kHz:
+
+| ADC | at rest | middle of the sine | 2nd | 3rd | 4th | 5th | THD | noise, sine | noise, rest |
+|---|---|---|---|---|---|---|---|---|---|
+| 30 MS/s | 3.737 V | 2.334 V | -49.5 dBc | -58 to -59 | -67 to -76 | -63 to -64 | 0.36 % | 1.8 mV | 2.1 mV |
+| 24 MS/s | 3.613 V | 2.205 V | -57 | -82 to -91 | -69 to -71 | -73 to -81 | 0.15 % | 2.2 to 2.3 mV | 1.9 mV |
+| 16 MS/s | 3.613 V | 2.206 V | -56 to -57 | -71 to -83 | -71 to -76 | -70 to -76 | 0.15 to 0.17 % | 3.4 to 3.6 mV | 1.7 to 2.0 mV |
+
+The spectrum of the program has the same: the second at -49.5 dBc, the
+third at -58 and the fifth at -62 at 30 MS/s; the second at -57 and none
+of the odd ones at 24 and 16 MS/s. Sample at 10 MS/s reads 3.64 V at
+rest.
+
+- The level is as said: 0.12 V less below 30 MS/s.
+- The noise of this pin is not less at 24 or 16 MS/s. At 30 MS/s it is
+  what the scope has with nothing playing; under the sine it grows as
+  the ADC gets slower, by more than the fewer samples would make it.
+  The pin that had 4 to 9 mV at 30 MS/s, GPIO20 at 8 Mbit/s, was not
+  measured: the probe was not on it.
+- The harmonics are of the rate of the ADC: at 30 MS/s the second is
+  7 dB more and the third and the fifth are there, which they are not
+  at 24 and 16 MS/s, alike in both. So a part of what 30 MS/s shows of
+  a stream of bits is the scope's: the ADC at 30 MS/s is not as below,
+  its zero tells as much, and samples of a stream that goes from rail to
+  rail between them may be told wrong by what the one before was. Not
+  known which; an analogue low-pass before the probe would tell. README
+  has that 30 MS/s is to be compared with 24 MS/s.
+
+Not done:
+
+- The zero of the program's own, above.
+- GPIO20 at 8 Mbit/s at the three rates.
+- Whether `Max` should be 24 MS/s where a stream of bits is measured, or
+  at all: one device and one signal do not tell.
