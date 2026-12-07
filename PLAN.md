@@ -2164,7 +2164,69 @@ as it was. The bits the header tells stay as they are: a guess, ~.
       THD as set; the fifth of a sine made into samples by the
       `Decimator`, near 0.3 of the rate, set right, and beyond the limit
       told as left out. README, CHANGELOG, the skill.
-- [ ] 5. Through the MCP server with `--virtual` under Xvfb: 1 kHz at
+- [x] 5. Through the MCP server with `--virtual` under Xvfb: 1 kHz at
       200 ms a division, its Vpp with and without `Flat`, the warning.
       On the device, if it is at hand: the same, of the calibration
       output.
+
+The warning that aliasing is likely is of any sine above a sixth of the
+rate, and `Flat` is flat up to 0.27 of it: with `Flat` the droop alone
+would never be told in the header. Where both are, the header has both,
+`Aliasing likely: Fs/2 2.500 kHz · CH1 -0.3 dB`, and its hover what each
+is. Without `Flat`, from 0.05 to a sixth of the rate, the droop is told
+alone: `CH1 600.0 Hz reads 0.6 dB low`.
+
+With `--virtual --mcp` under Xvfb, a fresh `gui.conf`: 24 MS/s and `Flat`
+as it comes. A sine of 2 V peak to peak, 0.7071 V AC RMS, at 200 ms a
+division, 5 kS/s:
+
+| | AC RMS, `Flat` | `droop_db` | AC RMS, without | `droop_db` |
+|---|---|---|---|---|
+| 1 kHz, 0.2 of the rate | 0.7084 V | -0.02, flat | 0.5788 V | 1.74 |
+| 1.5 kHz, 0.3 of the rate | 0.6847 V | 0.28 | 0.4472 V | 3.98 |
+| 600 Hz, 0.12 of the rate | | | 0.6583 V | 0.62 |
+
+Each reads low by what `droop_db` says, to 0.01 dB. Vpp reads less than
+AC RMS has it: of five samples to a period the peaks are not among them.
+`thd_harmonics_left_out` is 8 at 1 kHz, all but the second at half the
+rate or above.
+
+On the DSO-6022BE, CH1 x10 on the sound pin of the clock playing a sine
+of 1 kHz, through the MCP server under Xvfb, two captures at each:
+
+| time base | rate | AC RMS | THD | THD+N |
+|---|---|---|---|---|
+| 1 ms | 1 MS/s | 0.808 to 0.811 V | 0.22 to 0.28 % | 39 to 40 % |
+| 10 ms | 100 kS/s | 0.752 V | 0.26 % | 0.6 % |
+| 20 ms | 50 kS/s | 0.752 V | 0.25 % | 0.4 % |
+| 50 ms | 20 kS/s | 0.752 V | 0.25 % | 0.37 % |
+| 200 ms, `Flat` | 5 kS/s | 0.754 V | 0.24 % | 0.5 to 0.6 % |
+| 200 ms, without | 5 kS/s | 0.616 V | 0.25 % | |
+
+At 200 ms a division `Flat` reads the sine as from 10 to 50 ms, 0.02 dB
+more, and without it 1.74 dB less, as told. At 1 ms the noise of the
+stream of bits up to 500 kHz is in the AC RMS. Not of the calibration
+output: the sine was at hand, and a square has harmonics that fold.
+
+### After the review
+
+What a review of the commits found, before they are pushed:
+
+- [x] The droop in the header is kept for `TOLD_CAPTURES` captures after
+      the one it was found in, as `Aliasing likely` and `Clipped` are:
+      the period is not found in every capture of a signal near the
+      limit, or of noise, and the header is not to change with each.
+- [x] It is not told of a channel that was switched off since.
+- [x] An edge overshoots by up to 7 %, not 6: 6.2 to 6.4 % of orders 3
+      and 4, 6.6 to 7.2 % of order 2, of a step at every place between
+      two samples, ratios 4, 24 and 500.
+- [x] `droop_db` of nothing taken off is 0, not -0: it is in the JSON of
+      `get_measurements`.
+- [x] The comment of `thd_of_harmonics_near_the_limit`: the third, at 0.3
+      of the rate, reads 3.5 dB less than the fundamental without
+      `Flat`, not 2.7.
+- [x] README: the lines of `ADC` and `THD` as long as the others.
+- [x] Lib: an order that is none of `CIC_ORDERS` is the nearest of them
+      for `response`, `flat_up_to` and `Flat` as it is for the filter.
+      It was so already, the review had it wrong: both now take it from
+      `clamped`, and a test holds it.
