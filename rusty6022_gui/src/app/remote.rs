@@ -420,11 +420,14 @@ impl App {
             Wait::Single => self.mode == AcquireMode::Stop,
             Wait::Auto => !self.auto.running(),
             Wait::Capture(after) => {
+                let settings = &self.prefs.settings;
                 let came = self.captures > *after
-                    && self
-                        .frame
-                        .as_ref()
-                        .is_some_and(|frame| frame.config == self.prefs.settings.config());
+                    && self.frame.as_ref().is_some_and(|frame| {
+                        frame.config == settings.config()
+                            && frame
+                                .signals
+                                .is_none_or(|signals| signals == settings.signals)
+                    });
                 // The capture first: with the trigger mode Single it and
                 // the stop after it are taken in one draw.
                 if !came && self.mode == AcquireMode::Stop {

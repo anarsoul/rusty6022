@@ -2001,7 +2001,7 @@ client get what is not so, or takes a core.
 
 - [x] 1. `mcp.rs`: the wait after an error of `accept`. Tried under
       `prlimit` with the descriptors used up: the CPU of the thread.
-- [ ] 2. `device.rs`: `Frame::signals`, the roll begun anew;
+- [x] 2. `device.rs`: `Frame::signals`, the roll begun anew;
       `remote.rs`: the wait. Test: after `Signals` a capture of a level
       has the level, its frame the signals, rolling too.
 - [ ] 3. `remote.rs`: `source_used`, with its tests; `controls.rs`: the
@@ -2012,3 +2012,10 @@ With `--virtual --mcp` under Xvfb, the limit of descriptors put at five
 more than it had, 40 connections that send nothing: the thread that
 accepts took 3.01 s of CPU in 3 s before, none after, and the log has
 the error once for each time it began to fail.
+
+Of 2, without the screen that rolls begun anew the test fails: 0.2 V off,
+the level before. Through the MCP server under Xvfb, `set` of the
+amplitude of the sine of channel 1 and `wait_for_capture` at once, six
+times at 1 ms and at 200 ms a division: the Vpp after each is of the
+amplitude just set, at 200 ms three quarters of it, which Hi-res takes
+of 1 kHz there.

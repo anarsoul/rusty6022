@@ -1150,6 +1150,7 @@ mod tests {
             extremes: Vec::new(),
             triggered: true,
             clipped: [false; 2],
+            signals: None,
         };
         (frame, settings)
     }

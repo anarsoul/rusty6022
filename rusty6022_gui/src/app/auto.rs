@@ -229,6 +229,7 @@ mod tests {
                 trigger_at: (BLOCK_SAMPLES / 2) as f32,
                 triggered: true,
                 clipped: [false; 2],
+                signals: None,
             };
             let traces = screen::decode(&frame, settings);
             set |= auto.step(settings, &frame, &traces);

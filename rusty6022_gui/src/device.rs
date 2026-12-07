@@ -177,6 +177,9 @@ pub struct Frame {
     /// Whether the samples of each channel reached an end of what the ADC
     /// can tell: the signal is beyond.
     pub clipped: [bool; 2],
+    /// What the virtual device made the samples of. The signals are not
+    /// of the config: a capture of the config may be of others still.
+    pub signals: Option<[Signal; 2]>,
 }
 
 /// What a bug report needs to know of the device.
@@ -757,9 +760,15 @@ impl Worker {
             Command::Connect => self.connect(),
             Command::ConnectVirtual => self.connect_virtual(),
             Command::Signals(signals) => {
+                let others = self.signals != signals;
                 self.signals = signals;
-                if let Some(Scope::Virtual(generator)) = &mut self.device {
+                if let Some(Scope::Virtual(generator)) = &mut self.device
+                    && others
+                {
                     generator.set_signals(signals);
+                    // The screen that rolls would have both: it is begun
+                    // anew, as with another config.
+                    self.roll = None;
                 }
             }
             Command::Zeros(zeros) => {
@@ -1030,6 +1039,11 @@ impl Worker {
         Ok(())
     }
 
+    /// The signals the samples are made of, if they are made.
+    fn made_of(&self) -> Option<[Signal; 2]> {
+        matches!(self.device, Some(Scope::Virtual(_))).then_some(self.signals)
+    }
+
     fn capture(&mut self) -> Result<(), Error> {
         let Some(acquire) = self.acquire.clone() else {
             return Ok(());
@@ -1052,6 +1066,7 @@ impl Worker {
             return Ok(());
         }
         self.set_up()?;
+        let signals = self.made_of();
         let Some(device) = &mut self.device else {
             return Ok(());
         };
@@ -1145,6 +1160,7 @@ impl Worker {
             trigger_at: found.unwrap_or(((BLOCK_SAMPLES - screen) / 2) as f32 + trigger.before),
             triggered: found.is_some(),
             clipped,
+            signals,
         };
         for (channel, volts) in [first, second].into_iter().enumerate() {
             if !config.enabled[channel] {
@@ -1170,6 +1186,7 @@ impl Worker {
     /// what is sent is the last screen of them, after every read.
     fn capture_roll(&mut self, acquire: &Acquire) -> Result<(), Error> {
         let told = self.set_up()?;
+        let signals = self.made_of();
         let Some(device) = &mut self.device else {
             return Ok(());
         };
@@ -1223,6 +1240,7 @@ impl Worker {
             trigger_at: 0.0,
             triggered: false,
             clipped,
+            signals,
         };
         // A single capture is a screen of them.
         if full {
@@ -1590,6 +1608,87 @@ mod tests {
                 ..Signal::default()
             }; 2],
         )
+    }
+
+    #[test]
+    fn frames_tell_their_signals() {
+        // What waits for a capture of the signals as they are now knows
+        // it by them: a frame that has them is of them alone, a block and
+        // the samples that roll alike.
+        let (Command::Signals(low), Command::Signals(high)) = (level(0.1), level(0.3)) else {
+            unreachable!()
+        };
+        let handle = virtual_scope();
+        let mut settings = Settings::default();
+        for secs in [1e-3, 0.1] {
+            settings.time_scale = TimeScale::at_least(secs);
+            let config = settings.config();
+            assert_eq!(config.roll, secs >= 0.1);
+            handle.send(Command::Signals(low));
+            handle.acquire(Acquire {
+                mode: AcquireMode::Run,
+                config,
+            });
+            let before = events(&handle, |events| {
+                !frames(events)
+                    .iter()
+                    .any(|frame| frame.signals == Some(low))
+            });
+            assert!(!frames(&before).is_empty());
+            handle.send(Command::Signals(high));
+            let after = events(&handle, |events| {
+                !frames(events)
+                    .iter()
+                    .any(|frame| frame.signals == Some(high))
+            });
+            for frame in frames(&after) {
+                let is = if frame.signals == Some(high) {
+                    0.3
+                } else {
+                    0.1
+                };
+                let (_, volts) = &frame.channels[0];
+                let off = volts
+                    .iter()
+                    .map(|volts| (volts - is).abs())
+                    .fold(0.0, f32::max);
+                assert!(off < 0.05, "{secs} s/div, {is} V: {off} V off");
+            }
+            assert!(
+                frames(&after)
+                    .iter()
+                    .any(|frame| frame.signals == Some(high))
+            );
+        }
+    }
+
+    #[test]
+    fn same_signals_keep_the_roll() {
+        // The window sends the signals it has once it is connected, those
+        // the worker has already too: the samples that roll go on then,
+        // and each frame has as many as the one before or more.
+        let Command::Signals(low) = level(0.1) else {
+            unreachable!()
+        };
+        let handle = virtual_scope();
+        let settings = Settings {
+            time_scale: TimeScale::at_least(0.1),
+            ..Settings::default()
+        };
+        handle.send(Command::Signals(low));
+        handle.acquire(Acquire {
+            mode: AcquireMode::Run,
+            config: settings.config(),
+        });
+        let mut all = events(&handle, |events| frames(events).len() < 5);
+        handle.send(Command::Signals(low));
+        all.extend(events(&handle, |events| frames(events).len() < 5));
+        let counts: Vec<usize> = frames(&all)
+            .iter()
+            .map(|frame| frame.channels[0].1.len())
+            .collect();
+        assert!(counts.len() >= 10, "{counts:?}");
+        assert!(counts.is_sorted(), "{counts:?}");
     }
 
     /// The mean of channel 1 of a single capture, in volts.

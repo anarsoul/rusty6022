@@ -157,6 +157,7 @@ mod tests {
             extremes: Vec::new(),
             triggered: true,
             clipped: [false; 2],
+            signals: None,
         };
         let traces = decode(&frame, &settings);
         let text = csv(&traces, &settings, None);
