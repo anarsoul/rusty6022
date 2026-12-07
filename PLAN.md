@@ -1432,7 +1432,8 @@ Not done:
   the wait could count the captures from the draw that sent them.
 - `screenshot` takes an `area` that is no string for `screen`;
   `get_state`, `disconnect` and `get_measurements` take arguments they
-  have none of.
+  have none of. The first is set right since: an `area` that is neither
+  `screen` nor `window` is refused.
 - The thread that accepts does not pause after an error of `accept`:
   with no descriptors left it takes a core.
 
@@ -1734,6 +1735,7 @@ Not done:
   `math` with no math trace, has the volts of channel 1. The window shows
   the same: `Math` chosen and disabled.
 - `timeout_s` is looked at of every tool, of those that have none too.
+  Set right since: the tools that have none refuse it.
 - `protocol::gross_samples` is of `examples/probe.rs` alone now: the
   worker reads a block of any length, not a multiple of 1024.
 - `HI_RES_BLOCK_MOST` holds nothing back, and is of Peak detect as well.
@@ -1970,3 +1972,38 @@ being found", and the zeros are kept and told after it; 300 ms after, the
 virtual device was done already and they were forgotten, as asked. 2 is
 not tried: the virtual device has a serial number, and every device with
 the firmware of Ho-Ro has one.
+
+## Small things of the MCP server, and the CHANGELOG
+
+Of what was left not done above, by how much it matters: what makes a
+client get what is not so, or takes a core.
+
+- The thread that accepts goes on at once after an error of `accept`:
+  with no descriptors left, `EMFILE`, it fails again at once and takes a
+  core until a client is done. It waits 100 ms after an error, and the
+  log has the error once, not each time, until a client is accepted.
+- `wait_for_capture` after `set` of a signal of the virtual device may
+  answer with a capture of the signal as it was: the wait is for a frame
+  of the config shown, and the signals are not of the config. A `Frame`
+  of the virtual device has the signals it was made of, and the wait is
+  for one of the signals shown. The generator makes the bytes as they are
+  read, so a block read after the signals were taken is of them alone;
+  the samples that roll are not, and are begun anew when the signals
+  change, as with a change of the config.
+- `trigger.source` of the settings as JSON is the source as chosen, and
+  `level_v` is of what the trigger is of. The settings get
+  `trigger.source_used`, what it is of, which `level_v` is of; `set`
+  takes it back and does nothing with it, as the settings are taken back
+  whole. The window says it too, next to the sources, where it is not the
+  one chosen.
+- CHANGELOG: the empty line in the list under `Changed`, and the line
+  longer than the others in the entry of `Hi-res`.
+
+- [ ] 1. `mcp.rs`: the wait after an error of `accept`. Tried under
+      `prlimit` with the descriptors used up: the CPU of the thread.
+- [ ] 2. `device.rs`: `Frame::signals`, the roll begun anew;
+      `remote.rs`: the wait. Test: after `Signals` a capture of a level
+      has the level, its frame the signals, rolling too.
+- [ ] 3. `remote.rs`: `source_used`, with its tests; `controls.rs`: the
+      source used told. README where it tells the trigger.
+- [ ] 4. CHANGELOG.
