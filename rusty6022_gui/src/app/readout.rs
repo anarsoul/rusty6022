@@ -236,6 +236,7 @@ impl App {
                             config.acquisition,
                             config.order,
                             config.sampling.oversampling as usize,
+                            false,
                             frequency,
                         )
                     })

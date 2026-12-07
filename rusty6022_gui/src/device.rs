@@ -488,7 +488,7 @@ impl Stream {
             settling: protocol::SETTLE_BYTES.div_ceil(channels) * channels,
             rest: Vec::new(),
             decimators: (0..channels)
-                .map(|_| Decimator::new(config.acquisition, config.order, ratio))
+                .map(|_| Decimator::new(config.acquisition, config.order, ratio, false))
                 .collect(),
             volts: Default::default(),
             count: 0,
@@ -1505,7 +1505,8 @@ mod tests {
                 let fastest = all.sampling();
                 assert_eq!((fastest.raw_rate(), fastest.oversampling), (30_000_000, 1));
                 let ratio = sampling.oversampling as usize;
-                let decimator = Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio);
+                let decimator =
+                    Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio, false);
                 let raw = pdm_samples(&all, fastest, secs, decimator.raw_for(count));
                 // Back to the steps they were, to within a part of 10^5.
                 let scale = settings.channels[0].scale;
@@ -1516,7 +1517,7 @@ mod tests {
                         as u8
                 });
                 let mut out = Decimated::default();
-                Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio)
+                Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio, false)
                     .push(steps, &mut out);
                 out.samples
                     .iter()

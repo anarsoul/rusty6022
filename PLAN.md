@@ -2149,7 +2149,7 @@ as it was. The bits the header tells stay as they are: a guess, ~.
 - [x] 1. GUI: `adc_rate` 24 MS/s as it comes, the label of `Max`, the
       schema; tests that meant `Max` say so. README, CHANGELOG, the
       skill.
-- [ ] 2. Lib: the FIR, `response` and `flat_up_to` with it, the delay.
+- [x] 2. Lib: the FIR, `response` and `flat_up_to` with it, the delay.
       Tests: sines at 0.02, 0.1, 0.2, 0.25 and 0.3 of the rate, orders 2
       to 4, ratios 4, 50 and 500: within 0.1 dB up to a quarter with it,
       and as `cic_response` has it, within 0.05 dB, without; beyond the

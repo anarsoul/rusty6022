@@ -29,7 +29,9 @@ No UI, no threads.
   in place of the offsets of the EEPROM.
 - `decimate.rs`: one sample of the many the device takes for it, as
   `Acquire` has it: the first, a CIC filter, or the mean with the least and
-  the most. It takes the samples as they are read, with no seams.
+  the most. It takes the samples as they are read, with no seams. `Flat`,
+  after the filter of Hi-res, gives back what it takes off below a quarter
+  of the rate; `response` and `flat_up_to` tell what is let through.
 - `trigger.rs`: finding the trigger in the samples.
 - `device.rs`: `Hantek6022`. `open` finds the device, uploads the firmware
   if it has none or an older one, waits for it to come back and reads the

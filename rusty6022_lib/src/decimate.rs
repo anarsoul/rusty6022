@@ -89,20 +89,141 @@ pub fn cic_response(order: u8, ratio: usize, frequency: f64) -> f64 {
         .powi(order as i32)
 }
 
-/// How much of a sine at `frequency`, as a part of the rate of the samples,
-/// comes through to the samples `acquisition` makes of `ratio` of the
-/// device each: what the filter of Hi-res leaves of it, or the mean, which
-/// Peak detect shows and Hi-res takes below the least for the filter.
-pub fn response(acquisition: Acquisition, order: u8, ratio: usize, frequency: f64) -> f64 {
+/// What the filter of Hi-res, or the mean, leaves of a sine at `frequency`,
+/// as a part of the rate of the samples: see [`response`], which has
+/// [`Flat`] as well.
+fn made_response(acquisition: Acquisition, order: u8, ratio: usize, frequency: f64) -> f64 {
     if acquisition == Acquisition::Sample || ratio <= 1 {
         return 1.0;
     }
     let order = if acquisition == Acquisition::HiRes && filters(ratio) {
-        order.clamp(*CIC_ORDERS.start(), *CIC_ORDERS.end())
+        clamped(order)
     } else {
         1
     };
     cic_response(order, ratio, frequency / ratio as f64)
+}
+
+/// The order the filter of Hi-res has where `order` is asked for: one of
+/// [`CIC_ORDERS`]. What tells of the filter tells of that one.
+fn clamped(order: u8) -> u8 {
+    order.clamp(*CIC_ORDERS.start(), *CIC_ORDERS.end())
+}
+
+/// How much of a sine at `frequency`, as a part of the rate of the samples,
+/// comes through to the samples `acquisition` makes of `ratio` of the
+/// device each: what the filter of Hi-res leaves of it, or the mean, which
+/// Peak detect shows and Hi-res takes below the least for the filter; and
+/// with `flat`, of Hi-res, what [`Flat`] makes of that.
+pub fn response(
+    acquisition: Acquisition,
+    order: u8,
+    ratio: usize,
+    flat: bool,
+    frequency: f64,
+) -> f64 {
+    let made = made_response(acquisition, order, ratio, frequency);
+    match Flat::of(acquisition, order, ratio, flat) {
+        Some(flat) => made * flat.response(frequency).abs(),
+        None => made,
+    }
+}
+
+/// Up to what part of the rate of the samples [`response`] is within
+/// [`FLAT_DB`] of all there is: half the rate where nothing is taken off.
+pub fn flat_up_to(acquisition: Acquisition, order: u8, ratio: usize, flat: bool) -> f64 {
+    const STEPS: usize = 1000;
+    let corrected = Flat::of(acquisition, order, ratio, flat);
+    let least = 10f64.powf(-FLAT_DB / 20.0);
+    (1..=STEPS)
+        .map(|step| 0.5 * step as f64 / STEPS as f64)
+        .find(|&frequency| {
+            let made = made_response(acquisition, order, ratio, frequency);
+            let response = corrected.map_or(made, |flat| made * flat.response(frequency).abs());
+            response < least || response > 1.0 / least
+        })
+        .map_or(0.5, |beyond| beyond - 0.5 / STEPS as f64)
+}
+
+/// How far from all of it a sine may read for the samples to be flat.
+pub const FLAT_DB: f64 = 0.1;
+
+/// The samples [`Flat`] takes either side of the one it makes.
+const FLAT_REACH: usize = 2;
+
+/// Up to what part of the rate of the samples [`Flat`] is fitted.
+const FLAT_FITTED: f64 = 0.25;
+
+/// A filter after that of Hi-res, at the rate of the samples, that gives
+/// back what that one takes off below a quarter of the rate: of order 3,
+/// 1.7 dB at a fifth of it. Five samples, alike either side of the middle
+/// one, so that a sample is of the same time whatever its frequency.
+///
+/// What it costs: more of what is near half the rate, of what folds in
+/// there too, 6 dB of order 3 at half of it; the noise 1.27 times as
+/// much; and an edge overshoots by up to 7 %. So it is a choice.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flat {
+    /// Of the samples one and two away from the middle, each side; that
+    /// of the middle one is what makes them all add up to one.
+    taps: [f64; FLAT_REACH],
+}
+
+impl Flat {
+    /// The one fitted, by least squares, to what Hi-res of `order` has at
+    /// `ratio`, the filter or the mean; `None` where there is nothing
+    /// taken off, or `flat` is not asked for, or not of Hi-res.
+    pub fn of(acquisition: Acquisition, order: u8, ratio: usize, flat: bool) -> Option<Self> {
+        if !flat || acquisition != Acquisition::HiRes || ratio <= 1 {
+            return None;
+        }
+        // The middle tap is 1 - 2 (a + b): with what is left at the middle
+        // and the differences of each pair to it, a level passes as it is.
+        // H(f) = 1 + a d1(f) + b d2(f), dk(f) = 2 cos(2π k f) - 2. H(f) R(f)
+        // is to be one: two unknowns, from the normal equations.
+        const POINTS: usize = 64;
+        let (mut normal, mut right) = ([[0.0f64; 2]; 2], [0.0f64; 2]);
+        for point in 0..=POINTS {
+            let frequency = FLAT_FITTED * point as f64 / POINTS as f64;
+            let made = made_response(acquisition, order, ratio, frequency);
+            let basis = [1, 2]
+                .map(|k| made * (2.0 * (std::f64::consts::TAU * k as f64 * frequency).cos() - 2.0));
+            for row in 0..2 {
+                for col in 0..2 {
+                    normal[row][col] += basis[row] * basis[col];
+                }
+                right[row] += basis[row] * (1.0 - made);
+            }
+        }
+        let det = normal[0][0] * normal[1][1] - normal[0][1] * normal[1][0];
+        let a = (right[0] * normal[1][1] - right[1] * normal[0][1]) / det;
+        let b = (normal[0][0] * right[1] - normal[1][0] * right[0]) / det;
+        Some(Self { taps: [a, b] })
+    }
+
+    /// What it makes of a sine at `frequency`, as a part of the rate.
+    pub fn response(&self, frequency: f64) -> f64 {
+        self.taps
+            .iter()
+            .zip(1..)
+            .map(|(tap, k)| {
+                tap * (2.0 * (std::f64::consts::TAU * k as f64 * frequency).cos() - 2.0)
+            })
+            .sum::<f64>()
+            + 1.0
+    }
+
+    /// The sample in the middle of `around`, the two before it and the
+    /// two after.
+    fn apply(&self, around: &[f32; 2 * FLAT_REACH + 1]) -> f32 {
+        let middle = around[FLAT_REACH];
+        let mut value = middle as f64;
+        for (k, tap) in self.taps.iter().enumerate() {
+            let apart = around[FLAT_REACH - 1 - k] + around[FLAT_REACH + 1 + k] - 2.0 * middle;
+            value += tap * apart as f64;
+        }
+        value as f32
+    }
 }
 
 /// By how many dB at least the filter of `order` holds down what is above
@@ -149,6 +270,12 @@ pub struct Decimator {
     ratio: usize,
     order: usize,
     cic: Option<Cic>,
+    flat: Option<Flat>,
+    /// The last samples, the one [`Flat`] makes in their middle: those it
+    /// came after first, those it is made of after.
+    around: [f32; 2 * FLAT_REACH + 1],
+    /// How many of them came, up to all of them.
+    filled: usize,
     /// Samples still to drop: the first ones of the filter are of fewer
     /// samples of the device than the others, as if there had been zeros
     /// before.
@@ -163,8 +290,10 @@ pub struct Decimator {
 }
 
 impl Decimator {
-    pub fn new(acquisition: Acquisition, order: u8, ratio: usize) -> Self {
-        let order = order.clamp(*CIC_ORDERS.start(), *CIC_ORDERS.end()) as usize;
+    /// With `flat`, Hi-res has [`Flat`] after its filter.
+    pub fn new(acquisition: Acquisition, order: u8, ratio: usize, flat: bool) -> Self {
+        let flat = Flat::of(acquisition, order, ratio, flat);
+        let order = clamped(order) as usize;
         let cic =
             (acquisition != Acquisition::Sample && filters(ratio)).then(|| Cic::new(order, ratio));
         Self {
@@ -173,6 +302,9 @@ impl Decimator {
             order,
             skip: if cic.is_some() { order - 1 } else { 0 },
             cic,
+            flat,
+            around: [0.0; 2 * FLAT_REACH + 1],
+            filled: 0,
             phase: 0,
             first: 0,
             sum: 0,
@@ -184,7 +316,17 @@ impl Decimator {
 
     /// How many samples of the device make `samples`.
     pub fn raw_for(&self, samples: usize) -> usize {
-        (samples + self.skip) * self.ratio
+        (samples + self.skip + self.flat_extra()) * self.ratio
+    }
+
+    /// The samples of the filter that [`Flat`] makes none of: those either
+    /// side of the first and the last.
+    fn flat_extra(&self) -> usize {
+        if self.flat.is_some() {
+            2 * FLAT_REACH
+        } else {
+            0
+        }
     }
 
     /// Whether any sample that counted since this was asked last is at an
@@ -228,7 +370,9 @@ impl Decimator {
             }
             _ => dropped * ratio + (ratio - 1.0) / 2.0,
         };
-        first + index * ratio
+        // Flat makes each of the middle of five: the first is of the third.
+        let flat = (self.flat_extra() / 2) as f32;
+        first + (index + flat) * ratio
     }
 
     pub fn push(&mut self, mut raw: impl Iterator<Item = u8>, out: &mut Decimated) {
@@ -310,7 +454,20 @@ impl Decimator {
             let mean = sum as f32 / self.ratio as f32;
             match self.acquisition {
                 Acquisition::Sample => out.samples.push(self.first as f32),
-                Acquisition::HiRes => out.samples.push(filtered.unwrap_or(mean)),
+                Acquisition::HiRes => {
+                    let sample = filtered.unwrap_or(mean);
+                    match &self.flat {
+                        Some(flat) => {
+                            self.around.copy_within(1.., 0);
+                            *self.around.last_mut().unwrap() = sample;
+                            self.filled = (self.filled + 1).min(self.around.len());
+                            if self.filled == self.around.len() {
+                                out.samples.push(flat.apply(&self.around));
+                            }
+                        }
+                        None => out.samples.push(sample),
+                    }
+                }
                 Acquisition::PeakDetect => {
                     out.samples.push(mean);
                     out.least.push(least as f32);
@@ -330,8 +487,18 @@ mod tests {
     use crate::trigger::{self, Slope};
 
     fn run(acquisition: Acquisition, order: u8, ratio: usize, raw: &[u8]) -> Decimated {
+        run_flat(acquisition, order, ratio, false, raw)
+    }
+
+    fn run_flat(
+        acquisition: Acquisition,
+        order: u8,
+        ratio: usize,
+        flat: bool,
+        raw: &[u8],
+    ) -> Decimated {
         let mut out = Decimated::default();
-        Decimator::new(acquisition, order, ratio).push(raw.iter().copied(), &mut out);
+        Decimator::new(acquisition, order, ratio, flat).push(raw.iter().copied(), &mut out);
         out
     }
 
@@ -354,10 +521,10 @@ mod tests {
         }
 
         // What Sample leaves out is not clipped.
-        let mut decimator = Decimator::new(Acquisition::Sample, 3, 2);
+        let mut decimator = Decimator::new(Acquisition::Sample, 3, 2, false);
         decimator.push([5, 0, 7, 255].into_iter(), &mut Decimated::default());
         assert!(!decimator.take_clipped());
-        let mut decimator = Decimator::new(Acquisition::HiRes, 3, 2);
+        let mut decimator = Decimator::new(Acquisition::HiRes, 3, 2, false);
         decimator.push([5, 0, 7, 255].into_iter(), &mut Decimated::default());
         assert!(decimator.take_clipped());
         assert!(!decimator.take_clipped());
@@ -367,13 +534,22 @@ mod tests {
     fn settles() {
         // Something that does not change comes out as it is from the first
         // sample that is not dropped, at every order and the largest
-        // ratio, where the sums are longest.
+        // ratio, where the sums are longest; flat or not, and of the mean.
         for order in CIC_ORDERS {
-            for ratio in [4, 5, 50, 200, crate::protocol::OVERSAMPLING_MOST as usize] {
-                let decimator = Decimator::new(Acquisition::HiRes, order, ratio);
-                let raw = vec![255u8; decimator.raw_for(6)];
-                let out = run(Acquisition::HiRes, order, ratio, &raw);
-                assert_eq!(out.samples, [255.0; 6], "{order} {ratio}");
+            for ratio in [
+                2,
+                4,
+                5,
+                50,
+                200,
+                crate::protocol::OVERSAMPLING_MOST as usize,
+            ] {
+                for flat in [false, true] {
+                    let decimator = Decimator::new(Acquisition::HiRes, order, ratio, flat);
+                    let raw = vec![255u8; decimator.raw_for(6)];
+                    let out = run_flat(Acquisition::HiRes, order, ratio, flat, &raw);
+                    assert_eq!(out.samples, [255.0; 6], "{order} {ratio} {flat}");
+                }
             }
         }
     }
@@ -459,7 +635,7 @@ mod tests {
     #[test]
     fn response_of_each() {
         // A quarter of the rate of the samples.
-        let at = |acquisition, ratio| response(acquisition, 3, ratio, 0.25);
+        let at = |acquisition, ratio| response(acquisition, 3, ratio, false, 0.25);
         assert_eq!(at(Acquisition::Sample, 50), 1.0);
         assert_eq!(at(Acquisition::HiRes, 1), 1.0);
         // The filter, and the mean below the least for it and of Peak detect.
@@ -483,16 +659,20 @@ mod tests {
                 (state >> 24) as u8
             })
             .collect();
-        for acquisition in Acquisition::ALL {
+        for (acquisition, flat) in Acquisition::ALL
+            .into_iter()
+            .map(|acquisition| (acquisition, false))
+            .chain([(Acquisition::HiRes, true)])
+        {
             for order in CIC_ORDERS {
-                let whole = run(acquisition, order, 20, &raw);
+                let whole = run_flat(acquisition, order, 20, flat, &raw);
                 let dropped = match acquisition {
                     Acquisition::Sample => 0,
                     _ => order as usize - 1,
-                };
+                } + if flat { 2 * FLAT_REACH } else { 0 };
                 assert_eq!(whole.samples.len(), 250 - dropped);
                 let mut pieces = Decimated::default();
-                let mut decimator = Decimator::new(acquisition, order, 20);
+                let mut decimator = Decimator::new(acquisition, order, 20, flat);
                 let mut rest = &raw[..];
                 let mut size = 1;
                 while !rest.is_empty() {
@@ -501,7 +681,7 @@ mod tests {
                     rest = more;
                     size = size % 97 + 3;
                 }
-                assert_eq!(whole, pieces, "{acquisition:?} {order}");
+                assert_eq!(whole, pieces, "{acquisition:?} {order} {flat}");
             }
         }
     }
@@ -517,21 +697,24 @@ mod tests {
             // Between the last low sample and the first high one.
             let truth = step_at as f32 - 0.5;
             for order in CIC_ORDERS {
-                let decimator = Decimator::new(Acquisition::HiRes, order, ratio);
-                let out = run(Acquisition::HiRes, order, ratio, &raw);
-                let at = trigger::find(out.trigger(), 140.0, 5.0, Slope::Rising, 0, 0).unwrap();
-                let raw_at = decimator.raw_at(at);
-                // To a small part of a sample: the line between two
-                // samples is not quite the edge the filter makes.
-                assert!(
-                    (raw_at - truth).abs() < 0.12 * ratio as f32,
-                    "{ratio} {order}: {raw_at} {truth}"
-                );
+                for flat in [false, true] {
+                    let decimator = Decimator::new(Acquisition::HiRes, order, ratio, flat);
+                    let out = run_flat(Acquisition::HiRes, order, ratio, flat, &raw);
+                    let at = trigger::find(out.trigger(), 140.0, 5.0, Slope::Rising, 0, 0).unwrap();
+                    let raw_at = decimator.raw_at(at);
+                    // To a small part of a sample: the line between two
+                    // samples is not quite the edge the filter makes.
+                    assert!(
+                        (raw_at - truth).abs() < 0.12 * ratio as f32,
+                        "{ratio} {order} {flat}: {raw_at} {truth}"
+                    );
+                }
 
                 // Peak detect: found in the filtered ones, put right for
                 // the means, whose step is half way up where the edge is.
-                let decimator = Decimator::new(Acquisition::PeakDetect, order, ratio);
-                let out = run(Acquisition::PeakDetect, order, ratio, &raw);
+                let decimator = Decimator::new(Acquisition::PeakDetect, order, ratio, true);
+                // Flat is of Hi-res alone.
+                let out = run_flat(Acquisition::PeakDetect, order, ratio, true, &raw);
                 assert_eq!(out.filtered.len(), out.samples.len());
                 let found = trigger::find(out.trigger(), 140.0, 5.0, Slope::Rising, 0, 0).unwrap();
                 let at = found - decimator.trigger_delay();
@@ -551,6 +734,107 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A sine at `frequency`, a part of the rate of the samples, of 100
+    /// steps, made into samples of Hi-res of `order`, `ratio` to one: the
+    /// amplitude they have of it, of the 100. The steps of the ADC are
+    /// made noise by a dither, or they would be in the fundamental.
+    fn sine_through(order: u8, ratio: usize, flat: bool, frequency: f64) -> f64 {
+        const SAMPLES: usize = 2000;
+        let decimator = Decimator::new(Acquisition::HiRes, order, ratio, flat);
+        let mut state = 1u32;
+        let raw: Vec<u8> = (0..decimator.raw_for(SAMPLES))
+            .map(|i| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                let dither = (state >> 8) as f64 / (1 << 24) as f64 - 0.5;
+                let turn = std::f64::consts::TAU * frequency * i as f64 / ratio as f64;
+                (128.0 + 100.0 * (turn + 0.3).sin() + dither).round() as u8
+            })
+            .collect();
+        let samples = run_flat(Acquisition::HiRes, order, ratio, flat, &raw).samples;
+        assert_eq!(samples.len(), SAMPLES);
+        // Whole periods at every frequency asked.
+        amplitude(&samples, frequency) / 100.0
+    }
+
+    #[test]
+    fn flat_up_to_a_quarter() {
+        let db = |ratio: f64| 20.0 * ratio.log10();
+        for order in CIC_ORDERS {
+            for ratio in [4, 50, 500] {
+                for frequency in [0.02, 0.1, 0.2, 0.25, 0.3] {
+                    // Without: as the filter is said to do, which is next to
+                    // sinc to the order at a large ratio.
+                    let without = sine_through(order, ratio, false, frequency);
+                    let filter = cic_response(order, ratio, frequency / ratio as f64);
+                    assert!(
+                        (db(without) - db(filter)).abs() < 0.05,
+                        "{order} {ratio} {frequency}: {without} {filter}"
+                    );
+                    assert_eq!(
+                        response(Acquisition::HiRes, order, ratio, false, frequency),
+                        filter
+                    );
+                    if ratio == 500 {
+                        let sinc = (std::f64::consts::PI * frequency).sin()
+                            / (std::f64::consts::PI * frequency);
+                        let sinc = sinc.powi(order as i32);
+                        assert!((db(without) - db(sinc)).abs() < 0.05, "{without} {sinc}");
+                    }
+
+                    // With: as `response` has it, and all of it up to a
+                    // quarter of the rate.
+                    let with = sine_through(order, ratio, true, frequency);
+                    let told = response(Acquisition::HiRes, order, ratio, true, frequency);
+                    assert!(
+                        (db(with) - db(told)).abs() < 0.05,
+                        "{order} {ratio} {frequency}: {with} {told}"
+                    );
+                    if frequency <= FLAT_FITTED {
+                        assert!(
+                            db(with).abs() < FLAT_DB,
+                            "{order} {ratio} {frequency}: {with}"
+                        );
+                    }
+                }
+                // Beyond the flat part at 0.3, flat or not.
+                let up_to = flat_up_to(Acquisition::HiRes, order, ratio, true);
+                assert!(
+                    (FLAT_FITTED..0.3).contains(&up_to),
+                    "{order} {ratio}: {up_to}"
+                );
+                let without = flat_up_to(Acquisition::HiRes, order, ratio, false);
+                assert!(without < 0.1, "{order} {ratio}: {without}");
+            }
+        }
+        // The mean below the least for the filter is made flat as well.
+        let up_to = flat_up_to(Acquisition::HiRes, 3, 2, true);
+        assert!(up_to >= FLAT_FITTED, "{up_to}");
+        // Nothing taken off: flat to half the rate.
+        assert_eq!(flat_up_to(Acquisition::Sample, 3, 50, true), 0.5);
+        assert_eq!(flat_up_to(Acquisition::HiRes, 3, 1, true), 0.5);
+        // An order there is none of is the nearest there is, of the filter
+        // and of what is told of it alike.
+        for (asked, is) in [(0, 2), (9, 4)] {
+            for flat in [false, true] {
+                assert_eq!(
+                    response(Acquisition::HiRes, asked, 50, flat, 0.2),
+                    response(Acquisition::HiRes, is, 50, flat, 0.2)
+                );
+                let raw = vec![7u8; 5000];
+                assert_eq!(
+                    run_flat(Acquisition::HiRes, asked, 50, flat, &raw),
+                    run_flat(Acquisition::HiRes, is, 50, flat, &raw)
+                );
+            }
+        }
+        // Peak detect has no Flat: of its mean, the filter of order one.
+        assert_eq!(
+            flat_up_to(Acquisition::PeakDetect, 3, 50, true),
+            flat_up_to(Acquisition::PeakDetect, 3, 50, false)
+        );
+        assert!(flat_up_to(Acquisition::PeakDetect, 3, 50, true) < 0.1);
     }
 
     #[test]
