@@ -1228,7 +1228,9 @@ rasterizer. The window is drawn right with both, and with WARP no slower
 to the eye. Of the two fields of the driver one is empty with each: GL
 has no `driver`, Dx12 no `driver_info`.
 
-Not tried on macOS.
+On macOS, by the user: the adapter is "Apple M5", backend Metal. wgpu has
+Metal alone there and no software adapter for it, so `--fallback-adapter`
+has nothing to take and ends the program with the adapters named.
 
 ## The icon of the program file, built for Windows elsewhere
 
