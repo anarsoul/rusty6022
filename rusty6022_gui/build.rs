@@ -2,8 +2,8 @@ use std::process::Command;
 
 fn main() {
     // The icon of the program file, which Windows shows wherever there is no
-    // window to ask: it has to be among the resources of the file.
-    #[cfg(windows)]
+    // window to ask: it has to be among the resources of the file. Asked
+    // of what is built for: `cfg(windows)` here is of what builds.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         winresource::WindowsResource::new()
             .set_icon("assets/icon.ico")

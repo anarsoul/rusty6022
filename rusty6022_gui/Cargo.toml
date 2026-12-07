@@ -25,6 +25,8 @@ rfd = "0.18.0"
 image = { version = "0.25", default-features = false, features = ["png"] }
 ctrlc = { version = "3.5.3", features = ["termination"] }
 
-# For the icon of the program file: see build.rs.
-[target.'cfg(windows)'.build-dependencies]
-winresource = "0.1"
+# For the icon of the program file: see build.rs. On every system: a
+# condition here is of the system that builds, and Windows is built for on
+# others too. Without `toml`, which is for what is set in this file.
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }

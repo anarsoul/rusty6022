@@ -1218,3 +1218,23 @@ colours; the adapter in it and, with `RUST_LOG=info`, on the standard
 error; `--fallback-adapter` failing with the adapters named, there being
 no software one for Vulkan here, and with `LIBGL_ALWAYS_SOFTWARE=1
 WGPU_BACKEND=gl` taking llvmpipe. Not tried on Windows or macOS.
+
+## The icon of the program file, built for Windows elsewhere
+
+`build.rs` puts the icon into the program file under `#[cfg(windows)]`,
+and `winresource` is a build dependency of `cfg(windows)`: both are of
+the system that builds, not of the one built for. A program built for
+Windows on Linux, `--target x86_64-pc-windows-gnu`, has no icon.
+
+- [x] 1. `winresource` a build dependency on every system, without its
+      default feature `toml`, which reads what the `Cargo.toml` has for
+      it and brings a parser: there is nothing for it there. `build.rs`
+      asks what is built for, `CARGO_CFG_TARGET_OS`, alone. `winresource`
+      then calls the `windres` of MinGW by the name of the target, or
+      `llvm-rc` for MSVC.
+- [x] 2. The README tells how to build for Windows on Linux.
+
+Tried on Linux: the program for `x86_64-pc-windows-gnu` has a `.rsrc`
+section of the size of the icon, where it had none. Not looked at on
+Windows; the build of the CI, on Windows for MSVC, is as it was but for
+the feature left out.

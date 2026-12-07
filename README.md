@@ -31,6 +31,12 @@ To build it, with Rust 1.88 or newer and no library of the system (USB is
 
     cargo run --release -p rusty6022_gui
 
+For Windows it can be built on Linux, with the target of rustup and the
+GCC of MinGW-w64, whose `windres` puts the icon into the program file:
+
+    rustup target add x86_64-pc-windows-gnu
+    cargo build --release -p rusty6022_gui --target x86_64-pc-windows-gnu
+
 The device has no firmware of its own: the program uploads it after every
 plug-in, and the device leaves the bus and comes back as another. The
 system has to let the program have both:
