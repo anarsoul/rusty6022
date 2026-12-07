@@ -1401,3 +1401,37 @@ Steps:
 Not done: the cursors, the markers and the scale of the spectrum view,
 retention and the histogram are neither set nor read; a screenshot shows
 them.
+
+### Review
+
+What a review of it found, and what was done of it:
+
+- [x] 1. `wait_for_capture` with the trigger mode Single told "Capturing
+      has stopped." of a capture that came: the capture and the stop
+      after it are taken in one draw, and the stop was looked at first.
+      The capture is, now.
+- [x] 2. A `timeout_s` that can not be was refused after the tool had
+      connected, or started Single or Auto. It is looked at before.
+- [x] 3. `set` told the trigger level as it was before it went along
+      with a position or scale set in the call: `keep_trigger_level` ran
+      at the end of the draw, after the answer. It runs before it.
+- [x] 4. `trigger.level_v` at the edge of the screen was refused at some
+      scales, 0.08 at 20 mV to the division: the range was of f32 made
+      wider. It is of the decimal numbers, and a level a hair beyond the
+      edge, as `settings_json` may tell one, is taken and put there.
+- [x] 5. CHANGELOG: the entry was within that of `--fallback-adapter`.
+
+Tried with the virtual device under Xvfb; 4 has a test.
+
+Not done:
+
+- `wait_for_capture` after `set` of a signal of the virtual device may
+  answer with a capture of the signal as it was: the signals go to the
+  worker as `Command::Signals`, not in `Config`, so a frame on its way
+  has the config waited for. The worker could tell when it took them, or
+  the wait could count the captures from the draw that sent them.
+- `screenshot` takes an `area` that is no string for `screen`;
+  `get_state`, `disconnect` and `get_measurements` take arguments they
+  have none of.
+- The thread that accepts does not pause after an error of `accept`:
+  with no descriptors left it takes a core.
