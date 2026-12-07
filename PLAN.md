@@ -1960,3 +1960,13 @@ builds and passes its tests. What is to be set right:
 
 No test has the window: 1 and 2 are of `App`, which is not made without
 a display. They are tried through the MCP server, with `--virtual`.
+
+- [x] 1, 2, 3, 4: set right in the commits before they were pushed,
+      `24629c7` and those before it.
+
+Tried with `--virtual --mcp` under Xvfb, the inputs at 0 V: `forget`
+sent 20, 50 and 100 ms after `calibrate_zero` is refused with "Zeros are
+being found", and the zeros are kept and told after it; 300 ms after, the
+virtual device was done already and they were forgotten, as asked. 2 is
+not tried: the virtual device has a serial number, and every device with
+the firmware of Ho-Ro has one.
