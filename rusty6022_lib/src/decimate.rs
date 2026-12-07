@@ -1,8 +1,9 @@
 //! One sample of the many the device takes for it.
 //!
-//! The device samples at 10 MS/s, or what is next to it, whatever the time
-//! base, and up to 200 of its samples make one of those shown. How they
-//! make it is what `Acquire` chooses.
+//! The device samples faster than the time base needs, and up to
+//! `protocol::OVERSAMPLING_MOST` of its samples make one of those shown.
+//! How they make it is what `Acquire` chooses, and with it how fast the
+//! device samples: see `Sampling::oversampled`.
 
 /// What a sample is made of where the device takes more than one for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +41,8 @@ const CIC_RATIO_LEAST: usize = 4;
 ///
 /// The sums grow without end and wrap around. That is as it is meant: the
 /// differences are right as long as the result fits, and that is of eight
-/// bits and `order` times those of `ratio`, 40 at most here.
+/// bits and `order` times those of `ratio`: 58.2 of the 64 there are, at
+/// the most of both.
 struct Cic {
     order: usize,
     integrators: [i64; 4],
@@ -56,15 +58,6 @@ impl Cic {
             integrators: [0; 4],
             combs: [0; 4],
             gain: (ratio as f64).powi(order as i32),
-        }
-    }
-
-    #[inline]
-    fn integrate(&mut self, sample: u8) {
-        let mut sum = sample as i64;
-        for integrator in &mut self.integrators[..self.order] {
-            *integrator = integrator.wrapping_add(sum);
-            sum = *integrator;
         }
     }
 
@@ -238,28 +231,75 @@ impl Decimator {
         first + index * ratio
     }
 
-    pub fn push(&mut self, raw: impl Iterator<Item = u8>, out: &mut Decimated) {
-        let sample_alone = self.acquisition == Acquisition::Sample;
-        for sample in raw {
-            if self.phase == 0 {
-                self.first = sample;
-                self.sum = 0;
-                self.least = sample;
-                self.most = sample;
-            } else {
-                self.least = self.least.min(sample);
-                self.most = self.most.max(sample);
-            }
-            if !sample_alone || self.phase == 0 {
+    pub fn push(&mut self, mut raw: impl Iterator<Item = u8>, out: &mut Decimated) {
+        if self.ratio == 1 {
+            // As they come.
+            for sample in raw {
                 self.clipped |= sample == u8::MIN || sample == u8::MAX;
+                out.samples.push(sample as f32);
+                if self.acquisition == Acquisition::PeakDetect {
+                    out.least.push(sample as f32);
+                    out.most.push(sample as f32);
+                }
             }
-            self.sum += sample as u32;
+            return;
+        }
+        loop {
+            // Those of one sample at a time, with what is counted of them
+            // at hand: at 30 MS/s this loop is most of what a capture
+            // costs.
+            let left = self.ratio - self.phase;
+            let (mut sum, mut least, mut most) = (0, u8::MAX, u8::MIN);
+            let mut first = None;
+            let mut taken = 0;
             if let Some(cic) = &mut self.cic {
-                cic.integrate(sample);
+                // All four sums, whatever the order: those above it are of
+                // no use and cost less than asking.
+                let [mut a, mut b, mut c, mut d] = cic.integrators;
+                for sample in raw.by_ref().take(left) {
+                    first.get_or_insert(sample);
+                    sum += sample as u32;
+                    least = least.min(sample);
+                    most = most.max(sample);
+                    a = a.wrapping_add(sample as i64);
+                    b = b.wrapping_add(a);
+                    c = c.wrapping_add(b);
+                    d = d.wrapping_add(c);
+                    taken += 1;
+                }
+                cic.integrators = [a, b, c, d];
+            } else {
+                for sample in raw.by_ref().take(left) {
+                    first.get_or_insert(sample);
+                    sum += sample as u32;
+                    least = least.min(sample);
+                    most = most.max(sample);
+                    taken += 1;
+                }
             }
-            self.phase += 1;
+            if taken == 0 {
+                // No more came.
+                return;
+            }
+            // Of those that came now: told once, and as they come.
+            self.clipped |= match self.acquisition {
+                Acquisition::Sample => {
+                    self.phase == 0
+                        && first.is_some_and(|first| first == u8::MIN || first == u8::MAX)
+                }
+                _ => least == u8::MIN || most == u8::MAX,
+            };
+            if self.phase == 0 {
+                self.first = first.unwrap_or(0);
+            } else {
+                sum += self.sum;
+                least = least.min(self.least);
+                most = most.max(self.most);
+            }
+            (self.sum, self.least, self.most) = (sum, least, most);
+            self.phase += taken;
             if self.phase < self.ratio {
-                continue;
+                return;
             }
             self.phase = 0;
             let filtered = self.cic.as_mut().map(Cic::comb);
@@ -267,14 +307,14 @@ impl Decimator {
                 self.skip -= 1;
                 continue;
             }
-            let mean = self.sum as f32 / self.ratio as f32;
+            let mean = sum as f32 / self.ratio as f32;
             match self.acquisition {
                 Acquisition::Sample => out.samples.push(self.first as f32),
                 Acquisition::HiRes => out.samples.push(filtered.unwrap_or(mean)),
                 Acquisition::PeakDetect => {
                     out.samples.push(mean);
-                    out.least.push(self.least as f32);
-                    out.most.push(self.most as f32);
+                    out.least.push(least as f32);
+                    out.most.push(most as f32);
                     if let Some(filtered) = filtered {
                         out.filtered.push(filtered);
                     }
@@ -326,9 +366,10 @@ mod tests {
     #[test]
     fn settles() {
         // Something that does not change comes out as it is from the first
-        // sample that is not dropped, at every order and the largest ratio.
+        // sample that is not dropped, at every order and the largest
+        // ratio, where the sums are longest.
         for order in CIC_ORDERS {
-            for ratio in [4, 5, 50, 200] {
+            for ratio in [4, 5, 50, 200, crate::protocol::OVERSAMPLING_MOST as usize] {
                 let decimator = Decimator::new(Acquisition::HiRes, order, ratio);
                 let raw = vec![255u8; decimator.raw_for(6)];
                 let out = run(Acquisition::HiRes, order, ratio, &raw);

@@ -136,7 +136,7 @@ pub fn rate_of(id: u8) -> Option<u32> {
 }
 
 /// A rate as the user has it: the device samples `oversampling` times as
-/// fast, and each sample is the mean of so many of the device. That is how
+/// fast, and each sample is made of so many of the device. That is how
 /// rates below 20 kS/s are had at all, and it is worth bits of resolution.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sampling {
@@ -153,11 +153,46 @@ impl Sampling {
         self.rate * self.oversampling
     }
 
-    /// The calibration has offsets of their own for the fastest rates.
+    /// The calibration has offsets of their own for the fastest rates: of
+    /// the device, whatever is made of its samples.
     pub fn high_speed(&self) -> bool {
-        high_speed(self.rate)
+        high_speed(self.raw_rate())
+    }
+
+    /// The same rate made of the most samples of the device there can be:
+    /// the fastest rate of the device that USB takes with `channels`, that
+    /// is this one by a whole number, [`OVERSAMPLING_MOST`] at most, and
+    /// at which `secs` are no more than `most` samples of the device. As
+    /// it is where there is none.
+    ///
+    /// The device has no filter before its ADC: what the signal has above
+    /// half the rate of the ADC shows as something slower, and no filter
+    /// after it takes that out again. The faster the ADC, the less there
+    /// is of it.
+    pub fn oversampled(self, secs: f64, most: u64, channels: u8) -> Self {
+        let fastest = fastest_rate(channels);
+        RATES
+            .iter()
+            .rev()
+            .find(|(_, raw)| {
+                *raw <= fastest
+                    && raw.is_multiple_of(self.rate)
+                    && raw / self.rate <= OVERSAMPLING_MOST
+                    && *raw as f64 * secs <= most as f64
+            })
+            .filter(|(_, raw)| *raw > self.raw_rate())
+            .map_or(self, |(id, raw)| Self {
+                rate: self.rate,
+                id: *id,
+                oversampling: raw / self.rate,
+            })
     }
 }
+
+/// The most samples of the device that are made into one. The sums of the
+/// filter of `decimate` have 64 bits, and need the eight of a sample and,
+/// with its highest order of 4, four times those of this: 58.2.
+pub const OVERSAMPLING_MOST: u32 = 6000;
 
 /// Whether the offsets of the calibration for the fastest rates are those
 /// of samples the device takes at `rate`, of each channel in a second
@@ -311,6 +346,52 @@ mod tests {
         // Nor slower than there is.
         assert_eq!(sampling_for(1000.0, 10_000, 1).rate, 100);
         assert_eq!(sampling_for(1.0, 10_000, 1).rate, 10_000);
+    }
+
+    #[test]
+    fn oversampled() {
+        let of = |rate: u32| *SAMPLINGS.iter().find(|s| s.rate == rate).unwrap();
+        let all = u64::MAX;
+        // As fast as USB takes it.
+        let fast = of(500_000).oversampled(0.04, all, 1);
+        assert_eq!(
+            (fast.rate, fast.raw_rate(), fast.oversampling),
+            (500_000, 30_000_000, 60)
+        );
+        assert_eq!(rate_of(fast.id), Some(30_000_000));
+        assert_eq!(of(500_000).oversampled(0.04, all, 2).raw_rate(), 15_000_000);
+        assert_eq!(of(20_000).oversampled(1.0, all, 1).oversampling, 1500);
+        // No more samples than asked for: 16 MS/s for 0.2 s are 3.2 M.
+        assert_eq!(
+            of(100_000).oversampled(0.2, 4_000_000, 1).raw_rate(),
+            16_000_000
+        );
+        // Never slower than the table has it.
+        assert_eq!(of(100_000).oversampled(0.2, 1000, 1), of(100_000));
+        // No more to one than the filter has bits for.
+        assert_eq!(of(5_000).oversampled(1.0, all, 1).raw_rate(), 30_000_000);
+        assert_eq!(of(2_000).oversampled(1.0, all, 1).raw_rate(), 12_000_000);
+        assert_eq!(of(100).oversampled(1.0, all, 1).raw_rate(), 500_000);
+        // What is as fast as it gets stays, and so does 12 MS/s with two
+        // channels, which 15 MS/s is no whole number of.
+        assert_eq!(of(30_000_000).oversampled(1e-3, all, 1), of(30_000_000));
+        assert_eq!(of(12_000_000).oversampled(1e-3, all, 2), of(12_000_000));
+        assert_eq!(
+            of(12_000_000).oversampled(1e-3, all, 1).raw_rate(),
+            24_000_000
+        );
+        for sampling in SAMPLINGS {
+            for channels in 1..=2 {
+                let made = sampling.oversampled(1.0, all, channels);
+                assert_eq!(made.rate, sampling.rate);
+                assert_eq!(rate_of(made.id), Some(made.raw_rate()));
+                assert!(made.oversampling <= OVERSAMPLING_MOST);
+                assert!(made.raw_rate() >= sampling.raw_rate());
+                assert!(made.raw_rate() <= fastest_rate(channels).max(sampling.raw_rate()));
+            }
+        }
+        // The offsets of the calibration are those of the ADC at its rate.
+        assert!(fast.high_speed() && !of(500_000).high_speed());
     }
 
     #[test]
