@@ -2060,3 +2060,111 @@ Without 1 the test fails: the frames have 9, 129, 249, 369 and 489
 samples, and after the same signals 9 again. 2 and 4 are not tried
 through the MCP server: 2 is of `set` alone, which the test has, and 4 is
 a line of the log.
+
+## Hi-res: the ADC at 24 MS/s, and flat to a quarter of its rate
+
+Two things that Hi-res and Peak detect get wrong as they come.
+
+The rate of the ADC. With one channel at 30 MS/s the ADC of the
+DSO-6022BE is less linear than below it: of a sine of 1 kHz on GPIO5 the
+second harmonic is at -49.5 dBc and the third at -58 at 30 MS/s, the
+second at -57 and no odd ones at 24 and 16 MS/s; on GPIO20 the second is
+at -52 to -55 at 30 MS/s and under -64 at 24 and 16 MS/s (above). The
+noise from 20 Hz to 20 kHz is next to the same: 1.8 mV at 30 MS/s, 2.2 at
+24. `Max` is what Hi-res and Peak detect have as they come.
+
+The droop. The filter of Hi-res of order N, R samples of the device to
+one, leaves of a sine at f, as a part of the rate of the samples,
+`[sin(π f) / (R sin(π f / R))]^N`, about sinc(f)^N. Of order 3: 0.11 dB
+less at 0.05 of the rate, 0.43 at 0.1, 1.7 at 0.2, 4 at 0.3, 7.3 at 0.4.
+A sine of 1 kHz at 200 ms a division, 5 kS/s, reads three quarters of its
+amplitude (above), and nothing tells that it is the filter and not the
+signal. THD sets each harmonic right by it already, and leaves out those
+it holds down to less than half of what it leaves of the fundamental,
+without saying so.
+
+### The rate of the ADC
+
+- `Settings::adc_rate` is 24 MS/s as it comes. Sample has no use for it,
+  and with two channels it is 15 MS/s or less anyway: what changes is
+  Hi-res and Peak detect with one channel. `Max` stays to be chosen.
+- A `gui.conf` with `adc_rate=max` keeps it: every one written so far
+  has it, as `save` writes it whatever it is (the user chose so). The
+  CHANGELOG says to choose 24 MS/s where that is wanted.
+- `Max` in the controls says what it costs: `Max (30 MS/s, less linear)`
+  with one channel, `Max (15 MS/s)` with two. The hint too.
+- MCP: `adc_rate_hz` of the schema, its default. README, CHANGELOG, the
+  skill.
+
+### Flat
+
+After the filter of Hi-res, at the rate of the samples, a symmetric FIR
+of five taps with the shape of the inverse of what Hi-res has at that
+order and ratio: the filter, or the mean below `CIC_RATIO_LEAST`. It is
+fitted when the `Decimator` is made, by least squares from 0 to a quarter
+of the rate, its taps adding up to one so that a level comes out as it
+went in. Order 3, ratio 50: 1.432, -0.250, 0.034. Within 0.03 dB up to a
+quarter of the rate, 0.1 dB up to 0.27 of it; order 2 to 0.29, order 4 to
+0.26.
+
+What it costs, of order 3, with the noise of the ADC as it is folded by
+the filter: the noise 1.27 times as much (2 dB, a third of a bit), what
+the signal has next to half the rate 6 dB more, of what folds in there
+too, and an edge that overshoots by up to 6 %. So it is a choice:
+`Flat`, next to `Filter`, on as it comes, off with Sample and Peak detect;
+`hi_res_flat` in `gui.conf` and of `set`/`get_state`. Peak detect has
+none: its band is what it is for, and what its trigger is found in is
+as it was. The bits the header tells stay as they are: a guess, ~.
+
+- Each sample is of the middle of five: the first two after those the
+  filter drops are dropped as well, and two more are read at the end.
+  `raw_for` and `raw_at` have them; everything shown is of the same
+  samples, and the trigger of Hi-res is found in them.
+- `decimate::response` has the FIR in it: THD sets the harmonics right
+  by what is let through.
+- `decimate::flat_up_to(acquisition, order, ratio, flat)`: up to what
+  part of the rate the samples are within 0.1 dB of the signal. Half the
+  rate for Sample and where there is one sample of the device to one.
+
+### Telling it
+
+- Of each trace, the frequency of the mean period: where it is above
+  `flat_up_to`, the header, after clipped and aliasing, says
+  `1 kHz reads 1.7 dB low`, with the hover telling that Hi-res (or the
+  mean of Peak detect) holds it down at this rate and that a faster time
+  base does not. Of the setting and the frequency alone, in `Config` of
+  the worker, with tests.
+- `get_measurements`, of each channel: `droop_db`, what the samples have
+  less of the fundamental than the signal, and `beyond_flat`.
+- THD: each harmonic set right, as now; `thd_harmonics_left_out`, how
+  many of the second to the tenth are not counted, being at or above half
+  the rate or held down too much, in `get_measurements`, and in the hover
+  of THD in the readout.
+- (c) of the request, more samples at slow time bases where the signal
+  is fast for them, is not done: with the FIR and the warning a faster
+  time base is what is said.
+
+### Steps
+
+- [ ] 1. GUI: `adc_rate` 24 MS/s as it comes, the label of `Max`, the
+      schema; tests that meant `Max` say so. README, CHANGELOG, the
+      skill.
+- [ ] 2. Lib: the FIR, `response` and `flat_up_to` with it, the delay.
+      Tests: sines at 0.02, 0.1, 0.2, 0.25 and 0.3 of the rate, orders 2
+      to 4, ratios 4, 50 and 500: within 0.1 dB up to a quarter with it,
+      and as `cic_response` has it, within 0.05 dB, without; beyond the
+      flat part at 0.3. A level stays as it is, the step where it is, no
+      seams.
+- [ ] 3. GUI: `Flat`, `gui.conf`, `set`/`get_state`, with their tests.
+      Test with the virtual device: a sine at 0.02 to 0.3 of the rate,
+      Hi-res, the amplitude of its samples, as above.
+- [ ] 4. GUI: the warning, `droop_db`, `beyond_flat`,
+      `thd_harmonics_left_out`. Tests: the virtual sine with its second
+      and third at a time base where the third is at 0.3 of the rate,
+      THD as set; the fifth of a sine made into samples by the
+      `Decimator`, near 0.3 of the rate, set right, and beyond the limit
+      told as left out. README, CHANGELOG, the skill.
+- [ ] 5. Through the MCP server with `--virtual` under Xvfb: 1 kHz at
+      200 ms a division, its Vpp with and without `Flat`, the warning.
+      On the device, if it is at hand: the same, of the calibration
+      output.
