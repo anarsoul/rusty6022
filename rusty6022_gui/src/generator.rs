@@ -228,10 +228,26 @@ impl Pdm {
 
     /// Volts at a time in seconds: the bits over and over.
     fn volts(&self, secs: f64) -> f64 {
-        let position = (secs * Self::rate()).rem_euclid(self.bits.len() as f64);
-        let at = position.floor() as i64;
-        // Most are not near the ends, and need not be wrapped round.
+        let mut round = f64::NAN;
+        self.volts_in(secs, &mut round)
+    }
+
+    /// The same for one time after another: `round` is kept between them,
+    /// and is no number at first. It is how many bits there were in the
+    /// rounds through the recording before this one, which is a division
+    /// to find and mostly the same as the last time. With the device at
+    /// 30 MS/s whatever the time base this is what a capture of the
+    /// virtual one takes its time for.
+    fn volts_in(&self, secs: f64, round: &mut f64) -> f64 {
         let len = self.bits.len() as i64;
+        let bits = secs * Self::rate();
+        let mut position = bits - *round;
+        if !(0.0..len as f64).contains(&position) {
+            position = bits.rem_euclid(len as f64);
+            *round = bits - position;
+        }
+        let at = position as i64;
+        // Most are not near the ends, and need not be wrapped round.
         let bit = |i: i64| {
             if at + PDM_AROUND.start() >= 0 && at + PDM_AROUND.end() < len {
                 self.bits[i as usize]
@@ -249,7 +265,7 @@ impl Pdm {
                 continue;
             }
             let samples = (position - edge as f64) * pdm::BIT_SAMPLES;
-            let index = ((samples + pdm::EDGE_BEFORE as f64) * parts).floor();
+            let index = (samples + pdm::EDGE_BEFORE as f64) * parts;
             if index < 0.0 || index >= pdm::RISING.len() as f64 {
                 continue;
             }
@@ -461,7 +477,7 @@ impl Generator {
     }
 
     /// The bytes after those given, of a start at `time`.
-    fn fill(&mut self, time: f64, samples: &mut [u8]) {
+    pub(crate) fn fill(&mut self, time: f64, samples: &mut [u8]) {
         let channels = self.channels as u64;
         let rate = self.rate as f64;
         let high_speed = protocol::high_speed(self.rate);
@@ -476,6 +492,8 @@ impl Generator {
                 scale.steps_per_volt() as f64 / self.calibration.gain(scale, at) as f64;
             let dc = if self.dc[at] { 0.0 } else { signal.dc() };
             let cal_frequency = self.cal_frequency as f64;
+            let pdm = (signal.waveform == Waveform::Pdm).then(|| &*PDM);
+            let mut round = f64::NAN;
             for (count, byte) in samples
                 .iter_mut()
                 .skip(first as usize)
@@ -483,10 +501,14 @@ impl Generator {
                 .enumerate()
             {
                 let secs = time + (sample + count as u64) as f64 / rate;
-                let volts = signal.volts(secs, cal_frequency) - dc;
+                let volts = match pdm {
+                    Some(pdm) => pdm.volts_in(secs, &mut round),
+                    None => signal.volts(secs, cal_frequency),
+                } - dc;
                 let steps =
                     zero + volts * steps_per_volt + (signal.noise * self.noise.normal()) as f64;
-                *byte = steps.round().clamp(0.0, 255.0) as u8;
+                // Rounded: `round` is a call.
+                *byte = (steps.clamp(0.0, 255.0) + 0.5) as u8;
             }
         }
         self.given += samples.len() as u64;

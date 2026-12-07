@@ -41,6 +41,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `Hi-res` and `Peak detect` have the device sample as fast as USB takes
+  it, 30 MS/s with one channel and 15 MS/s with two, at every time base
+  down to 200 ms per division, where it was 10 MS/s and less at the slow
+  ones. With two channels it is 12 MS/s at 500 µs per division, and
+  10 MS/s as before at 100 µs. What the signal has in the MHz no longer shows as noise in what
+  is slower: of a stream of bits at 4 Mbit/s, 1 mV where it was 12 to
+  75 mV. The header tells both rates. `Sample` is as it was.
+
 - Warnings are logged to the standard error without `RUST_LOG` being
   set: before, errors alone were, and the program logs none.
 - The measurements are a table, a column for each, that goes on below

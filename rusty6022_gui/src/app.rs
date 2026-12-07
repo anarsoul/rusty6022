@@ -1295,6 +1295,7 @@ impl App {
         let nyquist = format_si(sampling.rate as f64 / 2.0, "Hz");
         let times = sampling.oversampling as usize;
         let raw_rate = format_si(sampling.raw_rate() as f64, "Sa/s");
+        let raw_nyquist = format_si(sampling.raw_rate() as f64 / 2.0, "Hz");
         let order = frame.config.order;
         // Whether the samples came through the filter of Hi-res.
         let filtered = frame.config.acquisition == Acquisition::HiRes && decimate::filters(times);
@@ -1302,7 +1303,9 @@ impl App {
             "The filter of Hi-res lets through nothing at the multiples of {rate} and \
              holds down all above {rate} by {:.0} dB or more. Between {nyquist} and {rate} \
              it holds down less, by {:.0} dB at {nyquist}: what the signal has there shows \
-             as something slower, smaller than it is.",
+             as something slower, smaller than it is. What it has above {raw_nyquist}, half \
+             of the {raw_rate} the device samples at, is something slower before the \
+             filter, and stays.",
             decimate::cic_stopband_db(order),
             -20.0 * decimate::cic_response(order, times, 0.5 / times as f64).log10(),
         );
@@ -1386,9 +1389,14 @@ impl App {
             };
             let text = match frame.config.acquisition {
                 Acquisition::HiRes if times > 1 => {
-                    format!("Hi-res, ~{:.0} bit    {rate}", decimate::hi_res_bits(times))
+                    format!(
+                        "Hi-res, ~{:.0} bit    {raw_rate} → {rate}",
+                        decimate::hi_res_bits(times)
+                    )
                 }
-                Acquisition::PeakDetect if times > 1 => format!("Peak detect    {rate}"),
+                Acquisition::PeakDetect if times > 1 => {
+                    format!("Peak detect    {raw_rate} → {rate}")
+                }
                 _ => rate.clone(),
             };
             (

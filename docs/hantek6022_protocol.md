@@ -228,6 +228,10 @@ bulk read N bytes from 0x86                       # one big transfer
 
 The firmware has no rate below 20 kS/s. Slow effective rates are produced on the host by averaging
 `oversampling` consecutive raw samples, which also improves the resolution (up to more than 11 effective bits).
+The ADC has no filter before it: the slower it is run, the more of the signal is above half its rate and
+shows as something slower, in the averaged samples too. Any rate that is the effective one by a whole number
+makes it as well; rusty6022 runs the ADC at 30 MS/s, or 15 MS/s with two channels, where the samples are made
+of all of them (`Sampling::oversampled`), and by this table where one is taken of them.
 OpenHantek table (effective rate, rate ID, oversampling):
 
 | Effective | ID  | Avg | Effective | ID | Avg | Effective | ID | Avg |

@@ -20,7 +20,9 @@ No UI, no threads.
 - `protocol.rs`: the numbers of the protocol. `Scale`, the eight scales of
   the four gains; `RATES`, the rates the firmware knows by their byte;
   `SAMPLINGS` and `sampling_for`, the rates in use and how many samples of
-  the device make one; the bytes of the calibration output and the coupling.
+  the device make one, as OpenHantek has them; `Sampling::oversampled`, the
+  same rate of the device as fast as it goes, which Hi-res and Peak detect
+  have; the bytes of the calibration output and the coupling.
 - `calibration.rs`: `Calibration`, the 80 bytes of the EEPROM decoded, and
   volts from samples.
 - `decimate.rs`: one sample of the many the device takes for it, as
@@ -52,7 +54,10 @@ the same.
 - `device.rs`: the worker thread. It alone owns the USB device; the UI sends
   it `Command`s and gets `Event`s over channels, and never blocks on USB. It
   makes `Frame`s of what it reads: blocks with the trigger found in them, or
-  the last screen of the samples that roll. Volts at the inputs, no probe,
+  the last screen of the samples that roll. Both are read in pieces of
+  40 KB, each made into samples before the next: a block of the device is
+  up to 30 MB and is not kept, and what is not read within 4 ms at 30 MS/s
+  is lost. Volts at the inputs, no probe,
   no position. Its tests have it capture from the virtual device, through
   `DeviceHandle` as the window does: what it does between a command and
   an event can be tried there without a device.
@@ -113,6 +118,9 @@ What it does that is not obvious; the protocol document has the rest.
   back, and every request takes them back.
 - More than 30 MS/s with one channel or 15 MS/s with two does not get
   through USB. There is no channel 2 alone.
+- Nothing filters before the ADC. What the signal has above half the rate
+  the ADC is run at is something slower in its samples, and stays so in
+  whatever is made of them.
 - A request with a byte the firmware does not know fails with a pipe error.
 - The EEPROM holds the calibration and, in its first eight bytes, what the
   device is to the bus. Nothing here writes to it, and nothing should

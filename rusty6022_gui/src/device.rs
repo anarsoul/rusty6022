@@ -47,8 +47,8 @@ const WINDOW_BUSY_PAUSE: Duration = Duration::from_millis(2);
 /// once, and what then needs another frame asks for it itself.
 const REPAINT_DELAY: Duration = Duration::from_millis(1);
 
-/// A read of rolling samples is to take about this long: the screen moves
-/// on so often.
+/// Rolling samples are shown about this often, and a read of them is to
+/// take no longer.
 const ROLL_READ_SECS: f64 = 0.04;
 
 /// How long `Auto` looks for a trigger before it shows a capture without.
@@ -58,8 +58,12 @@ const ROLL_READ_SECS: f64 = 0.04;
 /// in graded retention as the colour of the rare.
 const AUTO_WAIT: Duration = Duration::from_millis(100);
 
-/// The most bytes of such a read, as OpenHantek has it.
-const ROLL_READ_MOST: usize = protocol::PACKET_BYTES * 78;
+/// The most bytes of a read, as OpenHantek has it for those that roll.
+/// What is read is made into samples before the next read, and the device
+/// goes on meanwhile: the library has transfers out for 128 KB, 4 ms at
+/// 30 MS/s, and what comes after they are full is lost. This is a good
+/// millisecond of it then.
+const READ_MOST: usize = protocol::PACKET_BYTES * 78;
 
 /// So many blocks in a row that came short are an error. One may be of a
 /// system that was busy; with each of them the window has nothing new to
@@ -416,7 +420,7 @@ fn of_channel(raw: &[u8], channels: usize, channel: usize) -> impl Iterator<Item
 fn roll_read_bytes(sampling: &Sampling, channels: usize) -> usize {
     let bytes = sampling.raw_rate() as f64 * channels as f64 * ROLL_READ_SECS;
     let packet = protocol::PACKET_BYTES;
-    ((bytes / packet as f64).round() as usize * packet).clamp(packet, ROLL_READ_MOST)
+    ((bytes / packet as f64).round() as usize * packet).clamp(packet, READ_MOST)
 }
 
 /// What the device was told. All of it stops the sampling when it is told.
@@ -429,8 +433,10 @@ struct Told {
     cal_frequency: Option<u32>,
 }
 
-/// The samples that are shown as they come.
-struct Roll {
+/// The samples as they are made of what is read, piece by piece: those of
+/// a block, or those that are shown as they come. What the device gave is
+/// not kept, there is too much of it: 30 MB for a block of a second.
+struct Stream {
     /// What they are sampled with and made of: others do not go next to
     /// them.
     sampling: Sampling,
@@ -444,13 +450,17 @@ struct Roll {
     /// One for each channel, from one read to the next: there are no seams
     /// in what they make.
     decimators: Vec<Decimator>,
-    /// The last screen of each channel.
+    /// What was made of each channel; of those that roll the last screen.
     volts: [Volts; 2],
     /// How many samples of each channel there were since the start.
     count: usize,
+    /// Whether any of each channel clipped since this was asked last.
+    clipped: [bool; 2],
+    /// When those that roll were shown last.
+    shown: Option<Instant>,
 }
 
-impl Roll {
+impl Stream {
     fn new(config: &Config) -> Self {
         let channels = config.channels();
         let ratio = config.sampling.oversampling as usize;
@@ -466,7 +476,14 @@ impl Roll {
                 .collect(),
             volts: Default::default(),
             count: 0,
+            clipped: [false; 2],
+            shown: None,
         }
+    }
+
+    /// How many bytes are to be read for `samples` of each channel.
+    fn bytes_for(&self, samples: usize) -> usize {
+        self.settling + self.decimators[0].raw_for(samples) * self.channels
     }
 
     /// Whether it is of what `config` asks for.
@@ -477,33 +494,47 @@ impl Roll {
             && self.order == config.order
     }
 
-    /// Takes what was read. Tells whether any of each channel clipped.
-    fn push(&mut self, mut raw: &[u8], config: &Config, calibration: &Calibration) -> [bool; 2] {
+    /// Takes what was read. The filters begin with the first sample after
+    /// those dropped: see [`protocol::SETTLE_BYTES`].
+    fn push(&mut self, mut raw: &[u8], config: &Config, calibration: &Calibration) {
         let dropped = self.settling.min(raw.len());
         self.settling -= dropped;
         raw = &raw[dropped..];
-        self.rest.extend_from_slice(raw);
+        // Mostly there is no rest, and nothing is copied.
+        let joined;
+        let raw = if self.rest.is_empty() {
+            raw
+        } else {
+            self.rest.extend_from_slice(raw);
+            joined = std::mem::take(&mut self.rest);
+            &joined[..]
+        };
 
-        let whole = self.rest.len() / self.channels * self.channels;
-        let mut clipped = [false; 2];
-        // No more than a screen is kept.
-        let keep = config.trigger.screen.ceil() as usize + 1;
+        let whole = raw.len() / self.channels * self.channels;
+        let mut counted = false;
         for channel in 0..self.channels {
+            // Channel 1 comes along with channel 2 alone.
+            if !config.enabled[channel] {
+                continue;
+            }
             let mut made = Decimated::default();
             let decimator = &mut self.decimators[channel];
-            decimator.push(
-                of_channel(&self.rest[..whole], self.channels, channel),
-                &mut made,
-            );
-            clipped[channel] = decimator.take_clipped();
-            if channel == 0 {
+            decimator.push(of_channel(&raw[..whole], self.channels, channel), &mut made);
+            self.clipped[channel] |= decimator.take_clipped();
+            if !std::mem::replace(&mut counted, true) {
                 self.count += made.samples.len();
             }
             self.volts[channel].extend(&made, calibration, config, channel);
-            self.volts[channel].keep(keep);
         }
-        self.rest.drain(..whole);
-        clipped
+        self.rest = raw[whole..].to_vec();
+    }
+
+    /// Keeps the last screen of those that roll, and no more.
+    fn keep_screen(&mut self, config: &Config) {
+        let keep = config.trigger.screen.ceil() as usize + 1;
+        for volts in &mut self.volts {
+            volts.keep(keep);
+        }
     }
 }
 
@@ -575,7 +606,7 @@ struct Worker {
     /// The number of the request that is.
     serial: u64,
     told: Told,
-    roll: Option<Roll>,
+    roll: Option<Stream>,
     /// Whether the device was told to sample.
     sampling: bool,
     /// What is read from the device.
@@ -862,20 +893,30 @@ impl Worker {
         };
         let config = &acquire.config;
         let channels = config.channels();
-        let oversampling = config.sampling.oversampling as usize;
-        let decimator = || Decimator::new(config.acquisition, config.order, oversampling);
-        // The filter of Hi-res drops its first samples: more are read.
-        let net = decimator().raw_for(BLOCK_SAMPLES);
-        let gross = protocol::gross_samples(net, channels);
-        self.raw.resize(gross * channels, 0);
+        // The filter of Hi-res drops its first samples, and the start of
+        // what the device gives is dropped: more is read.
+        let mut stream = Stream::new(config);
+        let bytes = stream.bytes_for(BLOCK_SAMPLES);
+        let per_second = config.sampling.raw_rate() as f64 * channels as f64;
 
-        // One read for all of it, with the time it takes and some.
-        let secs = gross as f64 / config.sampling.raw_rate() as f64;
+        // Read in pieces, each made into samples before the next: see
+        // `READ_MOST`. A piece gets the time it takes and some.
         device.start()?;
         self.sampling = true;
-        let read = device.read(&mut self.raw, Duration::from_secs_f64(2.0 * secs + 1.0))?;
-        if read < self.raw.len() {
-            warn!("{} bytes of {}", read, self.raw.len());
+        self.raw.resize(READ_MOST, 0);
+        let mut read = 0;
+        while read < bytes {
+            let piece = &mut self.raw[..READ_MOST.min(bytes - read)];
+            let secs = piece.len() as f64 / per_second;
+            let got = device.read(piece, Duration::from_secs_f64(2.0 * secs + 1.0))?;
+            stream.push(&piece[..got], config, device.calibration());
+            read += got;
+            if got < piece.len() {
+                break;
+            }
+        }
+        if read < bytes {
+            warn!("{} bytes of {}", read, bytes);
             self.short_reads += 1;
             if self.short_reads >= SHORT_READS_MOST {
                 self.short_reads = 0;
@@ -884,21 +925,9 @@ impl Worker {
             return Ok(());
         }
         self.short_reads = 0;
-
-        // What comes first is of no use: see `protocol::SETTLE_BYTES`.
-        let good = &self.raw[(gross - net) * channels..];
-        let mut clipped = [false; 2];
-        let mut volts: [Volts; 2] = Default::default();
-        for channel in 0..channels {
-            if !config.enabled[channel] {
-                continue;
-            }
-            let mut decimator = decimator();
-            let mut made = Decimated::default();
-            decimator.push(of_channel(good, channels, channel), &mut made);
-            clipped[channel] = decimator.take_clipped();
-            volts[channel].extend(&made, device.calibration(), config, channel);
-        }
+        let clipped = stream.clipped;
+        let trigger_delay = stream.decimators[0].trigger_delay();
+        let volts = stream.volts;
 
         let trigger = &config.trigger;
         let screen = (trigger.screen.ceil() as usize).min(BLOCK_SAMPLES);
@@ -929,7 +958,7 @@ impl Worker {
             before,
             screen - before,
         )
-        .map(|at| at - decimator().trigger_delay());
+        .map(|at| at - trigger_delay);
         if found.is_some() {
             self.untriggered_since = None;
         } else if trigger.mode != TriggerMode::Auto {
@@ -986,7 +1015,7 @@ impl Worker {
         if told || !same || !self.sampling {
             device.start()?;
             self.sampling = true;
-            self.roll = Some(Roll::new(config));
+            self.roll = Some(Stream::new(config));
         }
         let Some(roll) = &mut self.roll else {
             return Ok(());
@@ -996,10 +1025,21 @@ impl Worker {
         self.raw.resize(bytes, 0);
         let secs = bytes as f64 / (config.sampling.raw_rate() as f64 * channels as f64);
         let read = device.read(&mut self.raw, Duration::from_secs_f64(4.0 * secs + 1.0))?;
-        let clipped = roll.push(&self.raw[..read], config, device.calibration());
-        if roll.count == 0 {
+        roll.push(&self.raw[..read], config, device.calibration());
+        roll.keep_screen(config);
+        // Not after every read: at the rates the device is read at there
+        // are hundreds of them in a second. A single capture ends with the
+        // read that has the last of its screen.
+        let single = acquire.mode == AcquireMode::Single;
+        let full = single && roll.count as f32 >= config.trigger.screen;
+        let due = roll
+            .shown
+            .is_none_or(|shown| shown.elapsed().as_secs_f64() >= ROLL_READ_SECS);
+        if roll.count == 0 || !(due || full) {
             return Ok(());
         }
+        roll.shown = Some(Instant::now());
+        let clipped = std::mem::take(&mut roll.clipped);
 
         let frame = Frame {
             channels: (0..channels)
@@ -1021,15 +1061,11 @@ impl Worker {
             clipped,
         };
         // A single capture is a screen of them.
-        if acquire.mode == AcquireMode::Single {
-            if roll.count as f32 >= config.trigger.screen {
-                self.emit(Event::Frame(frame));
-                return self.stop();
-            }
-            self.emit_news(Event::Frame(frame));
-        } else {
-            self.emit_news(Event::Frame(frame));
+        if full {
+            self.emit(Event::Frame(frame));
+            return self.stop();
         }
+        self.emit_news(Event::Frame(frame));
         Ok(())
     }
 }
@@ -1213,13 +1249,128 @@ mod tests {
         assert_eq!(stopped(&events), 0);
     }
 
+    /// The samples of channel 1 the worker makes of the PDM of the virtual
+    /// device, as `settings` have it sampled, read in pieces: `count` of
+    /// them, the first of the time `secs` after the bytes that are dropped.
+    fn pdm_samples(settings: &Settings, sampling: Sampling, secs: f64, count: usize) -> Vec<f32> {
+        use crate::generator::Waveform;
+        let config = Config {
+            sampling,
+            ..settings.config()
+        };
+        let signal = Signal {
+            waveform: Waveform::Pdm,
+            ..Signal::default()
+        };
+        let mut generator = Generator::new([signal; 2]);
+        generator.set_channels(config.channels() as u8).unwrap();
+        generator.set_sample_rate(sampling.id).unwrap();
+        for (channel, scale) in config.scales.into_iter().enumerate() {
+            generator.set_scale(channel, scale).unwrap();
+        }
+        let mut stream = Stream::new(&config);
+        let dropped = (stream.settling / stream.channels) as f64 / sampling.raw_rate() as f64;
+        let mut raw = vec![0; stream.bytes_for(count)];
+        // Pieces of a size that is no whole number of anything.
+        for piece in raw.chunks_mut(READ_MOST - 13) {
+            generator.fill(secs - dropped, piece);
+            stream.push(piece, &config, generator.calibration());
+        }
+        assert_eq!(stream.volts[0].samples.len(), count);
+        std::mem::take(&mut stream.volts[0].samples)
+    }
+
+    /// How far `a` and `b` are apart, RMS, in what they have of the sound:
+    /// in the means of as many of them as are 50 µs, of samples at `rate`.
+    fn rms_of_difference(a: &[f32], b: &[f32], rate: u32) -> f64 {
+        let each = (rate / 20_000) as usize;
+        let apart: Vec<f64> = a
+            .chunks_exact(each)
+            .zip(b.chunks_exact(each))
+            .map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a - b) as f64).sum::<f64>() / each as f64)
+            .collect();
+        (apart.iter().map(|apart| apart * apart).sum::<f64>() / apart.len() as f64).sqrt()
+    }
+
+    #[test]
+    fn hi_res_noise_is_of_no_time_base() {
+        // A stream of bits has its noise in the MHz. What of it is above
+        // half the rate of the ADC is in the sound for good; how much of
+        // it there is must not be of the time base.
+        const SECS: f64 = 0.01;
+        let mut settings = Settings::default();
+        settings.channels[0].scale = Scale::Mv200;
+        let mut slow = Vec::new();
+        for ms in [1.0, 2.0, 5.0, 10.0, 20.0, 50.0] {
+            settings.time_scale = TimeScale::at_least(ms * 1e-3);
+            settings.channels[1].enabled = false;
+            settings.acquisition = Acquisition::HiRes;
+            let sampling = settings.sampling();
+            assert_eq!(sampling.raw_rate(), 30_000_000, "{ms} ms");
+            let rate = sampling.rate;
+            let count = (rate as f64 * SECS) as usize;
+            // All of the same time of the signal, well into it.
+            let secs = 0.1;
+            let made = pdm_samples(&settings, sampling, secs, count);
+
+            // The same at once: `Decimator` alone, of the bytes at 30 MS/s.
+            let whole = {
+                let mut all = settings.clone();
+                all.time_scale = TimeScale::all().next().unwrap();
+                let fastest = all.sampling();
+                assert_eq!((fastest.raw_rate(), fastest.oversampling), (30_000_000, 1));
+                let ratio = sampling.oversampling as usize;
+                let decimator = Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio);
+                let raw = pdm_samples(&all, fastest, secs, decimator.raw_for(count));
+                // Back to the steps they were, to within a part of 10^5.
+                let scale = settings.channels[0].scale;
+                let calibration = Calibration::default();
+                let zero = calibration.offset(scale, 0, true);
+                let steps = raw.iter().map(|volts| {
+                    (volts * scale.steps_per_volt() * calibration.gain(scale, 0) + zero).round()
+                        as u8
+                });
+                let mut out = Decimated::default();
+                Decimator::new(Acquisition::HiRes, settings.hi_res_order, ratio)
+                    .push(steps, &mut out);
+                out.samples
+                    .iter()
+                    .map(|steps| calibration.volts(*steps, scale, 0, &sampling))
+                    .collect::<Vec<f32>>()
+            };
+            assert_eq!(made.len(), whole.len());
+            assert!(rms_of_difference(&made, &whole, 20_000) < 1e-6, "{ms} ms");
+
+            // With two channels the ADC is half as fast: next to nothing
+            // of the bits is above half of that either.
+            settings.channels[1].enabled = true;
+            let both = settings.sampling();
+            assert_eq!(both.raw_rate(), 15_000_000, "{ms} ms");
+            let noise = rms_of_difference(&pdm_samples(&settings, both, secs, count), &made, rate);
+            println!("{ms} ms/div, two channels: {noise} V");
+            assert!(noise < 0.002, "{ms} ms, two channels: {noise}");
+
+            // As it was, and as `Sample` still has the device sample: the
+            // slower the time base, the slower the ADC.
+            settings.channels[1].enabled = false;
+            settings.acquisition = Acquisition::Sample;
+            let table = settings.sampling();
+            settings.acquisition = Acquisition::HiRes;
+            let noise = rms_of_difference(&pdm_samples(&settings, table, secs, count), &made, rate);
+            println!("{ms} ms/div: {} Sa/s, {noise} V", table.raw_rate());
+            slow.push(noise);
+        }
+        // At 10 MS/s little, at 2 MS/s several times as much.
+        assert!(slow[0] < 0.004 && slow[5] > 3.0 * slow[0], "{slow:?}");
+    }
+
     #[test]
     fn roll_reads() {
         // 20 kS/s of one channel: two packets in 51 ms.
         assert_eq!(roll_read_bytes(&SAMPLINGS[0], 1), 1024);
         assert_eq!(roll_read_bytes(&SAMPLINGS[0], 2), 1536);
         // 1 MS/s of two channels: no more than OpenHantek reads.
-        assert_eq!(roll_read_bytes(&SAMPLINGS[6], 2), ROLL_READ_MOST);
+        assert_eq!(roll_read_bytes(&SAMPLINGS[6], 2), READ_MOST);
     }
 
     #[test]
@@ -1236,14 +1387,15 @@ mod tests {
         };
         config.trigger.screen = 5.0;
         let calibration = Calibration::default();
-        let mut roll = Roll::new(&config);
+        let mut roll = Stream::new(&config);
         assert!(roll.fits(&config));
         roll.settling = 4;
 
         // Four bytes dropped, then a sample of each channel, one more of
         // the first and a byte.
         let raw = [9, 9, 9, 9, 128, 128, 128, 128, 255, 128, 128];
-        assert_eq!(roll.push(&raw, &config, &calibration), [true, false]);
+        roll.push(&raw, &config, &calibration);
+        assert_eq!(std::mem::take(&mut roll.clipped), [true, false]);
         assert_eq!(roll.count, 1);
         assert_eq!(roll.volts[0].samples, [0.0]);
         assert_eq!(roll.volts[1].samples, [0.0]);
@@ -1251,11 +1403,9 @@ mod tests {
 
         // The rest of the second sample, in pieces: clipped was channel 1,
         // in the read before.
-        assert_eq!(roll.push(&[128], &config, &calibration), [false, false]);
-        assert_eq!(
-            roll.push(&[128, 128], &config, &calibration),
-            [false, false]
-        );
+        roll.push(&[128], &config, &calibration);
+        roll.push(&[128, 128], &config, &calibration);
+        assert_eq!(roll.clipped, [false, false]);
         assert_eq!(roll.count, 2);
         assert!(roll.volts[0].samples[1] > 2.0);
         assert_eq!(roll.volts[0].least[1], 0.0);
@@ -1266,6 +1416,7 @@ mod tests {
         // No more than a screen is kept.
         let raw = [128; 4 * 20];
         roll.push(&raw, &config, &calibration);
+        roll.keep_screen(&config);
         assert_eq!(roll.count, 22);
         for volts in &roll.volts {
             assert_eq!(volts.samples.len(), 6);

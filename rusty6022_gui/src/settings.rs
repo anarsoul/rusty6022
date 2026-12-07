@@ -7,7 +7,7 @@
 use rusty6022_lib::protocol::{Sampling, Scale, sampling_for};
 
 use crate::analysis::MathOp;
-use crate::device::{Config, TriggerConfig, TriggerSource};
+use crate::device::{BLOCK_SAMPLES, Config, TriggerConfig, TriggerSource};
 use crate::generator::Signal;
 use crate::screen::MATH_CHANNEL;
 pub use rusty6022_lib::decimate::Acquisition;
@@ -28,6 +28,12 @@ pub const SCREEN_SAMPLES: u32 = 10_000;
 /// From this rate down a block would take seconds: the samples are shown as
 /// they come then, rolling through the screen, without a trigger.
 pub const ROLL_RATE: u32 = 10_000;
+
+/// The most samples of the device, of each channel, that a block is made
+/// of. A block takes as long whatever the device samples at; this is of
+/// the work it is to make the samples of it. As it is it holds nothing
+/// back: the longest block is a second, of 30 MS/s.
+pub const HI_RES_BLOCK_MOST: u64 = 32_000_000;
 /// What the inputs let through, about: the device has no filter before its
 /// ADC, and samples at 30 MS/s at most.
 pub const BANDWIDTH_HZ: f64 = 20e6;
@@ -215,8 +221,8 @@ pub struct Settings {
     pub cal_frequency: u32,
     /// The device has the modification for AC coupling. It can not tell.
     pub ac_mod: bool,
-    /// What a sample is made of at the rates below the 10 MS/s the device
-    /// takes them at.
+    /// What a sample is made of at the rates below the one the device
+    /// takes them at, and with it that one: see [`Settings::sampling`].
     pub acquisition: Acquisition,
     /// The order of the filter of Hi-res.
     pub hi_res_order: u8,
@@ -269,13 +275,27 @@ impl Settings {
     }
 
     /// The rate for the time base: the fastest at which the screen is no
-    /// more than `SCREEN_SAMPLES`, and that gets through USB.
+    /// more than `SCREEN_SAMPLES`, and that gets through USB. Where the
+    /// samples are made of all the device takes for them, it takes as
+    /// many as it can: see [`Sampling::oversampled`]. `Sample` leaves the
+    /// device at the rate OpenHantek has for the time base.
     pub fn sampling(&self) -> Sampling {
-        sampling_for(
+        let channels = self.sampled_channels();
+        let sampling = sampling_for(
             H_DIVS as f64 * self.time_scale.secs(),
             SCREEN_SAMPLES,
-            self.sampled_channels(),
-        )
+            channels,
+        );
+        if self.acquisition == Acquisition::Sample {
+            return sampling;
+        }
+        // Samples that roll are in no block.
+        let block = if sampling.rate <= ROLL_RATE {
+            0.0
+        } else {
+            BLOCK_SAMPLES as f64 / sampling.rate as f64
+        };
+        sampling.oversampled(block, HI_RES_BLOCK_MOST, channels)
     }
 
     /// Whether the samples roll through the screen as they come.

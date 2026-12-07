@@ -204,13 +204,27 @@ marked with a dot; with `Smooth` the curve between them is that of sin(x)/x
 interpolation.
 
 From 500 ns per division on the device samples faster than the time base
-needs, up to 200 times. `Acquire` chooses what is made of that:
+needs. `Acquire` chooses what is made of that, and how fast the device
+samples. With `Sample` that is 10 MS/s down to 10 ms per division and
+slower below, up to 200 samples for one. With `Hi-res` and `Peak detect`
+it is as fast as USB takes it, 30 MS/s with one channel and 15 MS/s with
+two, at every time base down to 200 ms per division, up to 6000 samples
+for one, and the header tells both rates: `30 MSa/s → 500 kSa/s`. The
+rate of the device is that of the samples by a whole number, so with two
+channels it is 12 MS/s at 500 µs per division, and the 10 MS/s of the
+samples at 100 µs. Nothing
+filters before the ADC: what the signal has above half the rate the device
+samples at shows as something slower, and no filter takes it out again.
+The noise in the sound of a stream of bits was six times as much at
+50 ms per division as at 10 ms while the device sampled slower there.
+A block takes as long as before; making the samples of it takes a quarter
+of a core.
 
 - `Sample`: the first alone, as a scope does that only leaves samples out.
   Noise and spikes show, and what is too fast shows as something slower.
 - `Hi-res`: all of them, through a filter. Less noise, and half a bit more
   than the eight of the ADC for every doubling of the samples, which the
-  header tells: `Hi-res, ~11 bit`. What is too fast for the rate is kept
+  header tells: `Hi-res, ~13 bit`. What is too fast for the rate is kept
   out: a stream of bits at some MHz shows as the sound in it.
 - `Peak detect`: their mean, with a band behind it from the least to the
   most of them: a spike too short for the time base still shows. Min, Max
@@ -220,8 +234,8 @@ The filter is a CIC filter of order `Filter`, 3 as it comes: the mean taken
 that many times over. Each order holds what is too fast down by 13 dB at
 worst, and nothing is left at the multiples of the sample rate. What is
 between half the rate and the rate is held down less, and still shows as
-something slower. At 2 MS/s and above, with fewer than four samples for
-one, it is the plain mean.
+something slower. With fewer than four samples for one it is the plain
+mean: at 10 MS/s and above, and with two channels at 5 MS/s.
 
 The trigger is found in the samples as they are shown, with `Peak detect`
 in those `Hi-res` would show: not in a stream of bits, which passes any

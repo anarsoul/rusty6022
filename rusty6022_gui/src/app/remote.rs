@@ -426,6 +426,7 @@ impl App {
                 "captures": self.captures,
                 "captures_per_s": num(self.rate),
                 "sample_rate_hz": self.prefs.settings.sampling().rate,
+                "adc_sample_rate_hz": self.prefs.settings.sampling().raw_rate(),
                 "roll": self.prefs.settings.roll(),
                 "clipped": clipped,
                 "aliasing_likely": self.aliased_lately > 0,

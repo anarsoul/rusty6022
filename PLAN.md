@@ -1435,3 +1435,148 @@ Not done:
   have none of.
 - The thread that accepts does not pause after an error of `accept`:
   with no descriptors left it takes a core.
+
+## Hi-res: the ADC as fast as it goes
+
+Asked for after a measurement in onebitdawn (its `agents/hardware.md`,
+commit 35ddcc9): sines in a PDM stream of 8 Mbit/s, Hi-res of order 3.
+The noise from 20 Hz to 20 kHz was 17 to 21 mV RMS at one time base and
+60 mV at the slower one, of 50 kS/s. It went with the rate, not with the
+signal.
+
+Why: the device has no filter before its ADC, and the slower the time
+base, the slower the ADC is run: 10 MS/s down to 100 kS/s, then 5, 2 and
+1 MS/s, less in roll. The shaped noise of the PDM, 0.5 to 4 MHz, is then
+above half the rate of the ADC and folds into the sound before the CIC
+filter sees it. No filter takes it out again.
+
+So with `Hi-res` and `Peak detect` the ADC is run as fast as USB takes
+it, 30 MS/s with one channel and 15 MS/s with two, and the CIC filter
+makes the rate of the time base of that. `Sample` stays as it is: the
+first of the samples of the table of OpenHantek, which shows aliasing as
+it is. `Peak detect` goes along with `Hi-res`: its trigger is of the same
+filter, and its band is of spikes the shorter the faster the ADC.
+
+What was asked for and is not done so:
+
+- A budget of 4 M samples of a channel for a capture. That is what a
+  block has today at the slow time bases, 20000 × 200: at 50 ms/div the
+  block of two screens is a second, and 4 M would make 4 MS/s of it, with
+  the noise of the PDM still above half of that. The noise can only be the
+  same from 1 to 50 ms/div with the same 30 MS/s at all of them, 30 M
+  samples at 50 ms/div. A block takes as long whatever the rate, so the
+  captures in a second stay as they are; the budget bounds only the work
+  of the filter and what goes over USB. It is a constant,
+  `HI_RES_BLOCK_MOST`, 32 M to begin with, and the measurement of step 7
+  says whether it stays.
+- What bounds the rate besides: the sums of the filter are of 8 bits and
+  the order times those of the ratio, and have 64. With order 4 that is a
+  ratio of 6000 at most: 30 MS/s down to 5 kS/s, 12 MS/s for 2 kS/s, and
+  so on down in roll.
+- The ratio is a whole number at every rate of the time bases with some
+  rate of the device: nothing is resampled and no rate is bent.
+- The warning of aliasing is not of a bandwidth: it is of samples that
+  have little to do with each other, and stays so. What it tells is put
+  right: with Hi-res what folds for good is above half the rate of the
+  ADC, and what the filter holds down less is named as before.
+
+Steps:
+
+- [x] 1. `protocol.rs`: `Sampling::oversampled`, the fastest rate of
+      `RATES` for a rate of the time base that USB takes with the
+      channels, by a whole ratio of 6000 at most, with no more samples in
+      `secs` than a budget; the one of the table where there is none.
+      `Sampling::high_speed` is of the rate of the device, not of the
+      samples made: the offsets of the calibration for 30 MS/s are those
+      of the ADC at 30 MS/s. Tests.
+- [x] 2. `decimate.rs`: ratios up to 6000 with order 4, in pieces as at
+      once; the text at its top.
+- [x] 3. `Settings::sampling`: the table for `Sample`, `oversampled` of
+      it otherwise. Roll and the samples of the screen are of the rate of
+      the time base, as before.
+- [x] 4. The worker, a block: read in pieces and made into samples as
+      they come, the decimators kept from one piece to the next and begun
+      after what is dropped for `SETTLE_BYTES`. The block of the device
+      is not kept. A piece that came short is as a block that came short.
+- [x] 5. The worker, roll: a read of 40 ms is more than the 78 packets it
+      is held to; a frame for each of them at 30 MS/s would be 750 in a
+      second. A frame every 40 ms, of as many reads as that takes.
+- [x] 6. A test with the virtual device and its PDM, Hi-res, 1 to
+      50 ms/div: what is captured against the same time of the signal at
+      30 MS/s through the filter at once, sample for sample where the
+      rate is 30 MS/s, and the noise from 20 Hz to 20 kHz the same within
+      a few percent at all of them. Written first, to tell what it is
+      today.
+- [x] 7. CPU and captures in a second at 20, 50 and 100 ms/div, one
+      channel and two, release build, with the virtual device and with
+      the DSO-6022BE; gaps at 30 MS/s over a second, by the phase of the
+      bit clock of the PDM. On the machine at hand; the X230 is the
+      user's to try.
+- [x] 8. The header: `Hi-res, ~13 bit` of the real ratio, and both rates,
+      `30 MSa/s → 500 kSa/s`; what pointing at it tells, and the warning
+      of aliasing. `get_state` of the MCP server tells the rate of the
+      ADC too.
+- [x] 9. On the device, with the PDM of onebitdawn: the noise from 20 Hz
+      to 20 kHz at 1 to 50 ms/div. The numbers into its `hardware.md` are
+      the user's to put there.
+- [x] 10. README, CHANGELOG, AGENTS, `docs/hantek6022_protocol.md` where
+      it tells of the oversampling.
+
+What came of it.
+
+6 is of the stream of the worker and the generator, not of a worker that
+runs: a block of the virtual device takes as long as one of the real, and
+the test would take seconds. What the stream makes of the PDM in pieces
+is, sample for sample, what `Decimator` makes of the same bytes at once,
+at 1 to 50 ms/div. Against that, in the means of 50 µs, with the PDM at
+200 mV/div: two channels, at 15 MS/s, 0.4 to 0.5 mV RMS at every time
+base; the rates of the table 1.9 mV at 10 MS/s, 3.1 mV at 5 MS/s and
+8.0 mV at 2 MS/s.
+
+9, on the DSO-6022BE: the 1 kHz sine of onebitdawn in its PDM, the probe
+at 10x on GPIO5, 1 V/div, Hi-res of order 3, one channel. The noise from
+200 Hz to 10 kHz of a screen, without the sine and its harmonics, in mV
+RMS, three captures each:
+
+| time base | before, ADC at | before | now, ADC at 30 MS/s |
+|-----------|----------------|--------|---------------------|
+| 2 ms      | 10 MS/s        | 12.9   | 1.2                 |
+| 5 ms      | 10 MS/s        | 12.6   | 1.1                 |
+| 10 ms     | 10 MS/s        | 12.2   | 1.2                 |
+| 20 ms     | 5 MS/s         | 24.1   | 1.1                 |
+| 50 ms     | 2 MS/s         | 74.5   | 1.0                 |
+
+So 10 MS/s was too slow for these bits as well. 1 ms/div was not
+measured. Not repeated as onebitdawn had it: its `thd-speaker.bin`, 250 Hz
+and 4 kHz, 20 Hz to 20 kHz; its `hardware.md` is not touched.
+
+7, release build, i7-9750H, Linux, in percent of a core. The loop of
+`Decimator::push` was written anew for it, one sample made at a time with
+what is counted at hand: 30 M samples of the device took 210 ms and take
+60, and the worker 35 % before that.
+
+| | worker | captures in a second |
+|---|---|---|
+| 1 ms/div, one channel | 25 | 40 |
+| 50 ms/div, one channel | 27 | 1.0 |
+| 50 ms/div, two channels | 24 | 1.0 |
+| 50 ms/div, Peak detect | 22 | 1.0 |
+| 100 ms/div, roll | 22 | frames 24 |
+
+The budget stays at 32 M: it holds nothing back. Not done of 7: the
+X230; gaps over a block of a second at 30 MS/s were not looked for. A
+piece of 40 KB comes in 1.3 ms and is worked through in a tenth of that,
+and the transfers of the library are good for 4 ms.
+
+Not done:
+
+- The virtual device does not make 30 MS/s in the time they take: 10 M
+  samples of its PDM took 0.62 s and take 0.39 s, without `rem_euclid`,
+  `floor` and `round` for each, a sine 0.30 s, a square 0.45 s. Its
+  worker is at a whole core, and a block of the PDM takes a quarter
+  longer than one of the device: 0.8 captures in a second at 50 ms/div,
+  1.8 at 20 ms/div. A thread of its own for the generator would take the
+  filter off it, a fifth, which is not enough: its samples are to be made
+  on several threads at once, the noise begun anew for each part.
+- A capture is not given up when the settings change: at 50 ms/div a
+  command waits for the block, a second, as before.

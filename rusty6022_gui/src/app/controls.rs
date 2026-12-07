@@ -16,8 +16,10 @@ use crate::state::View;
 use rusty6022_lib::decimate::CIC_ORDERS;
 
 const ACQUIRE_HINT: &str = "What a sample is made of at the time bases the device samples \
-     faster for than they need, up to 200 times: the slower ones, from 500 ns per division \
-     on.\n\nSample takes the first of them alone: the noise and the spikes there are \
+     faster for than they need: the slower ones, from 500 ns per division on. With Hi-res \
+     and Peak detect the device samples as fast as it can at all of them, with Sample \
+     slower at the slow ones: what is too fast for the device shows as something slower \
+     whatever is made of its samples.\n\nSample takes the first of them alone: the noise and the spikes there are \
      show, and so does what is too fast, as something slower.\n\nHi-res makes it of all \
      of them with a filter: less noise, more than the eight bits of the ADC, and what is \
      too fast for the rate is kept out. The header of the screen tells how many bits it is \
