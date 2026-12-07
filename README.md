@@ -191,6 +191,10 @@ be dragged, and a double click centres them: channel positions on the left,
 the trigger level on the right, the trigger point on top. The trigger level
 is a voltage: it goes along when its channel is moved or scaled.
 
+The trigger source is a channel or, where there is one, the math trace:
+the level is then of the math trace, in its unit, around the centre of
+the screen. `Auto` puts the trigger on a channel.
+
 The time bases are from 100 ns to 10 s per division. The device samples at
 30 MS/s at most with one channel and 15 MS/s with two, all that gets
 through USB without gaps; channel 2 alone is sampled as both. At the fastest

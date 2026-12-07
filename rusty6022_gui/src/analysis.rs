@@ -92,7 +92,16 @@ impl MathOp {
         }
     }
 
-    fn apply(self, ch1: f32, ch2: f32) -> f32 {
+    /// What a division of the result is, of what one is of each channel:
+    /// the larger of them, or their product for a product.
+    pub fn per_div(self, per_div: [f32; 2]) -> f32 {
+        match self {
+            MathOp::Mul => per_div[0] * per_div[1],
+            _ => per_div[0].max(per_div[1]),
+        }
+    }
+
+    pub fn apply(self, ch1: f32, ch2: f32) -> f32 {
         match self {
             MathOp::Off => 0.0,
             MathOp::Add => ch1 + ch2,
@@ -126,10 +135,7 @@ pub fn math(op: MathOp, traces: [(&Trace, Volts); 2]) -> Option<Math> {
     if op == MathOp::Off || ch1.divs.len() != ch2.divs.len() {
         return None;
     }
-    let per_div = match op {
-        MathOp::Mul => volts1.per_div * volts2.per_div,
-        _ => volts1.per_div.max(volts2.per_div),
-    };
+    let per_div = op.per_div([volts1.per_div, volts2.per_div]);
     let combine = |ch1: &[f32], ch2: &[f32]| -> Vec<f32> {
         ch1.iter()
             .zip(ch2)

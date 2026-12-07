@@ -6,7 +6,7 @@ use rusty6022_lib::Scale;
 
 use crate::device::Frame;
 use crate::measure;
-use crate::screen::Trace;
+use crate::screen::{MATH_CHANNEL, Trace};
 use crate::settings::{
     Acquisition, H_DIVS, NUM_CHANNELS, Settings, TimeScale, TriggerMode, TriggerSlope,
     UNITS_PER_DIV, V_DIVS,
@@ -45,6 +45,15 @@ pub struct Auto {
     acquisition: Option<Acquisition>,
 }
 
+/// The channel the trigger is to be of. Not the math trace: the scales and
+/// the middle of the signal are found of the channels.
+fn trigger_channel(settings: &Settings) -> usize {
+    match settings.trigger_channel() {
+        MATH_CHANNEL => 1,
+        channel => channel,
+    }
+}
+
 impl Auto {
     pub fn running(&self) -> bool {
         self.step.is_some()
@@ -62,7 +71,7 @@ impl Auto {
         settings.time_offset_div = 0.0;
         settings.trigger_mode = TriggerMode::Auto;
         settings.trigger_slope = TriggerSlope::Rising;
-        settings.trigger_source = settings.trigger_channel();
+        settings.trigger_source = trigger_channel(settings);
         settings.trigger_level_div = 0.0;
         // The scales are to take all of the signal, what the mean of
         // Hi-res evens out too: of a stream of bits far faster than the
@@ -114,7 +123,7 @@ impl Auto {
             Step::Period(at) => {
                 // Of the trigger channel if it has a signal, of the other
                 // one if only that has.
-                let source = settings.trigger_channel();
+                let source = trigger_channel(settings);
                 let cycles = [source, NUM_CHANNELS + 1 - source]
                     .into_iter()
                     .filter_map(|channel| {
@@ -245,9 +254,12 @@ mod tests {
         };
         settings.channels[0].scale = Scale::Mv20;
         settings.channels[0].offset_div = 2.0;
+        // A trigger on a math trace that is not there: on channel 1 then.
+        settings.trigger_source = MATH_CHANNEL;
         let mut auto = Auto::default();
         auto.start(&mut settings);
         assert!(auto.running());
+        assert_eq!(settings.trigger_source, 1);
         assert_eq!(settings.acquisition, Acquisition::Sample);
         assert_eq!(settings.channels[0].scale, Scale::V1);
 

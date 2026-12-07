@@ -1285,3 +1285,44 @@ keeping the event loop of winit for a second call.
       is no software adapter.
 
 Not tried on Windows or macOS, nor with a GPU that fails by itself.
+
+## The trigger on the math trace
+
+The trigger source is to be `Math` as well as a channel: the trigger is
+then where the math trace passes the level.
+
+The math trace is made in the window, of the traces; the trigger is found
+by the worker, in volts at the inputs, before there is a frame. So the
+worker has to make the math of the two channels itself, for the trigger
+alone, and to be told the operation and the probes, which it knows
+nothing of otherwise: the math trace is of volts at the probes.
+
+- [x] 1. `MathOp` goes from the preferences into `Settings`, as it is now
+      of what the worker is told. `gui.conf` keeps its key `math`.
+      `MathOp::per_div` tells the scale of the math trace of the scales
+      of the channels, for `analysis::math` and the settings both.
+- [x] 2. `Settings::trigger_source` is a channel or `MATH_CHANNEL`, as
+      the source of the spectrum is. `trigger_channel` gives the math
+      only while there is a math trace, both channels on and an
+      operation chosen, and a channel as before otherwise.
+- [x] 3. `TriggerConfig::source` is a `TriggerSource`: a channel, or the
+      math with its operation and the probe factors. `Settings::config`
+      makes the level of the place on the screen, at the scale of the
+      math trace and with zero at the centre, and the hysteresis: 0.15
+      of a division, or two steps of the ADC of each channel if that is
+      more; for a product, the steps of each at a division of the other.
+      A config with a channel as the source has nothing of the math in
+      it: changing the operation then starts no new capture.
+- [x] 4. The worker: with the math as the source, the operation on what
+      the trigger of each channel is found in, and `trigger::find` in
+      that. A test with the virtual device.
+- [x] 5. The window: `Math` next to the channels under `Source`, where
+      there is a math trace. The marker of the level in the colour of
+      the math. The level keeps its value when the scale of the math
+      trace changes, as it does with a channel.
+- [x] 6. `Auto` puts the trigger on a channel: the scales it finds are
+      of the channels.
+- [x] 7. README, CHANGELOG.
+
+Can be tried with the virtual device; whether it was tried with a real
+one is to be said.

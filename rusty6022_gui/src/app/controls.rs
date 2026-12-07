@@ -7,7 +7,7 @@ use rusty6022_lib::protocol::CAL_FREQUENCIES;
 use super::{App, Link, VERSION, grid, info, section, stepper};
 use crate::format::{format_cal_frequency, format_scale};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
-use crate::screen::CHANNEL_COLORS;
+use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL};
 use crate::settings::{
     Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
     TriggerSlope, UNITS_PER_DIV, V_DIVS,
@@ -360,6 +360,14 @@ fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings) {
                 let text = RichText::new(format!("CH{}", ch)).color(CHANNEL_COLORS[ch - 1]);
                 ui.selectable_value(&mut settings.trigger_source, ch, text);
             }
+            let text = RichText::new("Math").color(screen::MATH_COLOR);
+            ui.add_enabled_ui(settings.math_shown(), |ui| {
+                ui.selectable_value(&mut settings.trigger_source, MATH_CHANNEL, text);
+            })
+            .response
+            .on_disabled_hover_text(
+                "There is no math trace: it needs both channels and `Math` set.",
+            );
         });
         ui.end_row();
 

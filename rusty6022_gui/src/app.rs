@@ -461,15 +461,25 @@ impl App {
     }
 
     /// The trigger level is a place on the screen, and what it means is
-    /// volts of its channel: when that channel is moved or scaled, the
-    /// level goes along, as far as the screen reaches.
+    /// volts of its channel, or of the math trace: when that is moved or
+    /// scaled, the level goes along, as far as the screen reaches.
     fn keep_trigger_level(&mut self) {
-        let source = self.prefs.settings.trigger_channel();
-        let channel = &self.prefs.settings.channels[source - 1];
-        let now = TriggerOf {
-            channel: source,
-            offset_div: channel.offset_div,
-            volts: channel.scale.volts(),
+        let settings = &self.prefs.settings;
+        let source = settings.trigger_channel();
+        let now = if source == MATH_CHANNEL {
+            // Its zero is the centre of the screen.
+            TriggerOf {
+                channel: source,
+                offset_div: 0.0,
+                volts: settings.math_per_div(),
+            }
+        } else {
+            let channel = &settings.channels[source - 1];
+            TriggerOf {
+                channel: source,
+                offset_div: channel.offset_div,
+                volts: channel.scale.volts(),
+            }
         };
         if let Some(was) = self.trigger_of
             && was.channel == source
@@ -900,7 +910,6 @@ impl App {
         let of = (self.prefs.retain != Retain::Off).then(|| RetainedOf {
             settings: self.prefs.settings.clone(),
             smooth: self.prefs.smooth,
-            math: self.prefs.math,
         });
         if of != self.retained_of {
             self.clear_retained();
@@ -928,7 +937,6 @@ impl App {
     fn keep_histogram(&mut self) {
         let of = self.gathers().then(|| HistogramOf {
             settings: self.prefs.settings.clone(),
-            math: self.prefs.math,
             window: self.histogram_window(),
         });
         if of != self.histogram_of {
@@ -1459,7 +1467,7 @@ impl App {
     fn math_of(&self, traces: &[Trace]) -> Option<Math> {
         let of = |channel: usize| traces.iter().find(|trace| trace.channel == channel);
         analysis::math(
-            self.prefs.math,
+            self.prefs.settings.math,
             [(of(1)?, self.volts_of(1)), (of(2)?, self.volts_of(2))],
         )
     }
@@ -1588,10 +1596,10 @@ impl App {
                 ui.separator();
                 ui.label(RichText::new("Math").color(screen::MATH_COLOR));
                 egui::ComboBox::from_id_salt("math")
-                    .selected_text(self.prefs.math.label())
+                    .selected_text(self.prefs.settings.math.label())
                     .show_ui(ui, |ui| {
                         for op in MathOp::ALL {
-                            ui.selectable_value(&mut self.prefs.math, op, op.label());
+                            ui.selectable_value(&mut self.prefs.settings.math, op, op.label());
                         }
                     })
                     .response
@@ -1611,7 +1619,7 @@ impl App {
                     .into_iter()
                     .map(|channel| (channel, format!("CH{channel}")))
                     .collect();
-                if both && self.prefs.math != MathOp::Off {
+                if self.prefs.settings.math_shown() {
                     of.push((MATH_CHANNEL, "Math".to_owned()));
                 }
                 if of.len() > 1 {
@@ -1841,14 +1849,12 @@ struct ZoomOf {
 struct RetainedOf {
     settings: Settings,
     smooth: bool,
-    math: MathOp,
 }
 
 /// What the histogram is of: `window` as `App::histogram_window` has it.
 #[derive(Clone, PartialEq)]
 struct HistogramOf {
     settings: Settings,
-    math: MathOp,
     window: Option<[f32; 2]>,
 }
 

@@ -32,6 +32,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `--fallback-adapter` draws without the GPU, with a software adapter.
   The program takes one by itself where the GPU fails as the window is
   made.
+- The trigger on the math trace: `Math` as the trigger source, where there
+  is a math trace.
 
 ### Changed
 

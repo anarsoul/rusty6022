@@ -16,6 +16,7 @@ use log::{debug, warn};
 use rusty6022_lib::protocol::{self, Sampling, Scale};
 use rusty6022_lib::{Calibration, Error, Hantek6022, Stage};
 
+use crate::analysis::MathOp;
 use crate::generator::{Generator, Signal};
 use crate::settings::{Acquisition, TriggerMode, TriggerSlope};
 use rusty6022_lib::decimate::{Decimated, Decimator};
@@ -72,16 +73,25 @@ pub enum AcquireMode {
     Single,
 }
 
+/// What the trigger is found in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum TriggerSource {
+    /// The channel, 0 or 1.
+    Channel(usize),
+    /// The math trace, which the window makes of the traces, made here
+    /// as well: of volts at the probes, so with what the probes divide by.
+    Math { op: MathOp, probes: [f32; 2] },
+}
+
 #[derive(Clone, PartialEq, Debug)]
 pub struct TriggerConfig {
-    /// The channel, 0 or 1.
-    pub source: usize,
+    pub source: TriggerSource,
     pub slope: TriggerSlope,
     pub mode: TriggerMode,
-    /// In volts at the input.
+    /// In volts at the input, or in the unit of the math trace.
     pub level: f32,
     /// How far beyond the level the signal has to have been to pass it, in
-    /// volts.
+    /// the unit of the level.
     pub hysteresis: f32,
     /// Samples on the screen before the trigger point.
     pub before: f32,
@@ -897,8 +907,22 @@ impl Worker {
         // those of the device a stream of bits passes any level all the
         // time. Where they are not the ones shown, the place found is put
         // right for those.
+        let math;
+        let source = match trigger.source {
+            TriggerSource::Channel(channel) => volts[channel.min(1)].trigger(),
+            TriggerSource::Math { op, probes } => {
+                let [first, second] = &volts;
+                math = first
+                    .trigger()
+                    .iter()
+                    .zip(second.trigger())
+                    .map(|(first, second)| op.apply(first * probes[0], second * probes[1]))
+                    .collect::<Vec<_>>();
+                &math
+            }
+        };
         let found = trigger::find(
-            volts[trigger.source.min(1)].trigger(),
+            source,
             trigger.level,
             trigger.hysteresis,
             trigger.slope,
@@ -1015,6 +1039,7 @@ mod tests {
     use super::*;
     use rusty6022_lib::protocol::SAMPLINGS;
 
+    use crate::screen::MATH_CHANNEL;
     use crate::settings::{Settings, TimeScale};
 
     /// The events of a worker as the window gets them, for as long as
@@ -1080,6 +1105,36 @@ mod tests {
         let at = at.round() as usize;
         assert!(volts[at].abs() < 0.02, "{}", volts[at]);
         assert!(volts[at - 250] < -0.45 && volts[at + 250] > 0.45);
+    }
+
+    #[test]
+    fn triggers_on_the_math() {
+        let handle = virtual_scope();
+        // The sum of both channels, from -1 to 1 V, rising through 0.5 V:
+        // each channel is at half of that then, not at the level.
+        let mut settings = Settings {
+            trigger_source: MATH_CHANNEL,
+            trigger_level_div: 0.5,
+            math: MathOp::Add,
+            ..Settings::default()
+        };
+        settings.channels[1].enabled = true;
+        let config = settings.config();
+        assert!(matches!(config.trigger.source, TriggerSource::Math { .. }));
+        handle.acquire(Acquire {
+            mode: AcquireMode::Run,
+            config,
+        });
+        let events = events(&handle, |events| frames(events).is_empty());
+        let frame = frames(&events)[0];
+        assert!(frame.triggered);
+        assert_eq!(frame.channels.len(), 2);
+        let at = frame.trigger_at.round() as usize;
+        let per_period = frame.config.sampling.rate as usize / 1000;
+        for (_, volts) in &frame.channels {
+            assert!((volts[at] - 0.25).abs() < 0.02, "{}", volts[at]);
+            assert!(volts[at + per_period / 6] > 0.45);
+        }
     }
 
     #[test]

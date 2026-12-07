@@ -9,7 +9,7 @@ use crate::analysis::{MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPA
 use crate::generator::Signal;
 use crate::measure::{DbUnit, Measure};
 use crate::retain::Retain;
-use crate::screen::Zoom;
+use crate::screen::{MATH_CHANNEL, Zoom};
 use crate::settings::{
     Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale, TriggerMode,
     TriggerSlope, V_DIVS,
@@ -75,7 +75,6 @@ pub struct State {
     pub histogram_log: bool,
     /// What the screen shows of a capture, and what is computed of it.
     pub view: View,
-    pub math: MathOp,
     /// Of how many samples the pieces are that a spectrum is the mean of.
     pub spectrum_points: usize,
     /// Up to what frequency the spectrum is shown, in Hz: `None` for half
@@ -119,7 +118,6 @@ impl Default for State {
             // the trigger.
             histogram_log: true,
             view: View::default(),
-            math: MathOp::Off,
             spectrum_points: 2048,
             spectrum_span: None,
             spectrum_window: Window::default(),
@@ -193,7 +191,7 @@ fn take_setting(settings: &mut Settings, key: &str, value: &str) {
             value
                 .parse()
                 .ok()
-                .filter(|channel| (1..=NUM_CHANNELS).contains(channel)),
+                .filter(|channel| (1..=NUM_CHANNELS).contains(channel) || *channel == MATH_CHANNEL),
         ),
         "trigger_slope" => set(
             &mut settings.trigger_slope,
@@ -315,7 +313,9 @@ impl State {
                 "histogram" => state.histogram_on = value == "true",
                 "histogram_log" => state.histogram_log = value == "true",
                 "view" => state.view = View::from_name(value).unwrap_or(state.view),
-                "math" => state.math = MathOp::from_name(value).unwrap_or(state.math),
+                "math" => {
+                    state.settings.math = MathOp::from_name(value).unwrap_or(state.settings.math)
+                }
                 "spectrum_points" => {
                     state.spectrum_points = value
                         .parse()
@@ -405,7 +405,7 @@ impl State {
         text += &format!("histogram={}\n", self.histogram_on);
         text += &format!("histogram_log={}\n", self.histogram_log);
         text += &format!("view={}\n", self.view.name());
-        text += &format!("math={}\n", self.math.name());
+        text += &format!("math={}\n", self.settings.math.name());
         text += &format!("spectrum_points={}\n", self.spectrum_points);
         match self.spectrum_span {
             Some(span) => text += &format!("spectrum_span={span}\n"),
@@ -489,6 +489,7 @@ mod tests {
             ac_mod: true,
             acquisition: Acquisition::PeakDetect,
             hi_res_order: 4,
+            math: MathOp::SubReverse,
             ..Settings::default()
         };
         settings.channels[1].enabled = true;
@@ -521,7 +522,6 @@ mod tests {
             histogram_on: true,
             histogram_log: true,
             view: View::Spectrum,
-            math: MathOp::SubReverse,
             spectrum_points: 8192,
             spectrum_span: Some(200_000),
             spectrum_window: Window::FlatTop,
@@ -573,7 +573,7 @@ mod tests {
         let state = State::from_text(
             "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\nspectrum_span=3000\n\
              ch1_scale=8\nch1_signal=sine 1000\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
-             time_position=nan\ntrigger_source=3\ntrigger_mode=Never\ncal_frequency=7\n\
+             time_position=nan\ntrigger_source=4\ntrigger_mode=Never\ncal_frequency=7\n\
              zoom_scale=99\nzoom_position=7\ndb_unit=dBW\n\
              spectrum_window=kaiser\nspectrum_db_per_div=3\nspectrum_top=nan\n\
              spectrum_markers=-5 7\nspectrum_levels=1 inf\n",

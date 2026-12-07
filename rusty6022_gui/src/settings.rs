@@ -6,8 +6,10 @@
 
 use rusty6022_lib::protocol::{Sampling, Scale, sampling_for};
 
-use crate::device::{Config, TriggerConfig};
+use crate::analysis::MathOp;
+use crate::device::{Config, TriggerConfig, TriggerSource};
 use crate::generator::Signal;
+use crate::screen::MATH_CHANNEL;
 pub use rusty6022_lib::decimate::Acquisition;
 use rusty6022_lib::decimate::CIC_ORDER;
 pub use rusty6022_lib::trigger::Slope as TriggerSlope;
@@ -203,7 +205,7 @@ pub struct Settings {
     pub time_scale: TimeScale,
     /// Where the trigger point is, in divisions from screen centre.
     pub time_offset_div: f32,
-    /// 1-based channel number.
+    /// 1-based channel number, or `MATH_CHANNEL`.
     pub trigger_source: usize,
     pub trigger_slope: TriggerSlope,
     pub trigger_mode: TriggerMode,
@@ -220,6 +222,9 @@ pub struct Settings {
     pub hi_res_order: u8,
     /// What the channels of the virtual device get.
     pub signals: [Signal; NUM_CHANNELS],
+    /// The trace computed from both channels. Kept as set while it is not
+    /// shown, with a channel off.
+    pub math: MathOp,
 }
 
 impl Default for Settings {
@@ -244,6 +249,7 @@ impl Default for Settings {
             acquisition: Acquisition::HiRes,
             hi_res_order: CIC_ORDER,
             signals: Default::default(),
+            math: MathOp::Off,
         }
     }
 }
@@ -277,10 +283,29 @@ impl Settings {
         self.sampling().rate <= ROLL_RATE
     }
 
-    /// The channel the trigger is of, 1-based: the one chosen if it is on,
-    /// the other one if only that is.
+    /// Whether there is a math trace: with both channels and an operation.
+    pub fn math_shown(&self) -> bool {
+        self.math != MathOp::Off && self.channels.iter().all(|channel| channel.enabled)
+    }
+
+    /// What a division of the math trace is, in its unit.
+    pub fn math_per_div(&self) -> f32 {
+        self.math
+            .per_div([0, 1].map(|idx| self.channels[idx].volts_per_div()))
+    }
+
+    /// What the trigger is of: the math trace, `MATH_CHANNEL`, if it is
+    /// chosen and there is one, or a channel, 1-based: the one chosen if
+    /// it is on, the other one if only that is. Channel 1 where the math
+    /// trace was chosen and is not there.
     pub fn trigger_channel(&self) -> usize {
-        let chosen = self.trigger_source.clamp(1, NUM_CHANNELS);
+        if self.trigger_source == MATH_CHANNEL && self.math_shown() {
+            return MATH_CHANNEL;
+        }
+        let chosen = match self.trigger_source {
+            MATH_CHANNEL => 1,
+            chosen => chosen.clamp(1, NUM_CHANNELS),
+        };
         if self.channels[chosen - 1].enabled || !self.channels[NUM_CHANNELS - chosen].enabled {
             chosen
         } else {
@@ -288,13 +313,55 @@ impl Settings {
         }
     }
 
+    /// The source of the trigger for the worker, its level and the
+    /// hysteresis, both in the unit of the source.
+    fn trigger_of(&self) -> (TriggerSource, f32, f32) {
+        // More than the noise: of what the screen shows, and of the steps
+        // of the ADC, which are a fifth of a division at the finest scale.
+        const NOISE_DIVS: f32 = 0.15;
+        const NOISE_STEPS: f32 = 2.0;
+        let source = self.trigger_channel();
+        if source == MATH_CHANNEL {
+            // The math trace is of volts at the probes, with zero at the
+            // centre of the screen.
+            let probes = [0, 1].map(|idx| self.channels[idx].probe.factor());
+            let per_div = self.math_per_div();
+            let steps = [0, 1]
+                .map(|idx| NOISE_STEPS / self.channels[idx].scale.steps_per_volt() * probes[idx]);
+            let steps = match self.math {
+                // A step of one channel is as much of the product as the
+                // other channel is large: taken to be a division.
+                MathOp::Mul => {
+                    steps[0] * self.channels[1].volts_per_div()
+                        + steps[1] * self.channels[0].volts_per_div()
+                }
+                _ => steps[0] + steps[1],
+            };
+            (
+                TriggerSource::Math {
+                    op: self.math,
+                    probes,
+                },
+                self.trigger_level_div * per_div,
+                (NOISE_DIVS * per_div).max(steps),
+            )
+        } else {
+            // In volts at the input, which the worker has.
+            let channel = &self.channels[source - 1];
+            let volts = channel.scale.volts();
+            (
+                TriggerSource::Channel(source - 1),
+                (self.trigger_level_div - channel.offset_div) * volts,
+                (NOISE_DIVS * volts).max(NOISE_STEPS / channel.scale.steps_per_volt()),
+            )
+        }
+    }
+
     /// What the worker is to capture and how.
     pub fn config(&self) -> Config {
         let sampling = self.sampling();
         let per_div = sampling.rate as f64 * self.time_scale.secs();
-        let source = self.trigger_channel() - 1;
-        let channel = &self.channels[source];
-        let volts = channel.scale.volts();
+        let (source, level, hysteresis) = self.trigger_of();
         Config {
             scales: [self.channels[0].scale, self.channels[1].scale],
             enabled: [self.channels[0].enabled, self.channels[1].enabled],
@@ -308,11 +375,8 @@ impl Settings {
                 source,
                 slope: self.trigger_slope,
                 mode: self.trigger_mode,
-                level: (self.trigger_level_div - channel.offset_div) * volts,
-                // More than the noise: of what the screen shows, and of the
-                // steps of the ADC, which are a fifth of a division at the
-                // finest scale.
-                hysteresis: (0.15 * volts).max(2.0 / channel.scale.steps_per_volt()),
+                level,
+                hysteresis,
                 before: ((H_DIVS / 2.0 + self.time_offset_div) as f64 * per_div) as f32,
                 screen: (H_DIVS as f64 * per_div) as f32,
             },
@@ -377,7 +441,7 @@ mod tests {
         settings.trigger_level_div = 0.5;
         settings.time_offset_div = -2.0;
         let config = settings.config();
-        assert_eq!(config.trigger.source, 0);
+        assert_eq!(config.trigger.source, TriggerSource::Channel(0));
         assert_eq!(config.trigger.level, 3.0);
         // 1000 samples to the division at 1 ms.
         assert_eq!(config.trigger.before, 3000.0);
@@ -391,6 +455,53 @@ mod tests {
         settings.channels[0].enabled = false;
         settings.trigger_source = 1;
         assert_eq!(settings.trigger_channel(), 2);
+    }
+
+    #[test]
+    fn trigger_on_the_math() {
+        let mut settings = Settings {
+            trigger_source: MATH_CHANNEL,
+            trigger_level_div: 1.5,
+            math: MathOp::Sub,
+            ..Settings::default()
+        };
+        // Without a math trace, with one channel, it is channel 1.
+        assert_eq!(settings.trigger_channel(), 1);
+        assert_eq!(settings.config().trigger.source, TriggerSource::Channel(0));
+
+        // 2 V and, with the probe, 5 V to the division: the math trace
+        // has 5 V, wherever the channels are on the screen.
+        settings.channels[1].enabled = true;
+        settings.channels[0].scale = Scale::V2;
+        settings.channels[0].offset_div = -1.0;
+        settings.channels[1].scale = Scale::Mv500;
+        settings.channels[1].probe = Probe::X10;
+        assert_eq!(settings.trigger_channel(), MATH_CHANNEL);
+        let trigger = settings.config().trigger;
+        assert_eq!(
+            trigger.source,
+            TriggerSource::Math {
+                op: MathOp::Sub,
+                probes: [1.0, 10.0]
+            }
+        );
+        assert_eq!(trigger.level, 7.5);
+        assert_eq!(trigger.hysteresis, 0.75);
+
+        // Of a product, V²: 2 V times 5 V to the division.
+        settings.math = MathOp::Mul;
+        assert_eq!(settings.config().trigger.level, 15.0);
+
+        // With a channel as the source the worker is told nothing of the
+        // math, and nothing new when it changes.
+        settings.trigger_source = 2;
+        let config = settings.config();
+        settings.math = MathOp::Add;
+        assert_eq!(settings.config(), config);
+
+        settings.trigger_source = MATH_CHANNEL;
+        settings.math = MathOp::Off;
+        assert_eq!(settings.trigger_channel(), 1);
     }
 
     #[test]

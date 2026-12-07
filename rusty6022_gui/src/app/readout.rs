@@ -6,7 +6,7 @@ use std::time::Instant;
 use eframe::egui::{self, Color32};
 
 use super::{App, db_unit_hint};
-use crate::analysis::{self, Math, MathOp};
+use crate::analysis::{self, Math};
 use crate::format::{format_distortion, format_math, format_si, format_volts};
 use crate::measure::{self, DbUnit, Measure};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL, Trace};
@@ -33,7 +33,6 @@ const WIDEST_EDGE: &str = "< 888.888 ns";
 #[derive(Clone, PartialEq)]
 pub(super) struct ReadoutOf {
     settings: Settings,
-    math: MathOp,
 }
 
 /// What is measured of a trace, by its place in a row of
@@ -123,7 +122,6 @@ impl App {
             self.captures,
             ReadoutOf {
                 settings: self.prefs.settings.clone(),
-                math: self.prefs.math,
             },
         );
         if self.readout_of.as_ref() != Some(&of) {
@@ -382,7 +380,8 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     if row == MATH_CHANNEL {
-                        label(ui, "M", screen::MATH_COLOR).on_hover_text(self.prefs.math.label());
+                        label(ui, "M", screen::MATH_COLOR)
+                            .on_hover_text(self.prefs.settings.math.label());
                     } else {
                         label(ui, &format!("CH{row}"), CHANNEL_COLORS[row - 1]);
                     }

@@ -60,14 +60,13 @@ impl Default for SpectrumState {
 }
 
 /// What the spectrum of one capture is of: the capture, by
-/// `App::captures`, the channel chosen, or `MATH_CHANNEL`, the math, the
-/// samples to the piece, the window and the settings its traces were
-/// decoded with.
+/// `App::captures`, the channel chosen, or `MATH_CHANNEL`, the samples
+/// to the piece, the window and the settings its traces were decoded
+/// with, the math among them.
 #[derive(Clone, PartialEq)]
 struct SpectrumOf {
     capture: u64,
     channel: usize,
-    math: MathOp,
     points: usize,
     window: analysis::Window,
     settings: Settings,
@@ -90,7 +89,6 @@ pub(super) struct AverageOf {
 struct PeakOf {
     channel: usize,
     per_div: f32,
-    math: MathOp,
     captures: usize,
     points: usize,
     span: f64,
@@ -181,7 +179,6 @@ impl App {
             let made_of = SpectrumOf {
                 capture: self.captures,
                 channel: self.spectrum.channel,
-                math: self.prefs.math,
                 points,
                 window,
                 settings: self.prefs.settings.clone(),
@@ -203,7 +200,7 @@ impl App {
             let made_of = AverageOf {
                 channel: source.0.channel,
                 per_div: source.1,
-                math: self.prefs.math,
+                math: self.prefs.settings.math,
                 window,
             };
             let (last, last_made_of) = averaged.unzip();
@@ -338,7 +335,6 @@ impl App {
             let made_of = PeakOf {
                 channel: trace.channel,
                 per_div,
-                math: self.prefs.math,
                 captures: self.spectrum.captures,
                 points,
                 span,
