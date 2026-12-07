@@ -1217,7 +1217,18 @@ Tried on Linux, X11, with `--virtual`: the file, with times and without
 colours; the adapter in it and, with `RUST_LOG=info`, on the standard
 error; `--fallback-adapter` failing with the adapters named, there being
 no software one for Vulkan here, and with `LIBGL_ALWAYS_SOFTWARE=1
-WGPU_BACKEND=gl` taking llvmpipe. Not tried on Windows or macOS.
+WGPU_BACKEND=gl` taking llvmpipe.
+
+Tried by the user on Windows 10 with an Intel HD Graphics 4000, which has
+no driver for Direct3D 12 or Vulkan: wgpu finds it for GL alone, OpenGL
+4.0, and WARP, "Microsoft Basic Render Driver", for Dx12. Without the
+flag it takes the Intel one with GL, with it WARP; the file of `--log`
+names each, and has no warning but that of egui-wgpu of a software
+rasterizer. The window is drawn right with both, and with WARP no slower
+to the eye. Of the two fields of the driver one is empty with each: GL
+has no `driver`, Dx12 no `driver_info`.
+
+Not tried on macOS.
 
 ## The icon of the program file, built for Windows elsewhere
 
