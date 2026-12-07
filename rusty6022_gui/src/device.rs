@@ -1480,7 +1480,10 @@ mod tests {
         // half the rate of the ADC is in the sound for good; how much of
         // it there is must not be of the time base.
         const SECS: f64 = 0.01;
-        let mut settings = Settings::default();
+        let mut settings = Settings {
+            adc_rate: None,
+            ..Settings::default()
+        };
         settings.channels[0].scale = Scale::Mv200;
         let mut slow = Vec::new();
         for ms in [1.0, 2.0, 5.0, 10.0, 20.0, 50.0] {
@@ -1742,7 +1745,11 @@ mod tests {
 
         // A level reads 20 mV less for it, whatever the ADC is run at.
         handle.send(level(0.32));
-        let mut settings = Settings::default();
+        // Hi-res at 30 MS/s, which has offsets of its own.
+        let mut settings = Settings {
+            adc_rate: None,
+            ..Settings::default()
+        };
         for acquisition in [Acquisition::Sample, Acquisition::HiRes] {
             settings.acquisition = acquisition;
             assert_eq!(

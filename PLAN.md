@@ -2146,7 +2146,7 @@ as it was. The bits the header tells stay as they are: a guess, ~.
 
 ### Steps
 
-- [ ] 1. GUI: `adc_rate` 24 MS/s as it comes, the label of `Max`, the
+- [x] 1. GUI: `adc_rate` 24 MS/s as it comes, the label of `Max`, the
       schema; tests that meant `Max` say so. README, CHANGELOG, the
       skill.
 - [ ] 2. Lib: the FIR, `response` and `flat_up_to` with it, the delay.

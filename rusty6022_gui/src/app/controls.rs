@@ -2,15 +2,15 @@
 
 use eframe::egui::{self, RichText};
 use rusty6022_lib::Scale;
-use rusty6022_lib::protocol::CAL_FREQUENCIES;
+use rusty6022_lib::protocol::{CAL_FREQUENCIES, fastest_rate};
 
 use super::{App, ERROR_COLOR, Link, VERSION, grid, info, section, stepper};
 use crate::format::{format_cal_frequency, format_scale, format_si};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL};
 use crate::settings::{
-    ADC_RATES, Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale,
-    TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS,
+    ADC_RATE, ADC_RATES, Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings,
+    TimeScale, TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::View;
 use rusty6022_lib::calibration::{GAINS, Zeros};
@@ -34,10 +34,13 @@ const FILTER_HINT: &str = "How well Hi-res keeps out what is too fast for the ra
      off what is just below half the rate. At 2 MS/s and above the device takes too few \
      samples for it, and it is the plain mean.";
 
-const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak detect: Max is as \
-     fast as it can, 30 MS/s with one channel and 15 MS/s with two. It samples at the fastest \
-     rate no more than this that the rate of the time base is a whole number of, and the \
-     header of the screen tells which.\n\nNothing filters before the ADC, and what the \
+const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak detect, 24 MS/s as it \
+     comes: Max is as fast as it can, 30 MS/s with one channel and 15 MS/s with two. It \
+     samples at the fastest rate no more than this that the rate of the time base is a whole \
+     number of, and the header of the screen tells which.\n\nAt 30 MS/s the ADC is less \
+     linear than below: of a sine, the second harmonic was 7 to 12 dB more on the device \
+     tried, and the third and the fifth were there, which they were not at 24 and \
+     16 MS/s.\n\nNothing filters before the ADC, and what the \
      signal has next to a multiple of the rate the device samples at shows as something \
      slow. A stream of bits has least of its noise next to the multiples of its own rate \
      and most between them: the sound in one of 4 Mbit/s has less noise at 24 or 16 MS/s \
@@ -434,9 +437,18 @@ impl App {
 
                 ui.label("ADC").on_hover_text(ADC_HINT);
                 ui.add_enabled_ui(settings.acquisition != Acquisition::Sample, |ui| {
+                    let channels = settings.sampled_channels();
                     let label = |rate: Option<u32>| match rate {
                         Some(rate) => format_si(rate as f64, "Sa/s"),
-                        None => "Max".to_owned(),
+                        // Of the ADC at 30 MS/s alone, which two channels
+                        // never have.
+                        None if fastest_rate(channels) > ADC_RATE => format!(
+                            "Max ({}, less linear)",
+                            format_si(fastest_rate(channels) as f64, "Sa/s")
+                        ),
+                        None => {
+                            format!("Max ({})", format_si(fastest_rate(channels) as f64, "Sa/s"))
+                        }
                     };
                     egui::ComboBox::from_id_salt("adc_rate")
                         .selected_text(label(settings.adc_rate))

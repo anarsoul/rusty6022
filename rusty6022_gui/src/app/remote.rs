@@ -1331,9 +1331,11 @@ fn tools() -> Value {
                     {"type": "string", "enum": ["max"]},
                     {"type": "integer", "enum": ADC_RATES},
                 ],
-                "description": "The most the device samples at with Hi-res and Peak detect; \
-                                `max` is as fast as it can, 30 MS/s with one channel and \
-                                15 MS/s with two. It samples at the fastest rate no more \
+                "description": "The most the device samples at with Hi-res and Peak detect, \
+                                24000000 as it comes; `max` is as fast as it can, 30 MS/s \
+                                with one channel and 15 MS/s with two, and at 30 MS/s the \
+                                ADC is less linear: harmonics of a sine that are not there \
+                                at 24 MS/s. It samples at the fastest rate no more \
                                 than this that the sample rate is a whole number of: \
                                 `adc_sample_rate_hz` of `get_state` tells which. What the \
                                 signal has next to a multiple of that rate shows as \

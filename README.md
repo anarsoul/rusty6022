@@ -235,19 +235,21 @@ A block takes as long as before; making the samples of it takes a quarter
 of a core.
 
 `ADC` is the most the device samples at with `Hi-res` and `Peak detect`:
-`Max`, or a rate from 24 MS/s down to 1 MS/s. It samples at the fastest
-rate no more than that which the rate of the samples is a whole number
-of, and never slower than with `Sample`; the header tells which. What the
-signal has next to a multiple of the rate the device samples at shows as
-something slow. A stream of bits has least of its noise next to the
+24 MS/s as it comes, `Max`, or a rate from 24 MS/s down to 1 MS/s. It
+samples at the fastest rate no more than that which the rate of the
+samples is a whole number of, and never slower than with `Sample`; the
+header tells which. What the signal has next to a multiple of the rate
+the device samples at shows as something slow. A stream of bits has least of its noise next to the
 multiples of its own rate and most between them: for one of 4 or
 8 Mbit/s, 24 or 16 MS/s are such a multiple, 30 MS/s is not. And at
 30 MS/s the ADC is not as it is below: its zero is a step higher, for
 which the device has a calibration of its own, and on the one device
 tried that was three steps off, 12 mV at the input at 100 mV per
 division, which `Calibrate zero` sets right, and a sine in a stream of
-bits had harmonics there that it had not at 24 and 16 MS/s. Where the
-harmonics count, compare with 24 MS/s.
+bits had harmonics there that it had not at 24 and 16 MS/s: the second
+7 to 12 dB more, and the third and the fifth. So `Max` is not what it
+comes with, and says `less linear` where it is 30 MS/s; with two
+channels it is 15 MS/s, and 24 MS/s is the same as `Max`.
 
 - `Sample`: the first alone, as a scope does that only leaves samples out.
   Noise and spikes show, and what is too fast shows as something slower.

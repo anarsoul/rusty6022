@@ -40,6 +40,8 @@ pub const ADC_RATES: [u32; 12] = [
     24_000_000, 16_000_000, 15_000_000, 12_000_000, 10_000_000, 8_000_000, 6_000_000, 5_000_000,
     4_000_000, 3_000_000, 2_000_000, 1_000_000,
 ];
+/// The most the ADC samples at as it comes: see [`Settings::adc_rate`].
+pub const ADC_RATE: u32 = ADC_RATES[0];
 /// What the inputs let through, about: the device has no filter before its
 /// ADC, and samples at 30 MS/s at most.
 pub const BANDWIDTH_HZ: f64 = 20e6;
@@ -236,7 +238,10 @@ pub struct Settings {
     /// can, or `None` for that. What is next to a multiple of the rate of
     /// the ADC, and to 0 Hz, is in what is made of its samples: a stream
     /// of bits has least of its noise next to the multiples of its own
-    /// rate, and most between them.
+    /// rate, and most between them. 24 MS/s as it comes: at 30 MS/s the
+    /// ADC of a DSO-6022BE made harmonics of a sine that it did not at 24
+    /// and 16 MS/s, the second 7 to 12 dB more and the third and the
+    /// fifth where there were none.
     pub adc_rate: Option<u32>,
     /// What the channels of the virtual device get.
     pub signals: [Signal; NUM_CHANNELS],
@@ -266,7 +271,7 @@ impl Default for Settings {
             ac_mod: false,
             acquisition: Acquisition::HiRes,
             hi_res_order: CIC_ORDER,
-            adc_rate: None,
+            adc_rate: Some(ADC_RATE),
             signals: Default::default(),
             math: MathOp::Off,
         }
@@ -450,6 +455,22 @@ mod tests {
         let mut settings = Settings::default();
         assert_eq!(settings.sampling().rate, 1_000_000);
         assert!(!settings.roll());
+        // Hi-res has the ADC at 24 MS/s, Sample at what the time base
+        // has, and Max as fast as USB takes it.
+        assert_eq!(settings.sampling().raw_rate(), 24_000_000);
+        let fastest = |acquisition, adc_rate| {
+            Settings {
+                acquisition,
+                adc_rate,
+                ..Settings::default()
+            }
+            .sampling()
+            .raw_rate()
+        };
+        assert_eq!(fastest(Acquisition::Sample, Some(ADC_RATE)), 10_000_000);
+        assert_eq!(fastest(Acquisition::HiRes, None), 30_000_000);
+        assert_eq!(fastest(Acquisition::PeakDetect, None), 30_000_000);
+        assert_eq!(fastest(Acquisition::PeakDetect, Some(ADC_RATE)), 24_000_000);
         // As fast as one channel gets through, and as two do.
         settings.time_scale = TimeScale::all().next().unwrap();
         assert_eq!(settings.sampling().rate, 30_000_000);

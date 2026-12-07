@@ -39,9 +39,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The trigger on the math trace: `Math` as the trigger source, where there
   is a math trace.
 - `ADC`: the most the device samples at with `Hi-res` and `Peak detect`,
-  `Max` or a rate from 24 MS/s down, and `adc_rate_hz` of the MCP server.
-  What the signal has next to a multiple of that rate shows as something
-  slow, and the zero of the device at 30 MS/s is another than below it.
+  24 MS/s as it comes, `Max` or a rate from 24 MS/s down, and
+  `adc_rate_hz` of the MCP server. What the signal has next to a multiple
+  of that rate shows as something slow, and the zero of the device at
+  30 MS/s is another than below it. At 30 MS/s, `Max` with one channel,
+  the ADC is less linear: a sine has harmonics there that it has not at
+  24 MS/s.
 - `Calibrate zero` under `Device`, and `calibrate_zero` of the MCP server:
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,
@@ -49,14 +52,13 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `Hi-res` and `Peak detect` have the device sample as fast as USB takes
-  it, 30 MS/s with one channel and 15 MS/s with two, at every time base
-  down to 200 ms per division, where it was 10 MS/s and less at the slow
-  ones. With two channels it is 12 MS/s at 500 µs per division, and
-  10 MS/s as before at 100 µs. What the signal has in the MHz no longer
-  shows as noise in what is slower: of a stream of bits at 4 Mbit/s,
-  1 mV where it was 12 to 75 mV. The header tells both rates. `Sample` is
-  as it was.
+- `Hi-res` and `Peak detect` have the device sample at 24 MS/s with one
+  channel and 15 MS/s with two, at every time base down to 200 ms per
+  division, where it was 10 MS/s and less at the slow ones. With two
+  channels it is 12 MS/s at 500 µs per division, and 10 MS/s as before at
+  100 µs. What the signal has in the MHz no longer shows as noise in what
+  is slower: of a stream of bits at 4 Mbit/s, 1 mV where it was 12 to
+  75 mV. The header tells both rates. `Sample` is as it was.
 - Warnings are logged to the standard error without `RUST_LOG` being
   set: before, errors alone were, and the program logs none.
 - The measurements are a table, a column for each, that goes on below
