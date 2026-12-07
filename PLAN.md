@@ -1684,3 +1684,57 @@ square at 45 %, both with 1.0 captures in a second at 50 ms/div, and the
 square 2.5 at 20 ms/div.
 
 Nothing for the CHANGELOG, as for the PDM.
+
+## What a review of the commits not pushed found
+
+Of the trigger on the math trace, the MCP server, the ADC as fast as it
+goes and the virtual device in its time. To be done of it:
+
+- A call the client gave up on is still done. The window answers when it
+  is drawn; one that is hidden is not, the client is told after 60 s that
+  it did not answer, and the `Call` stays where the window takes them:
+  shown again, the window connects, captures and writes the files of all
+  that were asked meanwhile, each as often as it was tried. The thread
+  that waited marks the call as given up, and the window does none that
+  is.
+- A port that could not be had was tried once. With `--mcp` the box that
+  would try again is disabled. It is tried again every two seconds, with
+  the box or without, and the log has it once, not each time.
+- `initialize` with a version that is not known was answered in
+  `2025-06-18`, not in the last there is here, `2025-11-25`, as the
+  protocol has it.
+- README and CHANGELOG have the ADC at 15 MS/s with two channels at every
+  time base down to 200 ms per division. At 500 µs it is 12 MS/s, which
+  2 MS/s is a whole number of, and at 100 µs the 10 MS/s of the samples.
+  And the plain mean is not at 10 MS/s and above alone: with two channels
+  5 MS/s are three of 15 MS/s.
+
+- [x] 1. `mcp.rs`: `Call::given_up`, set when the wait for the answer
+      ends; how long that is goes into `Shared`, for a test that does not
+      take a minute. `remote.rs`: a call given up is dropped. Test: a
+      call not answered in time is told so and is given up.
+- [x] 2. `remote.rs`: the port tried again. `controls.rs` as it is: the
+      error shows until it is had.
+- [x] 3. `mcp.rs`: the last version for one not known, with its test.
+- [x] 4. README, CHANGELOG.
+- [x] 5. Tried with `--virtual --mcp` under Xvfb: the port taken by
+      another program and then left, and `initialize`.
+
+Under Xvfb, with the port held by another program for six seconds: the
+log has the warning once and the server two seconds after the port was
+left; a version not known is answered in `2025-11-25`, `2025-03-26` in
+its own. That a call given up is not done has the test of `mcp.rs` alone:
+a window is not hidden under Xvfb. Nothing for the CHANGELOG but the
+entry put right: the server is not released yet.
+
+Not done:
+
+- `trigger.source` of the settings as JSON is the source as chosen, and
+  `level_v` is of the one the trigger is of: `ch2` with channel 2 off, or
+  `math` with no math trace, has the volts of channel 1. The window shows
+  the same: `Math` chosen and disabled.
+- `timeout_s` is looked at of every tool, of those that have none too.
+- `protocol::gross_samples` is of `examples/probe.rs` alone now: the
+  worker reads a block of any length, not a multiple of 1024.
+- `HI_RES_BLOCK_MOST` holds nothing back, and is of Peak detect as well.
+- CHANGELOG: an empty line after the entry of `Hi-res` under `Changed`.
