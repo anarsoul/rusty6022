@@ -1934,3 +1934,29 @@ a 1 kHz sine, eight captures at each rate, one after the other in turn:
   at rest, where the pin has no edges.
 - The second harmonic at 30 MS/s is the scope's on this pin: it is not
   there at 24 and 16 MS/s. The third is at all three.
+
+## What a review of the zeros and the rate of the ADC found
+
+The six commits from `a24b78e` on, read before they were pushed. Each
+builds and passes its tests. What is to be set right:
+
+1. `Forget` while zeros are being found. The worker finds them, tells of
+   them, and then takes the zeros without those of the device that
+   `Forget` sent meanwhile; the window takes what it is told of as kept
+   and as known to the worker. It shows the device as calibrated, writes
+   the zeros to `gui.conf`, and the worker has those of the EEPROM until
+   the program is started again. `Forget` is not to be had while zeros
+   are being found: the button is off, `App::forget_zero` does nothing,
+   and `calibrate_zero` of the MCP server with `forget` is refused.
+2. A device that tells no serial number is `""` to the worker, and so
+   are all of them: the zeros of one would be those of the next. The
+   firmware of Ho-Ro always tells one, so it is not met; `Calibrate
+   zero` is not to be had for such a device, in the window and in the
+   MCP server, and says why.
+3. README: the sentence on `error.log` belongs to `Copy info` and the
+   bug report, not to the paragraph on `Calibrate zero` that came
+   between them.
+4. AGENTS: a line of `protocol.rs` longer than the others.
+
+No test has the window: 1 and 2 are of `App`, which is not made without
+a display. They are tried through the MCP server, with `--virtual`.
