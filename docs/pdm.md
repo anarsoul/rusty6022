@@ -31,12 +31,13 @@ the sound, not of the bits.
 
 A probe at 1x lets through only about 6 MHz, too slow for the edges to
 overshoot. The same bits at 500 ns/div, `Smooth` off, `Retain` of a second,
-graded; `Hi-res` at 30 MS/s takes a sample for each, as `Sample` does:
+graded; `Hi-res`, with `ADC` at `Max`, 30 MS/s, takes a sample for each,
+as `Sample` does:
 
 ![The same PDM through a probe at 1x](../rusty6022_gui/screenshots/pdm-bits-1x.png)
 
 `Hi-res` with a filter of order 3, at 2 ms per division, makes the sound of
-the same bits:
+the same bits, a sample of 48 of the device at 24 MS/s:
 
 ![The same PDM with Hi-res: the sound](../rusty6022_gui/screenshots/pdm-hires.png)
 

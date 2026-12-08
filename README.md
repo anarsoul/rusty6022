@@ -254,12 +254,13 @@ From 500 ns per division on the device samples faster than the time base
 needs. `Acquire` chooses what is made of that, and how fast the device
 samples. With `Sample` that is 10 MS/s down to 10 ms per division and
 slower below, up to 200 samples for one. With `Hi-res` and `Peak detect`
-it is as fast as USB takes it, 30 MS/s with one channel and 15 MS/s with
-two, at every time base down to 200 ms per division, up to 6000 samples
-for one, and the header tells both rates: `30 MSa/s → 500 kSa/s`. The
-rate of the device is that of the samples by a whole number, so with two
-channels it is 12 MS/s at 500 µs per division, and the 10 MS/s of the
-samples at 100 µs. Nothing
+it is as fast as `ADC`, below, has it, as it comes 24 MS/s with one
+channel and 15 MS/s with two, at every time base down to 200 ms per
+division, up to 4800 samples for one, 6000 with `Max`, and the header
+tells both rates: `24.00 MSa/s → 500.0 kSa/s`. The rate of the device is
+that of the samples by a whole number, so it is 15 MS/s for the 5 MS/s of
+200 µs per division, as in the picture above, with two channels 12 MS/s
+at 500 µs per division, and the 10 MS/s of the samples at 100 µs. Nothing
 filters before the ADC: what the signal has above half the rate the device
 samples at shows as something slower, and no filter takes it out again.
 The noise in the sound of a stream of bits was six times as much at
@@ -414,7 +415,8 @@ cursors are on both and can be dragged on either; the measurements, the
 retained traces and the CSV are of the screen, a PNG has both.
 
 `Retain` keeps the traces of the captures before under the last one: for a
-second, for five, or with `∞` until `Clear`, next to it, is pressed. They fade as they
+second, for five, or with `∞` until `Clear`, at the end of its row, is
+pressed. They fade as they
 get old and are brighter where they pass often. With `Graded` they are in
 colours for how often they pass a place: violet where one did, over blue,
 green and yellow to red where most do. A change of the settings starts
@@ -443,7 +445,8 @@ a capture: `Time`, volts over time;
 one trace, up to half the sample rate, in dB of the RMS value of a sine at
 each. The highest peak is marked, and told in the top right corner of the
 graph as the measurements are: three times a second, as a mean. `Of`
-chooses the trace, of the channels that are on and the math trace.
+chooses the trace, of the channels that are on and the math trace, where
+there is more than one; the header of the graph tells which it is of.
 
 The spectrum of noise, or of what looks like it, as a stream of bits does,
 is noise itself: each level as likely half as twice what it should be,
@@ -468,7 +471,8 @@ which is all in the first hundredth of 0 to 500 kHz. The axis begins at
 the first frequency of the spectrum above 0 Hz, which has no place on it,
 and its lines are at 1 to 9 of each decade.
 
-A second row below the spectrum has its window and its levels:
+A second row of the spectrum, below those of its markers, has its window
+and its levels:
 
 - `Window`: what the samples of a piece are weighted with. Each shows a sine
   that fits the piece a whole number of times at its level; they differ in

@@ -2642,3 +2642,46 @@ Eight things, of what was added since 0.1.0: none is of a release, so
 Trying 1 with `--virtual --mcp` showed the same of `set`: a place of the
 zoom given with a time base in one call was moved for that time base.
 It is where it was put, as the trigger level set with a scale is.
+
+## The screenshots, a third time
+
+The screenshots are of the program before the presets, the rows below
+the screen put in order, the trigger level in volts, `ADC` and `Flat`,
+the zeros found and what is under the pointer. They are taken again, of
+the same signals with the same settings as in "The screenshots again",
+under Xvfb at 1280×740 with a `gui.conf` of their own, with `--run
+--mcp`: the picture is that of `screenshot` with `"area": "window"`,
+what the settings file does not have is set with `set`, and `Average`,
+which neither has, with xdotool, which also takes the pointer off the
+screen: what is under it is told in the status bar. The zeros of the
+device are taken over from the `gui.conf` of the user, so that 0 V is
+where it is.
+
+- [x] 1. `time.png`: CH1 on the calibration output, 1 kHz, 500 mV/div,
+      200 µs/div, `Hi-res`, `Smooth`, time and voltage cursors on a
+      period.
+- [x] 2. The PDM at 10x: `pdm-bits.png`, `pdm-bits-graded.png` at
+      1 µs/div and `pdm-band.png`, `pdm-band-graded.png` at 2 ms/div,
+      1 V/div, `Sample`, `Retain` of a second; `pdm-hires.png` at
+      2 ms/div, `Hi-res` of order 3, no `Retain`.
+- [x] 3. The PDM at 1x: `pdm-bits-1x.png`, 1 V/div, 500 ns/div, `Hi-res`
+      of order 3 with `ADC` at `Max`, `Retain` of a second, graded,
+      `Smooth` off; `spectrum.png`, 1 V/div, 1 µs/div, `Sample`, 2048
+      points, the mean of 16, `Hann`, the frequencies not by their
+      logarithm.
+- [x] 4. `docs/pdm.md` and the README checked against the new pictures.
+
+The probe is told as it is, x10 where it is at 10x: the pictures before
+had x1 there and a tenth of the volts. `Hi-res` has the ADC at 24 MS/s as
+it comes, but for the bits at 1x, which the text tells of at 30 MS/s.
+`pdm-hires.png` and `spectrum.png` are again the ones of a series most
+like what the text tells: the spectrum without the line of 0101 at 2 MHz
+that a quiet part of the sound puts on the first arch. The pictures went
+through `optipng`.
+
+Read against the pictures, the README told of `Hi-res` at 30 MS/s where
+`ADC` has it at 24 MS/s as it comes, of `Clear` next to `Retain`, which
+is at the end of the row, of `Of`, which is there only with more than
+one trace, and of the row of `Window` as the second below the spectrum,
+which is below those of the markers. `docs/pdm.md` tells that the bits at
+1x have `ADC` at `Max`, and what the sound of `Hi-res` is made of.
