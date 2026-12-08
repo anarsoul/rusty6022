@@ -82,6 +82,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   where the window is too narrow.
 - Where the trigger source chosen is not there, a channel that is off,
   an arrow next to the sources tells which channel the trigger is of.
+- `Single` and the key `S` take one capture while running too: before,
+  it had to be stopped first.
 - The measurements of a channel that clips are red, and so are those of
   the math trace then: all but the times of the period. `Vpp` is told as
   `>` what is left of it.

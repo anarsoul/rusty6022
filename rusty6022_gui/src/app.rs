@@ -727,8 +727,8 @@ impl App {
                     self.toggle_run();
                 }
                 if ui
-                    .add_enabled(self.can_single(), egui::Button::new("Single"))
-                    .on_hover_text("One capture, then stop. S")
+                    .button("Single")
+                    .on_hover_text("One capture, then stop, while running too. S")
                     .clicked()
                 {
                     self.single();
@@ -782,10 +782,6 @@ impl App {
         self.connected()
             && !self.auto.running()
             && !self.prefs.settings.enabled_channels().is_empty()
-    }
-
-    fn can_single(&self) -> bool {
-        self.can_acquire() && self.mode != AcquireMode::Run
     }
 
     fn can_export(&self) -> bool {
@@ -892,7 +888,7 @@ impl App {
         if pressed(plain, egui::Key::Space) && self.can_acquire() {
             self.toggle_run();
         }
-        if pressed(plain, egui::Key::S) && self.can_single() {
+        if pressed(plain, egui::Key::S) && self.can_acquire() {
             self.single();
         }
         if pressed(plain, egui::Key::A) && self.can_acquire() {

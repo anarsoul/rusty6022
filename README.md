@@ -151,7 +151,7 @@ and how much noise of the ADC there is, about 0.28 of a step on the
 device. The signals are remembered.
 
 `Run` captures. `Single`, and `Run` with the trigger mode `Single`, take one
-capture and stop. `Auto` finds scales, positions, a time base and a trigger
+capture and stop; `Single` while running too. `Auto` finds scales, positions, a time base and a trigger
 level that show the signal, trying the gains and three time bases in a
 second or so.
 
