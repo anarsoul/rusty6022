@@ -296,6 +296,7 @@ impl App {
         let mut readings = [None; 2];
         let mut cursors_level = None;
         let mut graph = None;
+        let mut levels_in = "dB";
         if let (Some((trace, per_div, unit)), Some(spectrum)) = (source, &spectrum) {
             let name = if trace.channel == MATH_CHANNEL {
                 "Math".to_owned()
@@ -373,6 +374,7 @@ impl App {
                 None => [span / 4.0, span / 2.0],
             };
             graph = Some((axis, bottom, unplaced));
+            levels_in = db;
             if self.prefs.cursors_time_on {
                 let places = self.prefs.spectrum_markers.unwrap_or(unplaced);
                 // A marker holds onto the highest level within a few
@@ -489,6 +491,18 @@ impl App {
         );
         if action.over {
             self.turned = Some(Turned::Span);
+        }
+        // Under the pointer: the frequency and the level.
+        if let (Some([x, y]), Some((axis, bottom, _))) = (action.pointer, graph) {
+            self.pointed.push((
+                super::IDLE_COLOR,
+                format!(
+                    "f {}   {:.1} {}",
+                    format_si(axis.hz_of(x), "Hz"),
+                    bottom + y * db_per_div,
+                    levels_in
+                ),
+            ));
         }
         if told.is_none() {
             self.spectrum.marks.markers = [None, None];

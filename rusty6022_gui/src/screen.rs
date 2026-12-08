@@ -396,6 +396,8 @@ pub struct ScreenAction {
     pub cursor_level: Option<(usize, f32)>,
     /// What of the screen the pointer is over, for the wheel.
     pub over: Option<Over>,
+    /// Where on the graticule the pointer is, across and up.
+    pub pointer: Option<[f32; 2]>,
 }
 
 /// What of a screen the pointer is over.
@@ -662,6 +664,11 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
     let mut told = None;
     if ui.rect_contains_pointer(outer) {
         action.over = Some(Over::Screen);
+    }
+    if ui.rect_contains_pointer(rect)
+        && let Some(pos) = ui.ctx().pointer_latest_pos()
+    {
+        action.pointer = Some([(pos.x - centre.x) / div_w, (centre.y - pos.y) / div_h]);
     }
 
     // Trigger level.
@@ -1041,6 +1048,9 @@ pub struct GraphAction {
     pub cursor_level: Option<(usize, f32)>,
     /// Whether the pointer is over the graph, for the wheel.
     pub over: bool,
+    /// Where on the graph the pointer is, in divisions from the left and
+    /// from the bottom.
+    pub pointer: Option<[f32; 2]>,
 }
 
 pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) -> GraphAction {
@@ -1062,6 +1072,14 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) -> GraphAct
     }
     let rect = Rect::from_center_size(room.center(), vec2(div.x * h_divs, div.y * v_divs));
     let at = |[x, y]: [f32; 2]| pos2(rect.left() + x * div.x, rect.bottom() - y * div.y);
+    if ui.rect_contains_pointer(rect)
+        && let Some(pos) = ui.ctx().pointer_latest_pos()
+    {
+        action.pointer = Some([
+            (pos.x - rect.left()) / div.x,
+            (rect.bottom() - pos.y) / div.y,
+        ]);
+    }
 
     let grid = Stroke::new(1.0, GRID);
     let axis = Stroke::new(1.0, AXIS);

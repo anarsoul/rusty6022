@@ -184,6 +184,9 @@ pub struct App {
     /// What the wheel of the mouse turns where the pointer is, as the
     /// screens that were drawn tell it, and what is left of its turning.
     turned: Option<Turned>,
+    /// What is under the pointer on the screen, each part in its colour,
+    /// for the status bar: of the draw before.
+    pointed: Vec<(Color32, String)>,
     wheel: Wheel,
 
     /// The time base of the screen the zoom was last kept for: see
@@ -295,6 +298,7 @@ impl App {
             presets: PresetsState::new(),
             help: false,
             turned: None,
+            pointed: Vec::new(),
             wheel: Wheel::default(),
             zoom_of_scale: saved_scale,
             zoom_traces: Vec::new(),
@@ -1016,11 +1020,19 @@ impl App {
                     ui.separator();
                     ui.label(notice);
                 }
-                if self.mode == AcquireMode::Run {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // From the right: the captures a second, and before them
+                // what is under the pointer.
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.mode == AcquireMode::Run {
                         ui.weak(format!("{:.1} captures/s", self.rate));
-                    });
-                }
+                        if !self.pointed.is_empty() {
+                            ui.separator();
+                        }
+                    }
+                    for (color, text) in self.pointed.iter().rev() {
+                        ui.colored_label(*color, text);
+                    }
+                });
             }
         });
     }
@@ -1249,6 +1261,7 @@ impl App {
     }
 
     fn scope(&mut self, ui: &mut egui::Ui) {
+        self.pointed.clear();
         self.keep_retained();
         let retained = if self.prefs.view == View::Time {
             self.retained_texture(ui.ctx())
@@ -1390,7 +1403,8 @@ impl App {
                     },
                 );
 
-                self.screen_action(action, Turned::TimeBase, |div| div);
+                let unit = math.as_ref().map(|math| (math.per_div, math.unit));
+                self.screen_action(action, Turned::TimeBase, unit, |div| div);
                 if let Some(zoom) = zoom {
                     let size =
                         egui::vec2(size.x, size.y - screen_size.y - ui.spacing().item_spacing.y);
@@ -1810,7 +1824,10 @@ impl App {
             state_color: IDLE_COLOR,
         };
         let action = ui.push_id("zoom", |ui| screen::show(ui, size, &info)).inner;
-        self.screen_action(action, Turned::Zoom, |div| zoom.centre_div + div * ratio);
+        let unit = math.as_ref().map(|math| (math.per_div, math.unit));
+        self.screen_action(action, Turned::Zoom, unit, |div| {
+            zoom.centre_div + div * ratio
+        });
     }
 
     /// How the samples of a channel, 1 or 2, become volts.
@@ -1878,13 +1895,43 @@ impl App {
 
     /// What was dragged on a screen, in divisions of the screen: `to_screen`
     /// makes those of the zoom so. The sync that follows every frame sends
-    /// it to the worker.
+    /// it to the worker. `math` is what a division of the math trace is,
+    /// if it is shown.
     fn screen_action(
         &mut self,
         action: ScreenAction,
         time_base: Turned,
+        math: Option<(f32, &'static str)>,
         to_screen: impl Fn(f32) -> f32,
     ) {
+        // Under the pointer: the time from the trigger point, from the
+        // right edge of samples that roll, which have none; and what each
+        // trace would be at there.
+        if let Some([x, y]) = action.pointer {
+            let settings = &self.prefs.settings;
+            let from = if settings.roll() {
+                H_DIVS / 2.0
+            } else {
+                settings.time_offset_div
+            };
+            let time = (to_screen(x) - from) as f64 * settings.time_scale.secs();
+            self.pointed
+                .push((IDLE_COLOR, format!("t {}", format_si(time, "s"))));
+            for channel in settings.enabled_channels() {
+                let of = &settings.channels[channel - 1];
+                let volts = (y - of.offset_div) * of.volts_per_div();
+                self.pointed.push((
+                    screen::color_of(channel),
+                    format!("CH{channel} {}", format_volts(volts)),
+                ));
+            }
+            if let Some((per_div, unit)) = math {
+                self.pointed.push((
+                    screen::MATH_COLOR,
+                    format!("M {}", format_math(y * per_div, unit)),
+                ));
+            }
+        }
         // The wheel is of the time base of the screen the pointer is over,
         // and of the scale of the channel whose marker it is over.
         match action.over {
@@ -1939,7 +1986,7 @@ impl App {
             format_scale(channel.scale, channel.probe)
         };
         let caption = format!("X CH1 {}/div    Y CH2 {}/div", scale(0), scale(1));
-        screen::show_graph(
+        let action = screen::show_graph(
             ui,
             size,
             &Graph {
@@ -1965,6 +2012,18 @@ impl App {
                 cursors_level: None,
             },
         );
+        // Under the pointer: what each channel would be at there.
+        if let Some(pointer) = action.pointer {
+            let centre = [DIVS as f32 / 2.0, V_DIVS / 2.0];
+            for (idx, channel) in self.prefs.settings.channels.iter().enumerate() {
+                let volts =
+                    (pointer[idx] - centre[idx] - channel.offset_div) * channel.volts_per_div();
+                self.pointed.push((
+                    CHANNEL_COLORS[idx],
+                    format!("CH{} {}", idx + 1, format_volts(volts)),
+                ));
+            }
+        }
     }
 
     /// What is shown of the capture and how: the measurements, and what

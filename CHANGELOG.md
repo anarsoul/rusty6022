@@ -37,6 +37,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   logarithm, each decade as wide as the next.
 - Arrows at the top and the bottom of the screen where a trace is
   beyond them: before, it was cut at the edge and nothing told.
+- The status bar tells what is under the pointer on the screen: the time
+  and the volts of each trace, the frequency and the level over the
+  spectrum.
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 - `Virtual` and `--virtual`: a device made in the program, of a sine, a
   square, the calibration output or a recorded PDM, chosen under `Signal`.

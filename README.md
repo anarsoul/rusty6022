@@ -395,6 +395,12 @@ only `Vpp`, `Mean`, `Min` and `Max`. The box before `Measure`, and the key
 drag. Times are from the trigger point, voltages in the scale of each
 channel.
 
+Without them, the status bar tells at its right what is under the pointer
+on the screen: the time from the trigger point, from the right edge of
+samples that roll, and the volts each trace would be at there, in its
+colour. Over the spectrum it is the frequency and the level, over `XY` the
+volts of both channels.
+
 `Zoom`, under `Horizontal`, shows a part of the screen larger below it, at a
 faster time base of its own, down to the one that leaves it 50 samples of
 the screen; the screen keeps a third of the height. What it
