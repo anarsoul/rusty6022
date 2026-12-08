@@ -1109,15 +1109,17 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) -> GraphAct
         );
     }
 
+    // Over the room, not over the graph: a square one is narrower, and the
+    // rate is told left of the state at the right end of the room.
     painter.text(
-        pos2(rect.left(), outer.top() + 5.0),
+        pos2(room.left(), outer.top() + 5.0),
         Align2::LEFT_TOP,
         info.caption,
         FontId::proportional(12.0),
         TEXT,
     );
     painter.text(
-        pos2(rect.right(), outer.top() + 5.0),
+        pos2(room.right(), outer.top() + 5.0),
         Align2::RIGHT_TOP,
         info.state,
         FontId::proportional(12.0),

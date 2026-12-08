@@ -84,6 +84,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- In `XY` the state, `TRIG`, was drawn over the sample rate in the header
+  of the screen.
 - No trigger point marker on the samples that roll: they have no trigger.
 - `Run` pressed while a single capture was under way could leave the
   window saying it had stopped, with the captures going on.
