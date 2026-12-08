@@ -450,6 +450,12 @@ to 50 µs/div with both channels. It stays when the time base changes; where
 half the rate is less, all is shown. It does not tell closer frequencies
 apart, `Points` does. The peak told and marked is the highest in the span.
 
+`Log`, after it, has the frequencies by their logarithm, each decade as
+wide as the next, where they are evenly from 0 Hz without it: for sound,
+which is all in the first hundredth of 0 to 500 kHz. The axis begins at
+the first frequency of the spectrum above 0 Hz, which has no place on it,
+and its lines are at 1 to 9 of each decade.
+
 A second row below the spectrum has its window and its levels:
 
 - `Window`: what the samples of a piece are weighted with. Each shows a sine

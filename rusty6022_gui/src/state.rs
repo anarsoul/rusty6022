@@ -86,6 +86,8 @@ pub struct State {
     /// the sample rate. Kept as chosen when that is not below half the
     /// rate, for when it is again.
     pub spectrum_span: Option<u32>,
+    /// The frequencies of the spectrum by their logarithm.
+    pub spectrum_log: bool,
     /// What the samples of the spectrum are weighted with, its decibels to
     /// the division, and the level at its top if it is set, not found.
     pub spectrum_window: Window,
@@ -132,6 +134,7 @@ impl Default for State {
             view: View::default(),
             spectrum_points: 2048,
             spectrum_span: None,
+            spectrum_log: false,
             spectrum_window: Window::default(),
             spectrum_db_per_div: 10.0,
             spectrum_ref: None,
@@ -406,6 +409,7 @@ impl State {
                             .or(self.spectrum_span),
                     }
                 }
+                "spectrum_log" => self.spectrum_log = value == "true",
                 "spectrum_window" => {
                     self.spectrum_window = Window::from_name(value).unwrap_or(self.spectrum_window)
                 }
@@ -485,6 +489,7 @@ impl State {
             Some(span) => text += &format!("spectrum_span={span}\n"),
             None => text += "spectrum_span=full\n",
         }
+        text += &format!("spectrum_log={}\n", self.spectrum_log);
         text += &format!("spectrum_window={}\n", self.spectrum_window.name());
         text += &format!("spectrum_db_per_div={}\n", self.spectrum_db_per_div);
         match self.spectrum_ref {
@@ -768,6 +773,7 @@ mod tests {
             view: View::Spectrum,
             spectrum_points: 8192,
             spectrum_span: Some(200_000),
+            spectrum_log: true,
             spectrum_window: Window::FlatTop,
             spectrum_db_per_div: 2.0,
             spectrum_ref: Some(-14.0),

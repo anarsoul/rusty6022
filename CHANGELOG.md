@@ -33,6 +33,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   configuration folder, and `preset` of the MCP server.
 - The measurements fold away, with the box before `Measure` and the key
   `M`, and leave their room to the screen.
+- `Log`, after `Span`: the frequencies of the spectrum by their
+  logarithm, each decade as wide as the next.
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 - `Virtual` and `--virtual`: a device made in the program, of a sine, a
   square, the calibration output or a recorded PDM, chosen under `Signal`.

@@ -937,6 +937,9 @@ pub struct Graph<'a> {
     pub mark_label: Option<&'a str>,
     /// Labels below the bottom edge, at divisions from the left.
     pub x_labels: &'a [(f32, String)],
+    /// Where the lines across are, in divisions from the left, if not at
+    /// each division.
+    pub x_lines: Option<&'a [f32]>,
     /// Labels left of the left edge, at divisions from the bottom.
     pub y_labels: &'a [(f32, String)],
     /// Text in the middle, if there is nothing to draw.
@@ -993,8 +996,17 @@ pub fn show_graph(ui: &mut egui::Ui, size: egui::Vec2, info: &Graph) -> GraphAct
 
     let grid = Stroke::new(1.0, GRID);
     let axis = Stroke::new(1.0, AXIS);
-    for i in 1..info.h_divs {
-        painter.vline(rect.left() + i as f32 * div.x, rect.y_range(), grid);
+    match info.x_lines {
+        Some(lines) => {
+            for x in lines {
+                painter.vline(rect.left() + x * div.x, rect.y_range(), grid);
+            }
+        }
+        None => {
+            for i in 1..info.h_divs {
+                painter.vline(rect.left() + i as f32 * div.x, rect.y_range(), grid);
+            }
+        }
     }
     for i in 1..info.v_divs {
         painter.hline(rect.x_range(), rect.top() + i as f32 * div.y, grid);

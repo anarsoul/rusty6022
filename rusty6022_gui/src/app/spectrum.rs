@@ -107,6 +107,73 @@ pub(super) struct SpectrumMarks {
     pub(super) unit: &'static str,
 }
 
+/// The frequencies across the graph: from 0 Hz to `span`, evenly, or from
+/// `from` to it by their logarithm.
+#[derive(Clone, Copy)]
+struct Axis {
+    span: f64,
+    from: Option<f64>,
+}
+
+impl Axis {
+    /// Where a frequency is, in divisions from the left edge.
+    fn div_of(self, frequency: f64) -> f32 {
+        let part = match self.from {
+            Some(from) => (frequency / from).log10() / (self.span / from).log10(),
+            None => frequency / self.span,
+        };
+        part as f32 * H_DIVS
+    }
+
+    /// The frequency at so many divisions from the left edge.
+    fn hz_of(self, div: f32) -> f64 {
+        let part = (div / H_DIVS) as f64;
+        match self.from {
+            Some(from) => from * (self.span / from).powf(part),
+            None => part * self.span,
+        }
+    }
+
+    /// Where the lines across are, and what is told below of them. By
+    /// the logarithm the lines are at 1 to 9 of each decade, the decades
+    /// told, and 2 and 5 of them where there are few.
+    fn lines(self) -> (Option<Vec<f32>>, Vec<(f32, String)>) {
+        let Some(from) = self.from else {
+            let labels = (0..=H_DIVS as usize)
+                .step_by(2)
+                .map(|div| {
+                    let label = if div == 0 {
+                        "0 Hz".to_owned()
+                    } else {
+                        format_si(self.hz_of(div as f32), "Hz")
+                    };
+                    (div as f32, label)
+                })
+                .collect();
+            return (None, labels);
+        };
+        let few = (self.span / from).log10() < 2.5;
+        let (mut lines, mut labels) = (Vec::new(), Vec::new());
+        for decade in from.log10().floor() as i32..=self.span.log10().ceil() as i32 {
+            for times in 1..=9 {
+                let frequency = times as f64 * 10f64.powi(decade);
+                let div = self.div_of(frequency);
+                // The edges are lines as it is.
+                if !(div > 0.0 && div < H_DIVS) {
+                    continue;
+                }
+                lines.push(div);
+                // Not next to an edge, where it would not fit.
+                let told = times == 1 || (few && (times == 2 || times == 5));
+                if told && div > 0.3 && div < H_DIVS - 0.3 {
+                    labels.push((div, format_si(frequency, "Hz")));
+                }
+            }
+        }
+        (Some(lines), labels)
+    }
+}
+
 /// How far a marker of the spectrum reaches for a peak, in points.
 const MARKER_REACH: f64 = 4.0;
 
@@ -216,6 +283,7 @@ impl App {
         let mut lines = Vec::new();
         let mut mark = None;
         let mut x_labels = Vec::new();
+        let mut x_lines = None;
         let mut y_labels = Vec::new();
         let mut caption = "Spectrum".to_owned();
         // The unit of the levels, what the spectrum is of and its peak.
@@ -249,7 +317,14 @@ impl App {
             let bottom = top - V_DIVS * db_per_div;
             let nyquist = spectrum.step * (spectrum.db.len() - 1) as f64;
             let span = self.span_below(nyquist).map_or(nyquist, f64::from);
-            let x_of = |frequency: f64| (frequency / span) as f32 * H_DIVS;
+            // By the logarithm from the first level above 0 Hz, which has
+            // no place there: where the span has more than a few levels.
+            let log = self.prefs.spectrum_log && span > 4.0 * spectrum.step;
+            let axis = Axis {
+                span,
+                from: log.then_some(spectrum.step),
+            };
+            let x_of = |frequency: f64| axis.div_of(frequency);
             let y_of = |level: f32| (level + shift - bottom) / db_per_div;
 
             // Up to the first level past the span: the graph is clipped at
@@ -260,18 +335,11 @@ impl App {
                 points: spectrum.db[..shown]
                     .iter()
                     .enumerate()
+                    .skip(log as usize)
                     .map(|(bin, &level)| [x_of(bin as f64 * spectrum.step), y_of(level).max(0.0)])
                     .collect(),
             });
-            for div in (0..=H_DIVS as usize).step_by(2) {
-                let frequency = span * div as f64 / H_DIVS as f64;
-                let label = if div == 0 {
-                    "0 Hz".to_owned()
-                } else {
-                    format_si(frequency, "Hz")
-                };
-                x_labels.push((div as f32, label));
-            }
+            (x_lines, x_labels) = axis.lines();
             for div in 0..=V_DIVS as usize {
                 let level = bottom + div as f32 * db_per_div;
                 y_labels.push((div as f32, format!("{:.0}", level)));
@@ -298,19 +366,20 @@ impl App {
             if let Some((frequency, level)) = highest {
                 mark = Some([x_of(frequency), y_of(level)]);
             }
-            graph = Some((span, bottom));
+            graph = Some((axis, bottom));
             if self.prefs.cursors_time_on {
                 let places = self
                     .prefs
                     .spectrum_markers
                     .unwrap_or([span / 4.0, span / 2.0]);
                 // A marker holds onto the highest level within a few
-                // points of it, of those that are drawn there.
-                let bins = span / spectrum.step;
-                let points_per_bin = (size.x - 70.0).max(1.0) as f64 / bins;
-                let reach = (MARKER_REACH / points_per_bin).floor() as usize;
+                // points of it, of those that are drawn there: by the
+                // logarithm they are closer the higher the frequency.
+                let points_per_div = (size.x - 70.0).max(1.0) / H_DIVS;
                 for (idx, place) in places.into_iter().enumerate() {
-                    let at = place.min(span);
+                    let at = place.clamp(axis.from.unwrap_or(0.0), span);
+                    let apart = (x_of(at + spectrum.step) - x_of(at)) * points_per_div;
+                    let reach = (MARKER_REACH / apart as f64).floor() as usize;
                     readings[idx] = spectrum.peak_near(at, reach);
                     marked[idx] = readings[idx]
                         .map(|(frequency, level)| [x_of(frequency), y_of(level).max(0.0)]);
@@ -403,6 +472,7 @@ impl App {
                 mark,
                 mark_label: told.as_deref(),
                 x_labels: &x_labels,
+                x_lines: x_lines.as_deref(),
                 y_labels: &y_labels,
                 message: lines.is_empty().then_some("No data captured yet."),
                 caption: &caption,
@@ -429,13 +499,14 @@ impl App {
         });
         // Dragged: put where they were dragged to, and the other where it
         // is shown.
-        if let Some((span, bottom)) = graph {
+        if let Some((axis, bottom)) = graph {
             if let Some((idx, div)) = action.marker {
+                let span = axis.span;
                 let mut places = self
                     .prefs
                     .spectrum_markers
                     .unwrap_or([span / 4.0, span / 2.0]);
-                places[idx] = div as f64 / H_DIVS as f64 * span;
+                places[idx] = axis.hz_of(div);
                 self.prefs.spectrum_markers = Some(places);
             }
             if let Some((idx, div)) = action.cursor_level {
@@ -600,6 +671,11 @@ impl App {
             })
             .response
             .on_hover_text(SPECTRUM_SPAN_HINT);
+        ui.checkbox(&mut self.prefs.spectrum_log, "Log")
+            .on_hover_text(
+                "The frequencies by their logarithm, each decade as wide as the next: \
+                 for sound, and what else is told in octaves.",
+            );
     }
 
     /// What the markers of the spectrum read, and how far apart they are.
@@ -622,5 +698,47 @@ impl App {
             ui.separator();
             ui.label(format!("ΔL {:.1} dB", l2 - l1));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn axis() {
+        // Evenly: 0 Hz at the left edge, the span at the right.
+        let even = Axis {
+            span: 20_000.0,
+            from: None,
+        };
+        assert_eq!(even.div_of(0.0), 0.0);
+        assert_eq!(even.div_of(10_000.0), H_DIVS / 2.0);
+        assert_eq!(even.hz_of(H_DIVS), 20_000.0);
+        let (lines, labels) = even.lines();
+        assert!(lines.is_none());
+        assert_eq!(labels.len(), 6);
+        assert_eq!(labels[0], (0.0, "0 Hz".to_owned()));
+
+        // By the logarithm: each decade as wide as the next.
+        let log = Axis {
+            span: 20_000.0,
+            from: Some(20.0),
+        };
+        assert_eq!(log.div_of(20.0), 0.0);
+        assert!((log.div_of(20_000.0) - H_DIVS).abs() < 1e-4);
+        let decade = log.div_of(2_000.0) - log.div_of(200.0);
+        assert!((decade - H_DIVS / 3.0).abs() < 1e-4);
+        for div in [0.0, 2.5, 7.0, 10.0] {
+            assert!((log.div_of(log.hz_of(div)) - div).abs() < 1e-4);
+        }
+        // 0 Hz is left of all of it.
+        assert!(log.div_of(0.0) < 0.0);
+        let (lines, labels) = log.lines();
+        // 30 to 90 Hz, 100 to 900 Hz, 1 to 9 kHz and 10 kHz: the ends are
+        // the edges.
+        assert_eq!(lines.unwrap().len(), 7 + 9 + 9 + 1);
+        let told: Vec<&str> = labels.iter().map(|(_, label)| label.as_str()).collect();
+        assert_eq!(told, ["100.0 Hz", "1.000 kHz", "10.00 kHz"]);
     }
 }

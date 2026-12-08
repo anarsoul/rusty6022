@@ -1951,6 +1951,7 @@ impl App {
                 mark: None,
                 mark_label: None,
                 x_labels: &[],
+                x_lines: None,
                 y_labels: &[],
                 message: lines
                     .is_empty()
