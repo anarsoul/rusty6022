@@ -1502,12 +1502,10 @@ impl App {
         // Whether the samples came through the filter of Hi-res.
         let filtered = frame.config.acquisition == Acquisition::HiRes && decimate::filters(times);
         let stopband = format!(
-            "The filter of Hi-res lets through nothing at the multiples of {rate} and \
-             holds down all above {rate} by {:.0} dB or more. Between {nyquist} and {rate} \
-             it holds down less, by {:.0} dB at {nyquist}: what the signal has there shows \
-             as something slower, smaller than it is. What it has above {raw_nyquist}, half \
-             of the {raw_rate} the device samples at, is something slower before the \
-             filter, and stays.",
+            "The filter of Hi-res holds down all above {rate} by {:.0} dB or more, and what \
+             is between {nyquist} and {rate} by less, {:.0} dB at {nyquist}: that shows as \
+             something slower. What is above {raw_nyquist}, half the rate of the device, \
+             does so before the filter.",
             decimate::cic_stopband_db(order),
             -20.0 * decimate::cic_response(order, times, 0.5 / times as f64).log10(),
         );
@@ -1519,10 +1517,7 @@ impl App {
         let droop = self.droop.filter(enabled).map(|droop| {
             let hz = format_si(droop.hz, "Hz");
             let of = match frame.config.acquisition {
-                Acquisition::PeakDetect => {
-                    "The mean of Peak detect, which is the trace and what is measured of it \
-                     but Min, Max and Vpp, which are of the band,"
-                }
+                Acquisition::PeakDetect => "The mean of Peak detect",
                 _ if filtered && frame.config.flat => "The filter of Hi-res, with Flat after it,",
                 _ if filtered => "The filter of Hi-res",
                 _ => "The mean of Hi-res",
@@ -1533,12 +1528,10 @@ impl App {
                 ""
             };
             let told = format!(
-                "{of} takes off some of what is next to half the {rate} of this time base: of \
-                 the {hz} of CH{}, {:.1} dB. What is measured of its amplitude is less than it \
-                 is, by that much of a sine; harmonics, higher still, are less by more, and \
-                 THD sets them right where it can.\n\nA faster time base samples \
-                 faster.{flat}",
-                droop.channel, droop.db
+                "{of} takes off some of what is next to half the {rate} of this time base: \
+                 {:.1} dB of the {hz} of CH{}. Amplitudes read low by that much. A faster \
+                 time base samples faster.{flat}",
+                droop.db, droop.channel
             );
             (droop, told)
         });
@@ -1566,24 +1559,19 @@ impl App {
                 ERROR_COLOR,
                 format!(
                     "The signal is beyond what the input takes at this scale: {}. What is \
-                     shown of it is cut off there, and the measurements are of that. A \
-                     larger scale takes more, up to ±5 V at the input, ten times that with \
-                     a x10 probe.",
+                     shown and measured is cut off there. A larger scale takes more.",
                     limits.join(", ")
                 ),
             )
         } else if self.aliased_lately > 0 {
             let aliased = format!(
                 "The samples of a capture had little to do with each other: it looks like a \
-                 signal at or above {nyquist}, half of the {rate} this time base is sampled \
-                 at. Such a signal shows as something slower, in the trace and in the \
-                 spectrum: the device has no filter before its ADC.\n\n{}",
+                 signal at or above {nyquist}, half of the {rate} of this time base, which \
+                 shows as something slower. A faster time base samples faster.{}",
                 if filtered {
-                    format!("{stopband} A faster time base samples faster.")
+                    format!("\n\n{stopband}")
                 } else {
-                    "A faster time base samples faster. At the time bases the device samples \
-                     faster for than they need, `Hi-res` keeps out most of what is too fast."
-                        .to_owned()
+                    " Hi-res keeps out most of what is too fast.".to_owned()
                 }
             );
             // A sine below half the rate looks so too, from a sixth of it
@@ -2013,19 +2001,16 @@ impl App {
                 .response
                 .on_hover_text(
                     "Keeps the traces of the captures before on the screen, for this long \
-                     or for good: brighter where they pass often. It shows an eye, and \
-                     what happens once in many captures. A change of the settings starts \
-                     it anew.",
+                     or for good, brighter where they pass often: an eye, and what happens \
+                     once in many captures.",
                 );
             if self.prefs.retain != Retain::Off
                 && ui
                     .checkbox(&mut self.prefs.retain_graded, "Graded")
                     .on_hover_text(
-                        "Shows the retained traces in colours for how often they pass \
-                         a place, violet where one did to red where most do, in \
-                         place of the colours of the channels: which widths of a \
-                         pulse are the usual ones and which the rare, how far an \
-                         edge moves and where it mostly is.",
+                        "Shows the retained traces in colours for how often they pass a \
+                         place, violet where one did to red where most do, in place of the \
+                         colours of the channels.",
                     )
                     .changed()
             {
@@ -2034,11 +2019,9 @@ impl App {
             ui.separator();
             ui.checkbox(&mut self.prefs.histogram_on, "Histogram")
                 .on_hover_text(
-                    "How often each trace is at each level, as bars over the last \
-                     division, gathered over the captures until Clear or a change of \
-                     the settings: which levels a signal has, and where between them \
-                     the trigger is to be. Of what is between the time cursors if \
-                     they are on. With the mean and the standard deviation. (H)",
+                    "How often each trace is at each level, as bars right of the screen, \
+                     gathered over the captures until Clear: of what is between the time \
+                     cursors if they are on. H",
                 );
             if self.prefs.histogram_on {
                 ui.checkbox(&mut self.prefs.histogram_log, "Log")

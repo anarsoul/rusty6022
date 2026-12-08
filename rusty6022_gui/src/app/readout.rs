@@ -706,10 +706,8 @@ impl App {
             }
             ui.separator();
             ui.label("THD+N up to").on_hover_text(
-                "The band THD+N is of ends here: nothing of what the samples have above \
-                 it is in it, harmonics neither, which THD counts to half the rate. Two \
-                 of them compare only over the same band, and half the rate is another \
-                 at every time base. A signal above it has no THD+N.",
+                "Where the band of THD+N ends, in place of half the sample rate: two of \
+                 them compare only over the same band. A signal above it has no THD+N.",
             );
             for limit in ThdNLimit::ALL {
                 ui.radio_value(&mut self.prefs.thd_n_limit, limit, limit.label())

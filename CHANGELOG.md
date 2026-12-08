@@ -114,6 +114,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   says why it is not shown, with a channel off. `Test signal` is a line of
   `Device`, which is open as it comes. A channel that is off shows
   `Enabled` alone.
+- What is told when a control is pointed at is a few lines, of what it
+  is and what to choose, where it was half a screen for `Acquire`, `ADC`
+  and `Calibrate zero`: the rest is in README. `Acquire` tells each of
+  its three where it is chosen.
 - The zoom goes down to the time base that leaves it 50 samples of the
   screen, not further: beyond that it showed three samples and the curve
   between them.

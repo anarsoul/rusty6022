@@ -17,42 +17,31 @@ use crate::state::View;
 use rusty6022_lib::calibration::{GAINS, Zeros};
 use rusty6022_lib::decimate::CIC_ORDERS;
 
-const ACQUIRE_HINT: &str = "What a sample is made of at the time bases the device samples \
-     faster for than they need: the slower ones, from 500 ns per division on. With Hi-res \
-     and Peak detect the device samples as fast as it can at all of them, with Sample \
-     slower at the slow ones: what is too fast for the device shows as something slower \
-     whatever is made of its samples.\n\nSample takes the first of them alone: the noise and the spikes there are \
-     show, and so does what is too fast, as something slower.\n\nHi-res makes it of all \
-     of them with a filter: less noise, more than the eight bits of the ADC, and what is \
-     too fast for the rate is kept out. The header of the screen tells how many bits it is \
-     worth.\n\nPeak detect shows their mean, and behind it a band from the least to the \
-     most of them: a spike too short for the time base still shows. Min, Max and Vpp are \
-     of the band. The trigger is of the filtered signal, as with Hi-res.";
+const ACQUIRE_HINT: &str = "What a sample is made of where the device samples faster than the time base needs: from 500 ns per division on.";
 
-const FILTER_HINT: &str = "How well Hi-res keeps out what is too fast for the rate, and Peak \
-     detect out of its trigger: the mean of the samples the device took, taken so many \
-     times over. Each order holds what is too fast down by 13 dB more, and takes 4 dB more \
-     off what is just below half the rate. At 2 MS/s and above the device takes too few \
-     samples for it, and it is the plain mean.";
+const FILTER_HINT: &str = "The order of the filter of Hi-res, and of the trigger of Peak detect. Each order holds what is too fast down by 13 dB more, and takes 4 dB more off what is just below half the rate.";
 
-const FLAT_HINT: &str = "Hi-res gives back what its filter takes off below a quarter of the \
-     rate: a sine reads its amplitude to within 0.1 dB there. Without it the filter of order \
-     3 takes 0.4 dB off at a tenth of the rate, 1.7 dB at a fifth and 2.7 dB at a \
-     quarter.\n\nWhat it costs: a third of a bit of noise, more of what is next to half the \
-     rate, and an edge overshoots by up to 7 %.";
+const FLAT_HINT: &str = "Gives back what the filter of Hi-res takes off below a quarter of the rate: amplitudes read right there. It costs a third of a bit of noise, and an edge overshoots by up to 7 %.";
 
-const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak detect, 24 MS/s as it \
-     comes: Max is as fast as it can, 30 MS/s with one channel and 15 MS/s with two. It \
-     samples at the fastest rate no more than this that the rate of the time base is a whole \
-     number of, and the header of the screen tells which.\n\nAt 30 MS/s the ADC is less \
-     linear than below: of a sine, the second harmonic was 7 to 12 dB more on the device \
-     tried, and the third and the fifth were there, which they were not at 24 and \
-     16 MS/s.\n\nNothing filters before the ADC, and what the \
-     signal has next to a multiple of the rate the device samples at shows as something \
-     slow. A stream of bits has least of its noise next to the multiples of its own rate \
-     and most between them: the sound in one of 4 Mbit/s has less noise at 24 or 16 MS/s \
-     than at 30 MS/s.\n\nThe zero of the device at 30 MS/s is another than below, and so \
-     is its calibration.";
+const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak detect, 24 MS/s as it comes. Max is 30 MS/s with one channel: the ADC is less linear there.";
+
+/// What a sample is made of with each `Acquire`.
+fn acquire_hint(acquisition: Acquisition) -> &'static str {
+    match acquisition {
+        Acquisition::Sample => {
+            "The first of them alone. Noise and spikes show, and what is too fast shows as \
+             something slower."
+        }
+        Acquisition::HiRes => {
+            "All of them, through a filter: less noise, more than the eight bits of the \
+             ADC, and what is too fast for the rate kept out."
+        }
+        Acquisition::PeakDetect => {
+            "Their mean, and behind it a band from the least to the most of them: a spike \
+             too short for the time base shows. Min, Max and Vpp are of the band."
+        }
+    }
+}
 
 /// The zeros that were found, a line for each channel and gain.
 fn zeros_told(zeros: &Zeros) -> String {
@@ -255,13 +244,10 @@ impl App {
                      nothing.",
                 );
             ui.horizontal(|ui| {
-                let hint = "Finds what the device samples at 0 V, at each of its gains, below \
-                     30 MS/s and at it, and has the levels from that: the device keeps the \
-                     same in its EEPROM, as the factory wrote it, and that may be off by a \
-                     tenth of a division or more, at 30 MS/s most of all.\n\nShort the \
-                     inputs of the channels that are on first: the tip of the probe to its \
-                     own ground clip. It takes a second. What is found is kept by the \
-                     program for this device; nothing is written to the device.";
+                let hint = "Finds what the device samples at 0 V, for the levels to be from \
+                     that in place of the calibration in its EEPROM, which may be off. Short \
+                     the inputs of the channels that are on first. Nothing is written to the \
+                     device.";
                 let found = match &zeros {
                     Some(zeros) => format!("{hint}\n\nFound, in steps of the ADC:\n{zeros}"),
                     None if connected.is_some() && !has_serial => {
@@ -292,9 +278,8 @@ impl App {
                     .checkbox(&mut on, "MCP server")
                     .on_hover_text(
                         "Lets other programs of this computer, an agent most of all, control \
-                         this one: connect, set the controls, capture, and read the \
-                         measurements, the samples and the screen. Any program of this \
-                         computer can, without a password; none of another.",
+                         this one and read what it shows. Any program of this computer can, \
+                         without a password; none of another.",
                     )
                     .on_disabled_hover_text("Set with --mcp or --no-mcp for this run.")
                     .changed()
@@ -451,11 +436,16 @@ impl App {
                                 &mut settings.acquisition,
                                 acquisition,
                                 acquisition.label(),
-                            );
+                            )
+                            .on_hover_text(acquire_hint(acquisition));
                         }
                     })
                     .response
-                    .on_hover_text(ACQUIRE_HINT);
+                    .on_hover_text(format!(
+                        "{ACQUIRE_HINT}\n\n{}: {}",
+                        settings.acquisition.label(),
+                        acquire_hint(settings.acquisition)
+                    ));
                 ui.end_row();
 
                 ui.label("Filter").on_hover_text(FILTER_HINT);

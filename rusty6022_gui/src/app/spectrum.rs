@@ -110,18 +110,9 @@ pub(super) struct SpectrumMarks {
 /// How far a marker of the spectrum reaches for a peak, in points.
 const MARKER_REACH: f64 = 4.0;
 
-pub(super) const SPECTRUM_POINTS_HINT: &str = "The capture is cut into pieces of so many samples, each \
-     half over the one before, and what is shown is the mean of their spectra. The \
-     spectrum of noise is noise itself, and so is that of a stream of bits: the mean of \
-     many pieces evens it out. Fewer points make more pieces and a calmer spectrum, more \
-     points tell frequencies apart that are closer together. With 16384 it is one \
-     spectrum of all of the capture. Samples that roll are fewer: theirs is of all there \
-     are.";
+pub(super) const SPECTRUM_POINTS_HINT: &str = "Of how many samples the pieces are that the spectrum is the mean of. Fewer make a calmer spectrum, more tell closer frequencies apart; 16384 is one spectrum of all of the capture.";
 
-const SPECTRUM_SPAN_HINT: &str = "Up to what frequency the spectrum is shown, from 0 Hz. Full \
-     is up to half the sample rate, all that the samples hold. A span does not tell \
-     frequencies apart that are closer together: Points does. It stays as it is when the \
-     time base changes, and shows all where half the rate is less.";
+const SPECTRUM_SPAN_HINT: &str = "Up to what frequency the spectrum is shown, from 0 Hz; Full is up to half the sample rate. It does not tell closer frequencies apart: Points does.";
 
 /// Of how many captures the spectrum can be the mean.
 pub(super) const SPECTRUM_CAPTURES: [usize; 4] = [1, 4, 16, 64];
