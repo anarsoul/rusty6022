@@ -180,7 +180,8 @@ The device is an ADC of eight bits on USB: it sends samples, and has neither
 memory nor trigger. Its four gains take ±5 V, ±2.5 V, ±1 V and ±0.5 V at the
 input; the eight scales of 20 mV to 5 V per division are these, shown larger
 or smaller. A signal beyond the gain is clipped, and the header of the
-screen says so.
+screen says so; what is measured of the levels of such a channel is red,
+and `Vpp` is `>` what is left of it.
 
 The device can not tell which probe is on a channel: `Probe` of each channel
 says it, x1 (as it comes), x10, x100 or x1000. Everything is then in volts

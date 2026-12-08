@@ -5,18 +5,35 @@ use std::time::Instant;
 
 use eframe::egui::{self, Color32};
 
-use super::{App, db_unit_hint};
+use super::{App, ERROR_COLOR, db_unit_hint};
 use crate::analysis::{self, Math};
 use crate::format::{format_distortion, format_math, format_si, format_volts};
 use crate::measure::{self, DbUnit, Measure, ThdNLimit};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL, Trace};
-use crate::settings::Settings;
+use crate::settings::{NUM_CHANNELS, Settings};
 
 /// As wide as what `format_volts` makes gets, with a sign and without one,
 /// and what `format_math` makes of volts squared.
 const WIDEST_VOLTS: &str = "-888 mV";
 
 const WIDEST_VOLTS_POSITIVE: &str = "888 mV";
+
+/// Of `Vpp` of a channel that clips.
+const WIDEST_CLIPPED: &str = "> 888 mV";
+
+/// Told at the name of a row whose channel clips.
+const CLIPPED_HINT: &str = "The signal is beyond what the input takes at this scale, and what \
+     is measured is of what is left of it: Vpp is that much at least, and the levels, the \
+     edges and the distortion are not those of the signal. A larger scale takes more.";
+
+/// Whether a measurement is of the levels of the signal, which one that
+/// clips has not: the times from one pass of the middle to the next hold.
+fn of_levels(measure: Measure) -> bool {
+    !matches!(
+        measure,
+        Measure::Freq | Measure::Period | Measure::Duty | Measure::HighWidth | Measure::LowWidth
+    )
+}
 
 const WIDEST_MATH: &str = "-88.8888 V²";
 
@@ -203,7 +220,8 @@ const READOUT_GAP: f32 = 12.0;
 /// As wide as the text of a measurement of a channel gets.
 fn widest(measure: Measure) -> &'static str {
     match measure {
-        Measure::Vpp | Measure::Rms | Measure::AcRms => WIDEST_VOLTS_POSITIVE,
+        Measure::Vpp => WIDEST_CLIPPED,
+        Measure::Rms | Measure::AcRms => WIDEST_VOLTS_POSITIVE,
         Measure::Mean | Measure::Min | Measure::Max => WIDEST_VOLTS,
         Measure::Level => "-88.8 dBV",
         Measure::Freq => WIDEST_HZ,
@@ -493,6 +511,17 @@ impl App {
             );
             response
         };
+        // As the header of the screen has it: for some captures after one
+        // that clipped, so that it can be read.
+        let clips = |row: usize| {
+            let clips = |idx: usize| {
+                self.clipped_lately[idx] > 0 && self.prefs.settings.channels[idx].enabled
+            };
+            match row {
+                MATH_CHANNEL => (0..NUM_CHANNELS).any(clips),
+                channel => clips(channel - 1),
+            }
+        };
         for block in &table.blocks {
             ui.horizontal(|ui| {
                 label(ui, "", weak);
@@ -508,12 +537,23 @@ impl App {
                     ui.allocate_space(egui::vec2(0.0, height));
                     continue;
                 };
-                ui.horizontal(|ui| {
-                    if row == MATH_CHANNEL {
-                        label(ui, "M", screen::MATH_COLOR)
-                            .on_hover_text(self.prefs.settings.math.label());
+                let clipped = clips(row);
+                let color_of = |measure: Measure| {
+                    if clipped && of_levels(measure) {
+                        ERROR_COLOR
                     } else {
-                        label(ui, &format!("CH{row}"), CHANNEL_COLORS[row - 1]);
+                        text_color
+                    }
+                };
+                ui.horizontal(|ui| {
+                    let name = if row == MATH_CHANNEL {
+                        label(ui, "M", screen::MATH_COLOR)
+                            .on_hover_text(self.prefs.settings.math.label())
+                    } else {
+                        label(ui, &format!("CH{row}"), CHANNEL_COLORS[row - 1])
+                    };
+                    if clipped {
+                        name.on_hover_text(CLIPPED_HINT);
                     }
                     let secs_per_sample = self.trace_of(row).map_or(1.0, |trace| {
                         self.prefs.settings.time_scale.secs() / trace.per_div as f64
@@ -528,10 +568,16 @@ impl App {
                                     format_math(v as f32, math.map_or("V", |math| math.unit))
                                 })
                             });
-                            cell(ui, width, value.as_deref().unwrap_or(""), text_color);
+                            let value = value.as_deref().unwrap_or("");
+                            cell(ui, width, value, color_of(measure));
                             continue;
                         }
-                        let value = self.measured(measure, values, secs_per_sample);
+                        let value = self
+                            .measured(measure, values, secs_per_sample)
+                            .map(|value| match measure {
+                                Measure::Vpp if clipped => format!("> {value}"),
+                                _ => value,
+                            });
                         let needs = match measure {
                             Measure::Freq
                             | Measure::Period
@@ -556,8 +602,8 @@ impl App {
                             }
                             _ => None,
                         };
-                        let response =
-                            cell(ui, width, value.as_deref().unwrap_or(NO_VALUE), text_color);
+                        let value = value.as_deref().unwrap_or(NO_VALUE);
+                        let response = cell(ui, width, value, color_of(measure));
                         if let Some(needs) = needs {
                             response.on_hover_text(needs);
                         } else if matches!(measure, Measure::Thd) {
