@@ -25,6 +25,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The wheel of the mouse over the screen: the time base, that of the zoom
   over the zoom, the span over the spectrum; with Shift, or over the
   marker of a channel, the scale of the channel.
+- The keys `↑` and `↓` for the scale of the channel the trigger is of,
+  and `?` or `F1`, and `?` in the toolbar, for a window that tells the
+  keys and what the mouse does.
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 - `Virtual` and `--virtual`: a device made in the program, of a sine, a
   square, the calibration output or a recorded PDM, chosen under `Signal`.

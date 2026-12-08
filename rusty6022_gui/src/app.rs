@@ -175,6 +175,8 @@ pub struct App {
     /// What is to be written of it now: see [`App::state`].
     current: State,
 
+    /// The window that tells the keys and what the mouse does is shown.
+    help: bool,
     /// What the wheel of the mouse turns where the pointer is, as the
     /// screens that were drawn tell it, and what is left of its turning.
     turned: Option<Turned>,
@@ -286,6 +288,7 @@ impl App {
             traces: Vec::new(),
             readout: measure::Readout::default(),
             readout_of: None,
+            help: false,
             turned: None,
             wheel: Wheel::default(),
             zoom_of_scale: saved_scale,
@@ -784,7 +787,43 @@ impl App {
                 ui.separator();
                 ui.label(format!("{:.1} captures/s", self.rate));
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::new("?").selected(self.help))
+                    .on_hover_text("The keys, and what the mouse does. ? or F1")
+                    .clicked()
+                {
+                    self.help = !self.help;
+                }
+            });
         });
+    }
+
+    /// The keys and what the mouse does, in a window of its own.
+    fn help_window(&mut self, ctx: &egui::Context) {
+        let rows = |ui: &mut egui::Ui, id: &str, rows: &[(&str, &str)]| {
+            egui::Grid::new(id)
+                .num_columns(2)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    for (what, does) in rows {
+                        ui.label(RichText::new(*what).strong());
+                        ui.label(*does);
+                        ui.end_row();
+                    }
+                });
+        };
+        egui::Window::new("Keys and mouse")
+            .open(&mut self.help)
+            .collapsible(false)
+            .resizable(false)
+            // In the middle, not over the toolbar its button is in.
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                rows(ui, "keys", &KEYS);
+                ui.separator();
+                rows(ui, "mouse", &MOUSE);
+            });
     }
 
     /// Whether Run, Single and Auto are to be had.
@@ -889,6 +928,13 @@ impl App {
         let plain = egui::Modifiers::NONE;
         let command = egui::Modifiers::COMMAND;
 
+        if pressed(plain, egui::Key::Questionmark) || pressed(plain, egui::Key::F1) {
+            self.help = !self.help;
+        }
+        if self.help && pressed(plain, egui::Key::Escape) {
+            self.help = false;
+        }
+
         if pressed(command, egui::Key::S) && self.can_export() {
             self.export_csv(ctx);
         }
@@ -913,6 +959,12 @@ impl App {
         }
         if pressed(plain, egui::Key::ArrowLeft) {
             self.step_time_base(-1);
+        }
+        if pressed(plain, egui::Key::ArrowUp) {
+            self.step_scale(self.scale_channel(), 1);
+        }
+        if pressed(plain, egui::Key::ArrowDown) {
+            self.step_scale(self.scale_channel(), -1);
         }
         if pressed(plain, egui::Key::T) && self.can_trigger_at_half() {
             self.trigger_at_half();
@@ -2201,6 +2253,7 @@ impl eframe::App for App {
                 ui.add_enabled_ui(!self.auto.running(), |ui| self.controls(ui));
             });
         egui::CentralPanel::default().show(ui, |ui| self.scope(ui));
+        self.help_window(ui.ctx());
 
         self.keep_trigger_level();
         self.sync();
@@ -2208,6 +2261,45 @@ impl eframe::App for App {
 }
 
 // ------------------------------------------------------------------ helpers
+
+/// The keys, as the window of `?` tells them: README has the same.
+const KEYS: [(&str, &str); 12] = [
+    ("Space", "Run or Stop"),
+    ("S", "Single"),
+    ("A", "Auto"),
+    ("← →", "Slower or faster time base"),
+    (
+        "↑ ↓",
+        "Smaller or larger scale of the channel the trigger is of",
+    ),
+    ("1 2", "Channel on or off"),
+    ("T", "Trigger level at half of the signal"),
+    ("Z", "Zoom on or off"),
+    ("H", "Histogram on or off"),
+    ("Ctrl+S", "Save as CSV"),
+    ("Ctrl+P", "Save as PNG"),
+    ("? F1", "This window"),
+];
+
+/// What the mouse does on the screen.
+const MOUSE: [(&str, &str); 7] = [
+    (
+        "Wheel",
+        "Time base; of the zoom over it; span of the spectrum",
+    ),
+    ("Shift+Wheel", "Scale of the channel the trigger is of"),
+    ("Wheel on a channel marker", "Scale of that channel"),
+    (
+        "Drag a marker",
+        "Channel position, trigger level, trigger point",
+    ),
+    ("Double click a marker", "Centres it"),
+    ("Drag a cursor", "Moves it, on the screen or on the zoom"),
+    (
+        "Drag the zoomed part",
+        "Moves the zoom; a double click centres it",
+    ),
+];
 
 /// What 0 dB of a unit is.
 fn db_unit_hint(unit: DbUnit) -> &'static str {

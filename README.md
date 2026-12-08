@@ -163,12 +163,14 @@ Keys, while nothing is being typed in:
 | `S` | Single |
 | `A` | Auto |
 | `←` `→` | Slower or faster time base |
+| `↑` `↓` | Smaller or larger scale of the channel the trigger is of, channel 1 for the math trace |
 | `1` `2` | Channel on or off |
 | `T` | Trigger level at half of the signal |
 | `Z` | Zoom on or off |
 | `H` | Histogram on or off |
 | `Ctrl+S` | Save as CSV |
 | `Ctrl+P` | Save as PNG |
+| `?` `F1` | A window with the keys and what the mouse does |
 
 The wheel of the mouse over the screen is the time base, up for a faster
 one; over the zoom, that of the zoom; over the spectrum, its span, up for
