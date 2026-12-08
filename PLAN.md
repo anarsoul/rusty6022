@@ -2375,7 +2375,7 @@ Missing in what is done most:
 - [x] 7. No keys for the scale of a channel or the trigger level, at
       half of the signal, and the keys are told in README alone: a list
       of them in the window, with `?` or `F1`.
-- [ ] 8. Presets of the settings: what the controls show, kept under a
+- [x] 8. Presets of the settings: what the controls show, kept under a
       name and had back with it. A menu in the toolbar: the presets,
       `Save as…`, `Delete`. What a preset holds is `Settings` and what
       is of the view with it: the view, the measurements, the zoom, the
@@ -2391,23 +2391,23 @@ Missing in what is done most:
 
 The layout:
 
-- [ ] 9. The rows below the screen have no order: cursors, `Retain`,
+- [x] 9. The rows below the screen have no order: cursors, `Retain`,
       `Clear`, `Log`, `Histogram`, `Smooth`, `Measure`, `View`, `Math`,
       and others with each view. `Log` is left of the `Histogram` it is
       of, and `Clear` does not say of what. `View` to the toolbar; what
       is of the drawing, `Smooth`, `Retain`, `Histogram` and its `Log`,
       together; the cursors by themselves.
-- [ ] 10. `Math` is in the row of `View` and is a trace, as the channels
+- [x] 10. `Math` is in the row of `View` and is a trace, as the channels
       are: a section of its own in the panel. It goes without a word when
       channel 2 is turned off.
-- [ ] 11. The table of the measurements takes the height of the screen:
+- [x] 11. The table of the measurements takes the height of the screen:
       seven rows with all sixteen of two channels and the math trace, and
       a window of 1200 by 560 with the zoom has little screen left. A
       line or two of `name value`, or a table that folds.
-- [ ] 12. `XY` has the rows of the time and voltage cursors, which are
+- [x] 12. `XY` has the rows of the time and voltage cursors, which are
       not there. In roll the zoom at 100 µs of 200 ms per division is
       three samples and the curve between them: not offered so far down.
-- [ ] 13. `Signal` and `Device` are below the fold at 740 of height, and
+- [x] 13. `Signal` and `Device` are below the fold at 740 of height, and
       `Device`, closed, has `Calibrate zero` and `MCP server`. `Test
       signal`, a line, into `Device`.
 
@@ -2428,7 +2428,7 @@ Small things:
 - [ ] 17. The status bar says `Running.` and little else, and the
       captures a second are in the toolbar. The time and the voltage
       under the pointer could be there.
-- [ ] 18. The hovers of `Acquire`, `ADC` and `Calibrate zero` are half a
+- [x] 18. The hovers of `Acquire`, `ADC` and `Calibrate zero` are half a
       screen of text. A line of what it is first, the rest below or in
       README.
 - [ ] 19. With no device the last capture stays as it was, with a grey
@@ -2478,3 +2478,79 @@ and `↓`, `S` while running, and the window of `?`. Not looked at with
 the device, nor with a mouse or a touchpad: a notch of `xdotool`, the
 press and the release of button 4, came as two events of a line each
 and made two steps, which a wheel on a real pointer should not.
+
+### 8 to 13: presets and the layout
+
+How each is made, before it is:
+
+8. Presets.
+   - A preset is a file of lines as `gui.conf` has them, `NAME.conf` in
+     `rusty6022/presets` next to it. It has what the controls show and
+     how the capture is shown: the settings, the view, the measurements
+     and whether they are shown, the zoom, the cursors, `Smooth`,
+     `Retain`, the histogram and the spectrum. Not the window, the
+     folder of the exports, the MCP server, the zeros, `ac_mod` and the
+     signals of the virtual device: those are of the program and of what
+     is plugged in. The probe is in it: the scale says nothing without
+     it. None come with the program.
+   - Taking a preset sets what its file has and leaves the rest: a file
+     of three lines written by hand sets those three. `State::take_text`
+     does so, and `from_text` is that over the defaults.
+   - A name is what a file can be called on every system: no `/ \ : * ?
+     " < > |`, no control character, no dot first, 64 characters at
+     most.
+   - `Presets` in the toolbar: the names, which take one; `Save as…`, a
+     small window with the name, the last one taken or saved in it, and
+     `Save`, `Replace` where there is one of that name; `Delete`, a menu
+     of the names. The status bar tells what was done, or why not.
+   - `preset` of the MCP server: `action` of `list`, `load`, `save`,
+     `delete`, and `name`. `load` answers with the settings.
+9. The rows below the screen.
+   - `View` to the toolbar, after `CSV` and `PNG`.
+   - The first row below the measurements is of what is shown and how:
+     `Measure`, then `Smooth`, `Retain` with `Graded`, `Histogram` with
+     its `Log` after it, and `Clear`, which says of what when pointed at
+     and is next to what it clears. In the spectrum, in place of those of
+     the drawing, `Of`, `Points`, `Span`, `Average`.
+   - Then the cursors, a row for each, by themselves. What the histogram
+     found is at the right of the row of the time cursors, which its
+     window is of.
+10. `Math` is a section of the panel after the channels, in its colour.
+    With a channel off it is there, disabled, and says that it needs
+    both.
+11. The measurements fold: a checkbox before `Measure`, and the key `M`.
+    Folded, they take no line.
+12. `XY` has no rows of cursors. The zoom is offered down to the time
+    base that leaves it 50 samples of the screen, five to the division,
+    and is kept there: `Settings::zoom_scales`, for the panel, the wheel
+    and `set` of the MCP server.
+13. `Test signal` is a line of `Device`, which is open as it comes. A
+    channel that is off shows `Enabled` alone.
+
+Done so, and tried with `--virtual --mcp` and `xdotool` on an Xvfb, at
+1280 by 740 and at 1200 by 560: a preset kept with `Save as…` and Enter,
+taken and deleted in the menu, and all of it with `preset`; the three
+views, the measurements folded with `M`, the zoom asked for at 100 ns of
+2 ms per division and kept at 10 µs. What the histogram found is a row of
+its own, not at the right of the time cursors as planned: with three
+traces it did not fit there, nor in any other row. Not looked at with the
+device.
+
+### 18: the hovers
+
+A hover says what the thing is and what to choose, in three lines or
+so; why it is so is in README, which has all of it already. `Acquire`
+tells each of its three where it is chosen, and of the one that is on.
+So `Acquire`, `Filter`, `Flat`, `ADC`, `Calibrate zero`, `MCP server`,
+`Points`, `Span`, `Retain`, `Graded`, `Histogram`, `THD+N up to`, and
+what the header of the screen tells when its rate, `clipped`, `Aliasing
+likely` or `reads low` is pointed at: those keep their figures.
+
+### The toolbar
+
+It had six groups of buttons with a separator between each. At the left
+stay the three that are of capturing: the device, `Run`, `Single` and
+`Auto`, and the views. `Presets`, `CSV` and `PNG`, which keep and give
+back, are at the right before `?`, with the room between as what parts
+them. The captures a second are told at the right of the status bar:
+half of 17 of the review.
