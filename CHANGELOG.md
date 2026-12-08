@@ -28,6 +28,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The keys `↑` and `↓` for the scale of the channel the trigger is of,
   and `?` or `F1`, and `?` in the toolbar, for a window that tells the
   keys and what the mouse does.
+- `Presets` in the toolbar: the settings, and how a capture is shown, kept
+  under a name and set again with it; files in `rusty6022/presets` of the
+  configuration folder, and `preset` of the MCP server.
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 - `Virtual` and `--virtual`: a device made in the program, of a sine, a
   square, the calibration output or a recorded PDM, chosen under `Signal`.

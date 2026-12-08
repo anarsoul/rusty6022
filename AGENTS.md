@@ -77,7 +77,8 @@ the same.
   the view of the spectrum, with `SpectrumState` for what it keeps between
   draws; `auto.rs`, `Auto`, which is of the settings and a capture
   alone and has tests; `wheel.rs`, the steps the wheel of the mouse makes
-  over the screen; and `remote.rs`, the tools of the MCP server and
+  over the screen; `presets.rs`, the menu of the presets and what taking
+  and keeping one does; and `remote.rs`, the tools of the MCP server and
   what each does with the `App`, as a button does: the settings as JSON
   there are of a `State` alone and have tests.
 - `mcp.rs`: the MCP server, HTTP on 127.0.0.1 and JSON-RPC, on threads of
@@ -93,7 +94,10 @@ the same.
   each place of the screen was passed.
 - `measure.rs`: measurements from the samples. `analysis.rs`: math trace
   and spectrum. `export.rs`: CSV and PNG. `state.rs`: what is remembered
-  between runs, in `rusty6022/gui.conf` of the user's configuration folder.
+  between runs, in `rusty6022/gui.conf` of the user's configuration folder,
+  and `Presets`, the part of it that is kept under a name, a file each in
+  `presets` next to it. A value added to `State` is of a preset unless
+  `of_preset` leaves it out.
 - `report.rs`: an error that ends the program, a panic too, written to
   `error.log` and on Windows shown in a message box. A panic of the worker
   is written only: the window stays and tells of it.

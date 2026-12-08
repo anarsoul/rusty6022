@@ -1,5 +1,6 @@
 mod auto;
 mod controls;
+mod presets;
 mod readout;
 mod remote;
 mod spectrum;
@@ -13,6 +14,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, RichText};
 
 use self::auto::Auto;
+use self::presets::PresetsState;
 use self::readout::ReadoutOf;
 pub use self::remote::Options as RemoteOptions;
 use self::remote::Remote;
@@ -175,6 +177,8 @@ pub struct App {
     /// What is to be written of it now: see [`App::state`].
     current: State,
 
+    /// The presets, and the window that asks for the name of one.
+    presets: PresetsState,
     /// The window that tells the keys and what the mouse does is shown.
     help: bool,
     /// What the wheel of the mouse turns where the pointer is, as the
@@ -288,6 +292,7 @@ impl App {
             traces: Vec::new(),
             readout: measure::Readout::default(),
             readout_of: None,
+            presets: PresetsState::new(),
             help: false,
             turned: None,
             wheel: Wheel::default(),
@@ -782,6 +787,9 @@ impl App {
                     self.export_png(ui.ctx());
                 }
             });
+
+            ui.separator();
+            ui.add_enabled_ui(!self.auto.running(), |ui| self.presets_menu(ui));
 
             if self.mode == AcquireMode::Run {
                 ui.separator();
@@ -2261,6 +2269,7 @@ impl eframe::App for App {
             });
         egui::CentralPanel::default().show(ui, |ui| self.scope(ui));
         self.help_window(ui.ctx());
+        self.preset_window(ui.ctx());
 
         self.keep_trigger_level();
         self.sync();

@@ -183,6 +183,17 @@ The settings, the window size, the cursors, the zoom, `Smooth`, `Retain`,
 `rusty6022/gui.conf` of the folder of the settings of programs: `~/.config`
 on Linux. The device itself remembers nothing.
 
+`Presets` in the toolbar keeps the settings under a name, with `Save as…`,
+and sets them again when the name is chosen; `Delete` deletes one. A
+preset has what the controls show and how a capture is shown: the scales,
+the probes, the time base, the trigger, the math trace, the view, the
+measurements, the zoom, the cursors, `Smooth`, `Retain`, the histogram and
+the spectrum. It has not what is of the program or of what is plugged in:
+the window, the MCP server, the zeros, `Modified for AC coupling` and the
+signals of the virtual device. Each is a file `NAME.conf` in
+`rusty6022/presets` next to `gui.conf`, of lines as that has them, to copy
+and to give away; one that has only some of the lines sets only those.
+
 ### What the device does, and what is made of it here
 
 The device is an ADC of eight bits on USB: it sends samples, and has neither
@@ -497,6 +508,7 @@ The tools:
 | `connect`, `disconnect` | To the device, or with `virtual` to the virtual one |
 | `acquire` | `run`, `stop`, `single` or `auto`; the last two answer when done |
 | `set` | Any of the settings: scales, positions, time base, trigger, math, the signals of the virtual device, the view |
+| `preset` | The presets: `list`, `load`, `save` or `delete` one by its `name` |
 | `wait_for_capture` | Answers once there is a capture made with the settings as they are |
 | `get_measurements` | All the measurements of each trace of the last capture, as numbers, by how much the samples read the fundamental low, and the band `THD+N` is of |
 | `get_samples` | The samples on the screen as CSV, thinned, or all into a file |

@@ -323,116 +323,121 @@ impl State {
     /// not understood stays as it is by default.
     fn from_text(text: &str) -> Self {
         let mut state = Self::default();
+        state.take_text(text, |_| true);
+        state
+    }
+
+    /// Takes the values of the lines whose names `takes` lets through.
+    /// What is missing or not understood stays as it is.
+    fn take_text(&mut self, text: &str, takes: impl Fn(&str) -> bool) {
         for line in text.lines() {
             let Some((key, value)) = line.split_once('=') else {
                 continue;
             };
+            if !takes(key) {
+                continue;
+            }
             match key {
-                "window" => {
-                    state.window = pair(value).filter(|size| size[0] > 0.0 && size[1] > 0.0)
-                }
-                "cursors_time_on" => state.cursors_time_on = value == "true",
-                "cursors_time" => state.cursors_time = pair(value).unwrap_or(state.cursors_time),
-                "cursors_level_on" => state.cursors_level_on = value == "true",
-                "cursors_level" => state.cursors_level = pair(value).unwrap_or(state.cursors_level),
+                "window" => self.window = pair(value).filter(|size| size[0] > 0.0 && size[1] > 0.0),
+                "cursors_time_on" => self.cursors_time_on = value == "true",
+                "cursors_time" => self.cursors_time = pair(value).unwrap_or(self.cursors_time),
+                "cursors_level_on" => self.cursors_level_on = value == "true",
+                "cursors_level" => self.cursors_level = pair(value).unwrap_or(self.cursors_level),
                 // None is a choice too. What is not known is left out.
                 "measures" => {
                     let named: Vec<Measure> =
                         value.split(',').filter_map(Measure::from_name).collect();
-                    state.measures = Measure::ALL
+                    self.measures = Measure::ALL
                         .into_iter()
                         .filter(|measure| named.contains(measure))
                         .collect();
                 }
                 "thd_n_limit" => {
-                    state.thd_n_limit = ThdNLimit::from_name(value).unwrap_or(state.thd_n_limit)
+                    self.thd_n_limit = ThdNLimit::from_name(value).unwrap_or(self.thd_n_limit)
                 }
                 "db_unit" => {
-                    state.db_unit =
-                        named(&DbUnit::ALL, DbUnit::label, value).unwrap_or(state.db_unit)
+                    self.db_unit = named(&DbUnit::ALL, DbUnit::label, value).unwrap_or(self.db_unit)
                 }
-                "zoom_on" => state.zoom_on = value == "true",
+                "zoom_on" => self.zoom_on = value == "true",
                 "zoom_scale" => {
                     if let Some(scale) = value.parse().ok().and_then(TimeScale::from_index) {
-                        state.zoom.time_scale = scale;
+                        self.zoom.time_scale = scale;
                     }
                 }
                 "zoom_position" => {
                     if let Some(div) = position(value, H_DIVS / 2.0) {
-                        state.zoom.centre_div = div;
+                        self.zoom.centre_div = div;
                     }
                 }
                 "zero" => {
                     if let Some((serial, zeros)) = zeros_of(value) {
-                        state.zeros.retain(|(of, _)| *of != serial);
-                        state.zeros.push((serial, zeros));
+                        self.zeros.retain(|(of, _)| *of != serial);
+                        self.zeros.push((serial, zeros));
                     }
                 }
-                "smooth" => state.smooth = value != "false",
-                "export_dir" if !value.is_empty() => state.export_dir = Some(PathBuf::from(value)),
-                "retain" => state.retain = Retain::from_name(value).unwrap_or(state.retain),
-                "retain_graded" => state.retain_graded = value == "true",
-                "histogram" => state.histogram_on = value == "true",
-                "histogram_log" => state.histogram_log = value == "true",
-                "view" => state.view = View::from_name(value).unwrap_or(state.view),
+                "smooth" => self.smooth = value != "false",
+                "export_dir" if !value.is_empty() => self.export_dir = Some(PathBuf::from(value)),
+                "retain" => self.retain = Retain::from_name(value).unwrap_or(self.retain),
+                "retain_graded" => self.retain_graded = value == "true",
+                "histogram" => self.histogram_on = value == "true",
+                "histogram_log" => self.histogram_log = value == "true",
+                "view" => self.view = View::from_name(value).unwrap_or(self.view),
                 "math" => {
-                    state.settings.math = MathOp::from_name(value).unwrap_or(state.settings.math)
+                    self.settings.math = MathOp::from_name(value).unwrap_or(self.settings.math)
                 }
                 "spectrum_points" => {
-                    state.spectrum_points = value
+                    self.spectrum_points = value
                         .parse()
                         .ok()
                         .filter(|points| SPECTRUM_POINTS.contains(points))
-                        .unwrap_or(state.spectrum_points)
+                        .unwrap_or(self.spectrum_points)
                 }
                 "spectrum_span" => {
-                    state.spectrum_span = match value {
+                    self.spectrum_span = match value {
                         "full" => None,
                         value => value
                             .parse()
                             .ok()
                             .filter(|span| SPECTRUM_SPANS.contains(span))
-                            .or(state.spectrum_span),
+                            .or(self.spectrum_span),
                     }
                 }
                 "spectrum_window" => {
-                    state.spectrum_window =
-                        Window::from_name(value).unwrap_or(state.spectrum_window)
+                    self.spectrum_window = Window::from_name(value).unwrap_or(self.spectrum_window)
                 }
                 "spectrum_db_per_div" => {
-                    state.spectrum_db_per_div = value
+                    self.spectrum_db_per_div = value
                         .parse()
                         .ok()
                         .filter(|db| SPECTRUM_DB_PER_DIV.contains(db))
-                        .unwrap_or(state.spectrum_db_per_div)
+                        .unwrap_or(self.spectrum_db_per_div)
                 }
                 "spectrum_top" => {
-                    state.spectrum_ref = match value {
+                    self.spectrum_ref = match value {
                         "auto" => None,
                         value => value
                             .parse::<f32>()
                             .ok()
                             .filter(|db| (-200.0..=100.0).contains(db))
-                            .or(state.spectrum_ref),
+                            .or(self.spectrum_ref),
                     }
                 }
                 "spectrum_markers" => {
                     if let Some([a, b]) =
                         pair(value).filter(|pair| pair.iter().all(|hz| *hz >= 0.0))
                     {
-                        state.spectrum_markers = Some([a as f64, b as f64]);
+                        self.spectrum_markers = Some([a as f64, b as f64]);
                     }
                 }
                 "spectrum_levels" => {
                     if let Some(levels) = pair(value) {
-                        state.spectrum_levels = Some(levels);
+                        self.spectrum_levels = Some(levels);
                     }
                 }
-                "mcp" => state.mcp = value == "true",
-                key => take_setting(&mut state.settings, key, value),
+                "mcp" => self.mcp = value == "true",
+                key => take_setting(&mut self.settings, key, value),
             }
         }
-        state
     }
 
     fn to_text(&self) -> String {
@@ -495,20 +500,9 @@ impl State {
         text
     }
 
-    /// Where the state is kept: with the settings of the user's programs.
+    /// Where the state is kept.
     fn path() -> Option<PathBuf> {
-        let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
-        let dir = if cfg!(windows) {
-            PathBuf::from(var("APPDATA")?)
-        } else if cfg!(target_os = "macos") {
-            PathBuf::from(var("HOME")?).join("Library/Application Support")
-        } else {
-            match var("XDG_CONFIG_HOME") {
-                Some(dir) => PathBuf::from(dir),
-                None => PathBuf::from(var("HOME")?).join(".config"),
-            }
-        };
-        Some(dir.join("rusty6022").join("gui.conf"))
+        Some(folder()?.join("gui.conf"))
     }
 
     pub fn load() -> Self {
@@ -529,13 +523,186 @@ impl State {
     /// Written beside the file and put in its place once it is whole: the
     /// program may be ended while it writes, by a signal.
     fn save_to(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+        write_whole(path, &self.to_text())
+    }
+
+    /// What a preset has of it, as lines.
+    fn preset_text(&self) -> String {
+        self.to_text()
+            .lines()
+            .filter(|line| line.split_once('=').is_some_and(|(key, _)| of_preset(key)))
+            .flat_map(|line| [line, "\n"])
+            .collect()
+    }
+}
+
+fn write_whole(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut new = path.as_os_str().to_owned();
+    new.push(".new");
+    std::fs::write(&new, text)?;
+    std::fs::rename(&new, path)
+}
+
+/// The folder of the program with the settings of the user's programs.
+fn folder() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
+    let dir = if cfg!(windows) {
+        PathBuf::from(var("APPDATA")?)
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from(var("HOME")?).join("Library/Application Support")
+    } else {
+        match var("XDG_CONFIG_HOME") {
+            Some(dir) => PathBuf::from(dir),
+            None => PathBuf::from(var("HOME")?).join(".config"),
         }
-        let mut new = path.as_os_str().to_owned();
-        new.push(".new");
-        std::fs::write(&new, self.to_text())?;
-        std::fs::rename(&new, path)
+    };
+    Some(dir.join("rusty6022"))
+}
+
+/// Whether a value is of a preset: what the controls show and how the
+/// capture is shown. Not what is of the program, the window, where files
+/// go and the MCP server, nor of what is plugged in: the zeros of a
+/// device, its AC modification, the signals of the virtual one.
+fn of_preset(key: &str) -> bool {
+    !matches!(key, "window" | "export_dir" | "mcp" | "zero" | "ac_mod")
+        && !(key.starts_with("ch") && key.ends_with("_signal"))
+}
+
+/// The most characters the name of a preset has.
+const PRESET_NAME_MOST: usize = 64;
+
+/// The name of a preset as it is kept: what a file can be called on every
+/// system, without the spaces around it.
+pub fn preset_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("A preset needs a name.".to_owned());
+    }
+    if name.chars().count() > PRESET_NAME_MOST {
+        return Err(format!(
+            "The name of a preset has {PRESET_NAME_MOST} characters at most."
+        ));
+    }
+    let bad = |c: char| c.is_control() || r#"/\:*?"<>|"#.contains(c);
+    if name.starts_with('.') || name.ends_with('.') || name.contains(bad) {
+        return Err(
+            r#"The name of a preset has none of / \ : * ? " < > | and no dot at its ends."#
+                .to_owned(),
+        );
+    }
+    // Windows has these for devices, in every folder, whatever the case
+    // and whatever follows a dot after them: a file of that name is not
+    // one.
+    let stem = name.split('.').next().unwrap_or(name).trim_end();
+    let numbered = |prefix: &str| {
+        stem.len() == 4
+            && stem.is_char_boundary(3)
+            && stem[..3].eq_ignore_ascii_case(prefix)
+            && stem[3..].chars().all(|c| c.is_ascii_digit())
+    };
+    if ["CON", "PRN", "AUX", "NUL"]
+        .iter()
+        .any(|device| stem.eq_ignore_ascii_case(device))
+        || numbered("COM")
+        || numbered("LPT")
+    {
+        return Err(format!("`{stem}` is the name of a device on Windows."));
+    }
+    Ok(name)
+}
+
+/// The presets: settings kept under a name, each a file of the lines of
+/// `gui.conf`, `NAME.conf` in `presets` next to it, to be copied and given
+/// away.
+pub struct Presets {
+    dir: Option<PathBuf>,
+}
+
+impl Presets {
+    const EXTENSION: &str = "conf";
+
+    pub fn new() -> Self {
+        Self {
+            dir: folder().map(|folder| folder.join("presets")),
+        }
+    }
+
+    fn path(&self, name: &str) -> Result<PathBuf, String> {
+        let name = preset_name(name)?;
+        let dir = self
+            .dir
+            .as_ref()
+            .ok_or("There is no folder to keep presets in.")?;
+        Ok(dir.join(format!("{name}.{}", Self::EXTENSION)))
+    }
+
+    /// The names of those there are, in order.
+    pub fn names(&self) -> Vec<String> {
+        let Some(files) = self
+            .dir
+            .as_ref()
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+        else {
+            return Vec::new();
+        };
+        let mut names: Vec<String> = files
+            .flatten()
+            .map(|file| file.path())
+            .filter(|path| path.extension().is_some_and(|of| of == Self::EXTENSION))
+            .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
+            .filter(|name| preset_name(name) == Ok(name))
+            .collect();
+        names.sort_by_key(|name| (name.to_lowercase(), name.clone()));
+        names
+    }
+
+    /// The name there is one kept under that is `name` but for the case of
+    /// its letters: to the file systems of Windows and macOS they are the
+    /// same file.
+    pub fn kept_as(names: &[String], name: &str) -> Option<String> {
+        let name = name.trim();
+        let lower = name.to_lowercase();
+        // The very name first: where the case counts there may be both.
+        names
+            .iter()
+            .find(|kept| *kept == name)
+            .or_else(|| names.iter().find(|kept| kept.to_lowercase() == lower))
+            .cloned()
+    }
+
+    /// Keeps what a preset has of `state` under `name`, in place of one
+    /// of that name, and tells the name it is kept under: that of the one
+    /// it is in place of, which may be of other case.
+    pub fn save(&self, name: &str, state: &State) -> Result<String, String> {
+        let name = preset_name(name)?;
+        let name = Self::kept_as(&self.names(), name).unwrap_or(name.to_owned());
+        let path = self.path(&name)?;
+        write_whole(&path, &state.preset_text())
+            .map_err(|error| format!("Can not write {}: {error}", path.display()))?;
+        Ok(name)
+    }
+
+    /// `state` with what the preset `name` has: what it has not stays.
+    pub fn load(&self, name: &str, state: &State) -> Result<State, String> {
+        let path = self.path(name)?;
+        let text = std::fs::read_to_string(&path).map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => format!("There is no preset `{}`.", name.trim()),
+            _ => format!("Can not read {}: {error}", path.display()),
+        })?;
+        let mut state = state.clone();
+        state.take_text(&text, of_preset);
+        Ok(state)
+    }
+
+    pub fn delete(&self, name: &str) -> Result<(), String> {
+        let path = self.path(name)?;
+        std::fs::remove_file(&path).map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => format!("There is no preset `{}`.", name.trim()),
+            _ => format!("Can not delete {}: {error}", path.display()),
+        })
     }
 }
 
@@ -638,6 +805,65 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(State::from_text(&text), state);
         assert_eq!(files, 1);
+    }
+
+    #[test]
+    fn presets() {
+        let dir = std::env::temp_dir().join(format!("rusty6022-presets-{}", std::process::id()));
+        let presets = Presets {
+            dir: Some(dir.clone()),
+        };
+        assert!(presets.names().is_empty());
+        let mut kept = State {
+            window: Some([1300.0, 800.0]),
+            view: View::Spectrum,
+            mcp: true,
+            ..State::default()
+        };
+        kept.settings.time_scale = TimeScale::at_least(20e-3);
+        kept.settings.ac_mod = true;
+        kept.settings.channels[0].probe = Probe::X10;
+        assert_eq!(presets.save(" Audio ", &kept).unwrap(), "Audio");
+        presets.save("b", &State::default()).unwrap();
+        // In place of the one that differs by the case alone.
+        assert_eq!(presets.save("audio", &kept).unwrap(), "Audio");
+        assert_eq!(presets.names(), ["Audio", "b"]);
+
+        // What is of the program and of the device stays as it is.
+        let mut now = State::default();
+        now.settings.signals[0].noise = 3.0;
+        let taken = presets.load("Audio", &now).unwrap();
+        let mut expected = kept.clone();
+        expected.window = None;
+        expected.mcp = false;
+        expected.settings.ac_mod = false;
+        expected.settings.signals = now.settings.signals;
+        assert_eq!(taken, expected);
+
+        // Of a file of one line, that line alone.
+        std::fs::write(dir.join("one.conf"), "time_scale=3\nwindow=5 5\n").unwrap();
+        let taken = presets.load("one", &kept).unwrap();
+        let mut expected = kept.clone();
+        expected.settings.time_scale = TimeScale::from_index(3).unwrap();
+        assert_eq!(taken, expected);
+
+        presets.delete("b").unwrap();
+        assert!(presets.delete("b").is_err());
+        assert!(presets.load("b", &now).is_err());
+        assert_eq!(presets.names(), ["Audio", "one"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        for bad in ["", "  ", "a/b", "..", ".hidden", "a\\b", "what?", "a\nb"] {
+            assert!(preset_name(bad).is_err(), "{bad:?}");
+        }
+        for device in ["NUL", "con", "Com1", "lpt9", "aux.old", "nul .x"] {
+            assert!(preset_name(device).is_err(), "{device:?}");
+        }
+        for fine in ["null", "COM", "COM10", "comet", "x.nul", "CONé"] {
+            assert_eq!(preset_name(fine), Ok(fine));
+        }
+        assert!(preset_name(&"a".repeat(65)).is_err());
+        assert_eq!(preset_name(" 20 kHz, x10 "), Ok("20 kHz, x10"));
     }
 
     #[test]

@@ -269,6 +269,31 @@ impl App {
                 self.keep_zoom();
                 Ok(Reply::Now(text(&settings_json(&self.prefs))))
             }
+            "preset" => {
+                let map = object(arguments, "preset", &["action", "name"])?;
+                let name = || {
+                    map.get("name")
+                        .and_then(Value::as_str)
+                        .ok_or("`name`, the name of the preset, is needed.".to_owned())
+                };
+                match map.get("action").and_then(Value::as_str) {
+                    Some("list") => {}
+                    Some("load") => {
+                        self.load_preset(name()?)?;
+                        self.keep_trigger_level();
+                        self.keep_zoom();
+                        return Ok(Reply::Now(text(&settings_json(&self.prefs))));
+                    }
+                    Some("save") => self.save_preset(name()?)?,
+                    Some("delete") => self.delete_preset(name()?)?,
+                    _ => {
+                        return Err(
+                            "`action` is one of `list`, `load`, `save`, `delete`.".to_owned()
+                        );
+                    }
+                }
+                Ok(Reply::Now(text(&json!({"presets": self.preset_names()}))))
+            }
             "wait_for_capture" => {
                 object(arguments, "wait_for_capture", &["timeout_s"])?;
                 self.capturing()?;
@@ -1515,6 +1540,26 @@ fn tools() -> Value {
                 before is shown at the new scales and positions, but a new time base, \
                 trigger or acquisition needs a new capture: `wait_for_capture`, or `acquire`.",
             "inputSchema": settings,
+        },
+        {
+            "name": "preset",
+            "description": "The presets: settings kept under a name, what `set` takes and \
+                what the window shows of a capture besides, the measurements, the cursors, \
+                the histogram and the spectrum. `list` tells their names. `save` keeps the \
+                settings as they are under `name`, in place of one of that name. `load` \
+                sets what the preset has and answers with the settings as `set` does: a \
+                new capture is needed then. `delete` deletes one. All but `load` answer \
+                with the names. The AC modification and the signals of the virtual device \
+                are not of a preset.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["list", "load", "save", "delete"]},
+                    "name": {"type": "string"},
+                },
+                "required": ["action"],
+                "additionalProperties": false,
+            },
         },
         {
             "name": "wait_for_capture",
