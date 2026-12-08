@@ -179,6 +179,47 @@ impl Trace {
     }
 }
 
+/// How far past an edge of the screen a sample is beyond it, in
+/// divisions: one on the edge is not.
+const BEYOND: f32 = 0.02;
+
+/// The arrows that tell a trace is beyond an edge are no closer to one
+/// another than this, in points.
+const ARROW_SPACING: f32 = 24.0;
+
+/// Where a trace is beyond the top and beyond the bottom of a screen
+/// `h_divs` wide: the middle of each run of its samples that are, in
+/// divisions from the left edge. Of the band of Peak detect as well.
+fn beyond(trace: &Trace, h_divs: f32) -> [Vec<f32>; 2] {
+    let limit = V_DIVS / 2.0 + BEYOND;
+    let mut runs = [Vec::new(), Vec::new()];
+    let mut open: [Option<[f32; 2]>; 2] = [None; 2];
+    for (i, [x, div]) in trace.samples().enumerate() {
+        if !(0.0..=h_divs).contains(&x) {
+            continue;
+        }
+        let [least, most] = trace.band.get(i).copied().unwrap_or([div, div]);
+        let is = [most.max(div) > limit, least.min(div) < -limit];
+        for side in 0..2 {
+            match (&mut open[side], is[side]) {
+                (Some([_, to]), true) => *to = x,
+                (None, true) => open[side] = Some([x, x]),
+                (Some([from, to]), false) => {
+                    runs[side].push((*from + *to) / 2.0);
+                    open[side] = None;
+                }
+                (None, false) => {}
+            }
+        }
+    }
+    for side in 0..2 {
+        if let Some([from, to]) = open[side] {
+            runs[side].push((from + to) / 2.0);
+        }
+    }
+    runs
+}
+
 /// Makes a trace of each channel of what was captured, as the settings
 /// have it on the screen: the volts at the scale and the position of the
 /// channel, the trigger point where it is set to be. Both are of this
@@ -808,6 +849,34 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
         trace_painter.add(Shape::line(points, Stroke::new(1.5, color)));
     }
 
+    // Where a trace is beyond the top or the bottom, an arrow of its
+    // colour at that edge: it is cut there, and nothing else tells. Of
+    // the retained ones too, which are of the same scale.
+    for trace in info.traces.iter().chain(info.math) {
+        let color = color_of(trace.channel);
+        let runs = beyond(trace, h_divs as f32);
+        for (places, edge, out) in [(&runs[0], rect.top(), -1.0), (&runs[1], rect.bottom(), 1.0)] {
+            let mut last = f32::NEG_INFINITY;
+            for place in places {
+                let x = rect.left() + place * div_w;
+                if x - last < ARROW_SPACING {
+                    continue;
+                }
+                last = x;
+                let tip = edge - out * 2.0;
+                painter.add(Shape::convex_polygon(
+                    vec![
+                        pos2(x, tip),
+                        pos2(x - 5.0, tip - out * 8.0),
+                        pos2(x + 5.0, tip - out * 8.0),
+                    ],
+                    color,
+                    Stroke::new(1.0, BACKGROUND),
+                ));
+            }
+        }
+    }
+
     if let Some(histogram) = info.histogram {
         let strip = Rect::from_min_max(
             pos2(marker_right, rect.top()),
@@ -1363,6 +1432,45 @@ mod tests {
         let trace = &decode(&frame, &settings)[0];
         assert!(trace.divs.is_empty());
         assert!(trace.curve.is_empty());
+    }
+
+    #[test]
+    fn beyond_the_edges() {
+        // Ten samples to the division: above the top from 1.0 to 1.2 and
+        // at the right end, below the bottom at 3.0, and on the top edge,
+        // which is not beyond, at 5.0.
+        let mut divs = vec![0.0; 101];
+        divs[10..=12].fill(4.5);
+        divs[30] = -6.0;
+        divs[50] = 4.0;
+        divs[99..].fill(5.0);
+        let mut trace = Trace {
+            channel: 1,
+            divs,
+            per_div: 10.0,
+            start_div: 0.0,
+            curve: Vec::new(),
+            curve_step: 0,
+            whole: Vec::new(),
+            band: Vec::new(),
+        };
+        let [above, below] = beyond(&trace, 10.0);
+        assert_eq!(above.len(), 2);
+        assert!((above[0] - 1.1).abs() < 1e-5);
+        assert!((above[1] - 9.95).abs() < 1e-5);
+        assert_eq!(below, [3.0]);
+
+        // The band of Peak detect counts, where its mean is on the screen.
+        trace.band = vec![[0.0, 0.0]; 101];
+        trace.band[70] = [-4.2, 0.5];
+        let [above, below] = beyond(&trace, 10.0);
+        assert_eq!(above.len(), 2);
+        assert_eq!(below, [3.0, 7.0]);
+
+        // Nothing of a trace that is on the screen.
+        trace.divs = vec![3.9; 101];
+        trace.band.clear();
+        assert_eq!(beyond(&trace, 10.0), [Vec::<f32>::new(), Vec::new()]);
     }
 
     #[test]

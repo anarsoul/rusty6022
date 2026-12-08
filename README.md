@@ -204,6 +204,10 @@ or smaller. A signal beyond the gain is clipped, and the header of the
 screen says so; what is measured of the levels of such a channel is red,
 and `Vpp` is `>` what is left of it.
 
+A trace can be beyond the top or the bottom of the screen without that,
+1 V at 100 mV per division: it is cut at the edge, and an arrow of its
+colour at the edge points to where it went, at each place it leaves.
+
 The device can not tell which probe is on a channel: `Probe` of each channel
 says it, x1 (as it comes), x10, x100 or x1000. Everything is then in volts
 at the tip of the probe: the scale, the cursors, the measurements, the math
