@@ -2603,3 +2603,42 @@ which the plan did not say. Not looked at with the device.
 Where the fundamental is in the first levels of the spectrum, 1 kHz at
 2 MS/s with 2048 points, the axis by the logarithm begins at it: a
 slower time base or more points have it further right.
+
+### What a review of the commits not pushed yet found
+
+Eight things, of what was added since 0.1.0: none is of a release, so
+`CHANGELOG.md` has nothing of them. How each is put right, before it is:
+
+1. A preset with another time base had its zoom moved, as if the time
+   base had been changed by hand. `load_preset` sets `zoom_of_scale` to
+   the time base that came with it: the place of the zoom is the
+   preset's.
+2. `50 %` and `T` with `Peak detect` took the middle of the band, where
+   the trigger, which is of the means, may never pass. `Trace::middle`
+   is of `divs` alone.
+3. Where no time base is left to the zoom, a faster one of a preset, of
+   `gui.conf` or of `set` stayed and was shown with fewer than 50
+   samples; the row of `Zoom` was all grey, its box too, and told there
+   was no faster time base. `zoom_shown` shows only a time base of
+   `zoom_scales`; the box stays to be ticked, the time base alone is
+   grey and tells of the 50 samples.
+4. A preset kept with the cursors of levels of the spectrum never
+   dragged did not put them back. `spectrum_levels=auto`, as
+   `spectrum_markers=peak`.
+5. `preset_name` let through the names Windows has for devices, `CON`,
+   `NUL`, `COM1` and the like, with or without an extension. They are
+   refused, and `Save as…` tells of replacing whatever the case of the
+   letters, as the file systems of Windows and macOS have it; the name
+   then kept is the one there is.
+6. A swipe sideways on a touchpad turned the time base. Sideways counts
+   only with Shift, as the event has it.
+7. The wheel and `Span` chose among the spans of the rate of the
+   settings, the graph is of the rate of the capture: not the same once
+   the time base is changed while stopped. Both are of the spectrum
+   that is shown, where there is one.
+8. The comment of `measures` in `take_text` is above `measures_on`. Back
+   to where it belongs.
+
+Trying 1 with `--virtual --mcp` showed the same of `set`: a place of the
+zoom given with a time base in one call was moved for that time base.
+It is where it was put, as the trigger level set with a scale is.
