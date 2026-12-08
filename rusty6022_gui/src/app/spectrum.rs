@@ -45,6 +45,9 @@ pub(super) struct SpectrumState {
     /// one: the spans to choose are of that. It is of the capture, not of
     /// the settings, which may have changed since.
     half_rate: Option<f64>,
+    /// Where the markers were drawn last while on the peak: they stay
+    /// there when `To peak` is let go.
+    on_peak: Option<[f64; 2]>,
 }
 
 impl Default for SpectrumState {
@@ -61,6 +64,7 @@ impl Default for SpectrumState {
             peak: measure::Readout::default(),
             peak_of: None,
             half_rate: None,
+            on_peak: None,
         }
     }
 }
@@ -428,6 +432,7 @@ impl App {
         self.spectrum.average = average;
         self.spectrum.averaged = averaged;
         self.spectrum.last = kept;
+        self.spectrum.on_peak = graph.map(|(_, _, unplaced)| unplaced);
 
         // Told as the measurements are, three times a second: the mark on
         // the graph stays with the line drawn.
@@ -728,22 +733,23 @@ impl App {
             ui.label(format!("ΔL {:.1} dB", l2 - l1));
             ui.separator();
         }
+        // Let go, the markers stay where they were seen: a peak that
+        // moves from capture to capture takes them along, and they are hard
+        // to catch with the mouse.
+        let on_peak = self.prefs.spectrum_markers.is_none();
         if ui
             .add_enabled(
-                self.prefs.spectrum_markers.is_some(),
-                egui::Button::new("To peak"),
+                !on_peak || self.spectrum.on_peak.is_some(),
+                egui::Button::new("To peak").selected(on_peak),
             )
             .on_hover_text(
-                "Puts M1 on the highest peak and M2 on twice its frequency, its second \
-                 harmonic. They stay with them until one is dragged.",
-            )
-            .on_disabled_hover_text(
-                "M1 is on the highest peak and M2 on twice its frequency, and they stay \
-                 with them until one is dragged.",
+                "Down, M1 is on the highest peak and M2 on twice its frequency, its \
+                 second harmonic, and they follow them. Let go, or a marker dragged, \
+                 they stay where they are.",
             )
             .clicked()
         {
-            self.prefs.spectrum_markers = None;
+            self.prefs.spectrum_markers = if on_peak { self.spectrum.on_peak } else { None };
         }
     }
 }

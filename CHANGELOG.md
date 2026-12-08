@@ -21,7 +21,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   logarithmic scale and, below the screen, the mean and the spread of
   each trace. The key `H`.
 - Markers on the spectrum, that read the frequency and the level of the
-  peak they are near, and cursors of levels.
+  peak they are near, and follow the highest peak while `To peak` is
+  down; and cursors of levels.
 - The wheel of the mouse over the screen: the time base, that of the zoom
   over the zoom, the span over the spectrum; with Shift, or over the
   marker of a channel, the scale of the channel.
