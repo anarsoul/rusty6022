@@ -221,6 +221,61 @@ pub fn edges(samples: &[f32]) -> Edges {
     }
 }
 
+/// Up to where THD+N is of what the samples have: all of it, or as an
+/// audio analyzer has it, to the end of what is heard, of a CD, or of
+/// what an amplifier is measured to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ThdNLimit {
+    /// Half the rate.
+    #[default]
+    None,
+    Khz20,
+    Khz22,
+    Khz80,
+}
+
+impl ThdNLimit {
+    pub const ALL: [Self; 4] = [Self::None, Self::Khz20, Self::Khz22, Self::Khz80];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "Half the rate",
+            Self::Khz20 => "20 kHz",
+            Self::Khz22 => "22 kHz",
+            Self::Khz80 => "80 kHz",
+        }
+    }
+
+    /// In Hz, if there is one.
+    pub fn hz(self) -> Option<u32> {
+        match self {
+            Self::None => None,
+            Self::Khz20 => Some(20_000),
+            Self::Khz22 => Some(22_000),
+            Self::Khz80 => Some(80_000),
+        }
+    }
+
+    /// The one at so many Hz.
+    pub fn of_hz(hz: f64) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|limit| limit.hz().is_some_and(|of| of as f64 == hz))
+    }
+
+    /// As it is remembered: the Hz, or `none`.
+    pub fn name(self) -> String {
+        self.hz().map_or("none".to_owned(), |hz| hz.to_string())
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "none" => Some(Self::None),
+            hz => hz.parse().ok().and_then(Self::of_hz),
+        }
+    }
+}
+
 /// What a level in decibels is of.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum DbUnit {

@@ -57,6 +57,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Pointing at `THD+N` tells the band it is of, up to half the sample
   rate: it has all the noise of that band, the more the faster the time
   base. `get_measurements` has it as `thd_n_band_hz`.
+- `THD+N up to` in `Measure`, and `thd_n_limit_hz` of the MCP server: a
+  band for `THD+N` that ends at 20, 22 or 80 kHz in place of half the
+  sample rate, for figures that compare from one time base to another.
 - `Calibrate zero` under `Device`, and `calibrate_zero` of the MCP server:
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,

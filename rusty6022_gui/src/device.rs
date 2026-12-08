@@ -1915,6 +1915,60 @@ mod tests {
         }
     }
 
+    #[test]
+    fn thd_n_up_to_a_limit_is_of_no_time_base() {
+        // The same sine and noise through Hi-res, the ADC at 24 MS/s: up
+        // to half the rate THD+N is of 500 kHz at 1 MS/s and of 50 kHz at
+        // 100 kS/s, three times the noise. Up to 20 kHz it is the same
+        // at both, of the noise the ADC has in 20 kHz of its 12 MHz.
+        let handle = virtual_scope();
+        let mut settings = Settings::default();
+        settings.channels[0].scale = Scale::Mv500;
+        let signal = Signal {
+            amplitude: 2.0,
+            noise: 8.0,
+            ..Signal::default()
+        };
+        handle.send(Command::Signals([signal; 2]));
+        let step = 1.0 / settings.config().scales[0].steps_per_volt() as f64;
+        let noise = (8.0f64.powi(2) + 1.0 / 12.0) * step * step;
+        let mut whole = Vec::new();
+        for secs in [1e-3, 10e-3] {
+            settings.time_scale = TimeScale::at_least(secs);
+            let sampling = settings.sampling();
+            let rate = sampling.rate as f64;
+            let config = settings.config();
+            handle.acquire(Acquire {
+                mode: AcquireMode::Single,
+                config: config.clone(),
+            });
+            let events = events(&handle, |events| stopped(events) == 0);
+            let (_, volts) = &frames(&events)[0].channels[0];
+            let of = |limit: Option<f64>| {
+                analysis::distortion_within(
+                    volts,
+                    rate / 1000.0,
+                    |part| config.response(part * rate),
+                    limit.map(|hz| hz / rate),
+                )
+                .unwrap()
+            };
+            let found = of(Some(20e3));
+            let (low, high) = found.band;
+            assert!((high * rate - 20e3).abs() < 1e-6, "{found:?}");
+            let within = noise * (high - low) * rate / (sampling.raw_rate() as f64 / 2.0);
+            let thd_n = (within / 0.5).sqrt();
+            // Of some eighty frequencies at 1 MS/s: the noise is known
+            // no better.
+            assert!(
+                (found.thd_n / thd_n - 1.0).abs() < 0.15,
+                "{secs}: {found:?} {thd_n}"
+            );
+            whole.push(of(None).thd_n);
+        }
+        assert!(whole[0] > 2.5 * whole[1], "{whole:?}");
+    }
+
     /// The mean of channel 1 of a single capture, in volts.
     fn mean_of_capture(handle: &DeviceHandle, settings: &Settings) -> f32 {
         handle.acquire(Acquire {

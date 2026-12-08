@@ -2268,9 +2268,24 @@ then. A limit at half the rate or above is none. Kept in `gui.conf` as
       Test, with the virtual device: a sine of 1 kHz with noise of so
       many steps, without Hi-res, at two time bases; `THD+N` is the noise
       there is in the band told.
-- [ ] 2. The limit: `analysis::distortion_within`, `ThdNLimit` in
+- [x] 2. The limit: `analysis::distortion_within`, `ThdNLimit` in
       `measure`, the menu, `gui.conf`, `set`. Tests: noise up to a part
       of the rate is that part of it, a harmonic above the limit is not
       in it; with the virtual device and Hi-res, at two time bases
       `THD+N` up to 20 kHz is the same, and without the limit it is not.
-- [ ] 3. Tried through the MCP server with `--virtual`.
+- [x] 3. Tried through the MCP server with `--virtual`.
+
+With `--virtual --mcp` under Xvfb, a fresh `gui.conf`: Hi-res, the ADC at
+24 MS/s. A sine of 1 kHz, 2 V peak to peak at 500 mV a division, with
+noise of 8 steps, which is 0.93 % of the sine in 20 kHz. `thd_n` and
+`thd_n_band_hz` of `get_measurements`, one capture each:
+
+| time base | rate | no limit | band | 20 kHz | 80 kHz | band |
+|---|---|---|---|---|---|---|
+| 1 ms | 1 MS/s | 4.30 % | 100 Hz to 500 kHz | 0.97 % | 1.98 % | to 80 kHz |
+| 10 ms | 100 kS/s | 1.39 % | 10 Hz to 50 kHz | 0.92 % | 1.39 % | to 50 kHz |
+| 20 ms | 50 kS/s | 0.98 % | 5 Hz to 25 kHz | 0.93 % | 0.98 % | to 25 kHz |
+
+A limit that is none of the three is refused and the one before stays.
+Where there is no `thd_n` the band is null. The hover and the menu are
+not reached by the tools: not looked at. Not tried on the device.

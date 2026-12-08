@@ -26,7 +26,7 @@ use crate::device::AcquireMode;
 use crate::export;
 use crate::generator::{FREQUENCIES, Waveform};
 use crate::mcp::{Answer, Call, Content, Server};
-use crate::measure::Measure;
+use crate::measure::{Measure, ThdNLimit};
 use crate::screen::MATH_CHANNEL;
 use crate::settings::{
     ADC_RATES, Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale,
@@ -552,7 +552,11 @@ impl App {
             of.insert("thd_harmonics_left_out".to_owned(), json!(left_out));
             of.insert(
                 "thd_n_band_hz".to_owned(),
-                json!(thd_n_band(&values).map(|(low, high)| [low, high])),
+                // To a thousandth of a Hz: 50 kHz is not 49999.99999999999.
+                json!(
+                    thd_n_band(&values)
+                        .map(|(low, high)| [low, high].map(|hz| (hz * 1e3).round() / 1e3))
+                ),
             );
             traces.insert(format!("ch{channel}"), Value::Object(of));
         }
@@ -847,6 +851,10 @@ pub(super) fn settings_json(prefs: &State) -> Value {
             "position_div": num(prefs.zoom.centre_div),
         },
         "measures": names(&prefs.measures, Measure::name),
+        "thd_n_limit_hz": match prefs.thd_n_limit.hz() {
+            Some(hz) => json!(hz),
+            None => json!("none"),
+        },
         "smooth": prefs.smooth,
     });
     if let Value::Object(rest) = rest {
@@ -885,6 +893,11 @@ fn number(value: &Value, what: &str, range: std::ops::RangeInclusive<f64>) -> Re
         .as_f64()
         .filter(|number| range.contains(number))
         .ok_or_else(|| format!("{what}: a number from {} to {}", range.start(), range.end()))
+}
+
+/// The limits of THD+N there are, in Hz.
+fn limits_hz() -> [u32; 3] {
+    [ThdNLimit::Khz20, ThdNLimit::Khz22, ThdNLimit::Khz80].map(|limit| limit.hz().unwrap_or(0))
 }
 
 /// The one of `all` that `name` gives the name `value` is, whatever its
@@ -1103,6 +1116,7 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
         "view",
         "zoom",
         "measures",
+        "thd_n_limit_hz",
         "smooth",
     ];
     let map = object(arguments, "set", &keys)?;
@@ -1164,6 +1178,22 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
     }
     if let Some(value) = map.get("view") {
         prefs.view = choice(value, "view", &View::ALL, View::name)?;
+    }
+    if let Some(value) = map.get("thd_n_limit_hz") {
+        let none = value
+            .as_str()
+            .is_some_and(|text| text.eq_ignore_ascii_case("none"));
+        let limit = value.as_f64().and_then(ThdNLimit::of_hz);
+        prefs.thd_n_limit = match limit {
+            Some(limit) => limit,
+            None if none => ThdNLimit::None,
+            None => {
+                return Err(format!(
+                    "thd_n_limit_hz: \"none\" or one of {}",
+                    limits_hz().map(|hz| hz.to_string()).join(", ")
+                ));
+            }
+        };
     }
     if let Some(value) = map.get("zoom") {
         let zoom = object(value, "zoom", &["on", "time_per_div", "position_div"])?;
@@ -1399,6 +1429,18 @@ fn tools() -> Value {
                 "description": "What the table under the screen shows. `get_measurements` \
                                 gives all whatever this is.",
             },
+            "thd_n_limit_hz": {
+                "anyOf": [
+                    {"type": "string", "enum": ["none"]},
+                    {"type": "integer", "enum": limits_hz()},
+                ],
+                "description": "Up to where thd_n is of what the samples have: `none`, as \
+                                it comes, is half the sample rate, another band at every \
+                                time base. With 20000, the band of audio analyzers, a sine \
+                                reads the same at every time base with Hi-res whose rate \
+                                is 40 kS/s or more. `thd_n_band_hz` of `get_measurements` \
+                                tells the band.",
+            },
             "smooth": {
                 "type": "boolean",
                 "description": "Draws the curve of sin(x)/x through the samples.",
@@ -1501,10 +1543,11 @@ fn tools() -> Value {
                 `sample_interval_s` is too short to tell. All of them are of what is on \
                 the screen: set the time base to show a few periods. `thd_n_band_hz`, \
                 [low, high], is the band thd_n is of: all the noise the samples have, \
-                up to half the sample rate, so it is the more the faster the time base. \
-                Two figures of thd_n compare only over the same band; audio analyzers \
-                usually quote 20 Hz to 20 kHz, which a time base with 40 to 50 kS/s \
-                comes near.",
+                up to half the sample rate, so it is the more the faster the time base, \
+                or up to `thd_n_limit_hz` of `set`. Two figures of thd_n compare only \
+                over the same band; audio analyzers usually quote 20 Hz to 20 kHz, \
+                which the limit of 20000 has, or a time base with 40 to 50 kS/s comes \
+                near.",
             "inputSchema": nothing,
             "annotations": read_only,
         },
@@ -1620,6 +1663,7 @@ mod tests {
             "view": "spectrum",
             "zoom": {"time_per_div": 1e-6, "position_div": 1.5},
             "measures": ["rise", "vpp"],
+            "thd_n_limit_hz": 80000,
             "smooth": false,
         });
         set(&mut state, &told).unwrap();
@@ -1649,6 +1693,7 @@ mod tests {
         assert_eq!(state.view, View::Spectrum);
         assert_eq!(state.zoom.time_scale, TimeScale::at_least(1e-6));
         assert_eq!(state.measures, [Measure::Vpp, Measure::Rise]);
+        assert_eq!(state.thd_n_limit, ThdNLimit::Khz80);
         assert!(!state.smooth);
         // What it does not know of stays.
         assert_eq!(state.retain, Retain::default());
@@ -1802,6 +1847,7 @@ mod tests {
             (json!({"cal_frequency_hz": 7}), "from 32 to 100000"),
             (json!({"hi_res_order": 7}), "from 2 to 4"),
             (json!({"hi_res_flat": "yes"}), "true or false"),
+            (json!({"thd_n_limit_hz": 30000}), "\"none\" or one of 20000"),
             (
                 json!({"adc_rate_hz": 7_000_000}),
                 "\"max\" or one of 24000000",

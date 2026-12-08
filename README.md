@@ -349,7 +349,12 @@ only `Vpp`, `Mean`, `Min` and `Max`.
   sample rate, so it changes with the time base, and two of them compare
   only over the same band: pointing at `THD+N` tells it. For a figure of
   the audio band, 20 Hz to 20 kHz, take a time base with 40 to 50 kS/s,
-  20 ms a division, with `Hi-res`, whose band the rate sets.
+  20 ms a division, with `Hi-res`, whose band the rate sets; or
+  `THD+N up to` in `Measure`, 20, 22 or 80 kHz in place of half the rate,
+  which keeps out all that is above it, and with `Hi-res` has the same
+  figure at every time base that is fast enough for it. Without `Hi-res`
+  the noise of the ADC above half the rate is in the samples as noise
+  below it, at every time base as much.
 
 `Time cursors` and `Voltage cursors` put two cursors each on the screen, to
 drag. Times are from the trigger point, voltages in the scale of each

@@ -447,21 +447,26 @@ impl Tables {
     fn new(count: usize, window: Window) -> Self {
         let window = window.weights(count);
         let turns = if count.is_power_of_two() {
-            let halves = (0..count.trailing_zeros()).map(|step| 1usize << step);
-            halves
-                .flat_map(|half| {
-                    (0..half).map(move |part| {
-                        let angle = -std::f64::consts::PI * part as f64 / half as f64;
-                        let (sin, cos) = angle.sin_cos();
-                        (cos, sin)
-                    })
-                })
-                .collect()
+            fft_turns(count)
         } else {
             Vec::new()
         };
         Self { window, turns }
     }
+}
+
+/// What [`fft`] of `count` values, a power of two, turns them by.
+fn fft_turns(count: usize) -> Vec<(f64, f64)> {
+    let halves = (0..count.trailing_zeros()).map(|step| 1usize << step);
+    halves
+        .flat_map(|half| {
+            (0..half).map(move |part| {
+                let angle = -std::f64::consts::PI * part as f64 / half as f64;
+                let (sin, cos) = angle.sin_cos();
+                (cos, sin)
+            })
+        })
+        .collect()
 }
 
 /// [`powers`] with the tables given, for as many values as there are
@@ -789,10 +794,24 @@ fn turns(count: usize, frequency: f64) -> impl Iterator<Item = (f64, f64)> {
 /// it is for.
 ///
 /// `None` with fewer than [`DISTORTION_PERIODS`] periods.
+#[cfg(test)]
 pub fn distortion(
     samples: &[f32],
     period: f64,
     response: impl Fn(f64) -> f64,
+) -> Option<Distortion> {
+    distortion_within(samples, period, response, None)
+}
+
+/// [`distortion`] with THD+N of what is up to `limit` alone, a part of the
+/// rate: a wall, as an analyzer has one at 20 kHz. Two of them compare
+/// only over the same band, and without a limit the band is the rate's.
+/// The harmonics of THD are counted as without it.
+pub fn distortion_within(
+    samples: &[f32],
+    period: f64,
+    response: impl Fn(f64) -> f64,
+    limit: Option<f64>,
 ) -> Option<Distortion> {
     let count = samples.len();
     if period.is_nan() || period < 2.0 || (count as f64) < DISTORTION_PERIODS * period {
@@ -839,12 +858,14 @@ pub fn distortion(
             (left >= RESPONSE_LEAST).then(|| power_at(frequency) / (left * left))
         })
         .collect();
-    let rest = rest_of_sine(samples, &window, frequency)?;
+    // One at half the rate or above keeps nothing out.
+    let limit = limit.filter(|limit| *limit < 0.5);
+    let rest = rest_of_sine(samples, &window, frequency, limit)?;
     Some(Distortion {
         thd: (counted.iter().sum::<f64>() / fundamental).sqrt(),
         thd_n: rest.sqrt(),
         left_out: HARMONICS_LAST - 1 - counted.len(),
-        band: (1.0 / count as f64, 0.5),
+        band: (1.0 / count as f64, limit.unwrap_or(0.5)),
     })
 }
 
@@ -856,7 +877,15 @@ pub fn distortion(
 /// The rest as all there is less the sine would be off by what the noise
 /// has in common with the sine, by chance: more than the noise itself of
 /// a sine on the screen of eight bits.
-fn rest_of_sine(samples: &[f32], window: &[f64], frequency: f64) -> Option<f64> {
+///
+/// With `limit`, a part of the rate, only what of the rest is at
+/// frequencies up to it.
+fn rest_of_sine(
+    samples: &[f32],
+    window: &[f64],
+    frequency: f64,
+    limit: Option<f64>,
+) -> Option<f64> {
     // The sums the best fit of a + b cos + c sin is found from.
     let mut normal = [[0.0f64; 3]; 3];
     let mut right = [0.0f64; 3];
@@ -875,16 +904,34 @@ fn rest_of_sine(samples: &[f32], window: &[f64], frequency: f64) -> Option<f64> 
         }
     }
     let [a, b, c] = solve3(normal, right)?;
-    let (mut rest, mut weights) = (0.0, 0.0);
-    for ((&value, weight), (cos, sin)) in samples
+    // What is left of each sample, weighted: the squares of these are
+    // summed.
+    let left = samples
         .iter()
         .zip(window)
         .zip(turns(samples.len(), frequency))
-    {
-        let weight = weight * weight;
-        rest += weight * (value as f64 - a - b * cos - c * sin).powi(2);
-        weights += weight;
-    }
+        .map(|((&value, weight), (cos, sin))| weight * (value as f64 - a - b * cos - c * sin));
+    let rest: f64 = match limit {
+        None => left.map(|left| left * left).sum(),
+        Some(limit) => {
+            // The sum of the squares is that of the squares of their
+            // transform, by their number: of those up to the limit, each
+            // there twice but the one at zero. Zeros after them, up to a
+            // power of two, add nothing to either sum.
+            let count = samples.len().next_power_of_two();
+            let mut re: Vec<f64> = left.collect();
+            re.resize(count, 0.0);
+            let mut im = vec![0.0; count];
+            fft(&mut re, &mut im, &fft_turns(count));
+            let square = |bin: usize| re[bin] * re[bin] + im[bin] * im[bin];
+            let last = ((limit * count as f64) as usize).min(count / 2);
+            let both: f64 = (1..=last).map(square).sum();
+            // The one at half the rate is there once, too.
+            let twice = if last == count / 2 { square(last) } else { 0.0 };
+            (square(0) + 2.0 * both - twice) / count as f64
+        }
+    };
+    let weights: f64 = window.iter().map(|weight| weight * weight).sum();
     let sine = (b * b + c * c) / 2.0;
     (sine > 0.0).then(|| rest / weights / sine)
 }
@@ -1268,6 +1315,40 @@ mod tests {
         );
         // Of the noise, at the harmonics there is little.
         assert!(found.thd < thd_n / 5.0, "{found:?}");
+    }
+
+    #[test]
+    fn distortion_within_a_limit() {
+        // Noise even over the rate, and a second harmonic of 3 % at 0.2
+        // of the rate. Up to 0.1 of the rate: a fifth of the noise, and
+        // no harmonic. Up to 0.3: three fifths, and the harmonic. THD is
+        // of the harmonic whatever the limit.
+        let mut state = 4321u32;
+        let samples: Vec<f32> = harmonic_sine(10_000, 10.0, &[0.06])
+            .into_iter()
+            .map(|value| {
+                state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                value + ((state >> 8) as f32 / (1 << 24) as f32 - 0.5) * 0.2
+            })
+            .collect();
+        let noise = (0.1f64 / 3f64.sqrt() / 2f64.sqrt()).powi(2);
+        let whole = distortion(&samples, 10.0, |_| 1.0).unwrap();
+        assert_eq!(whole.band, (1e-4, 0.5));
+        let all = (noise + 0.03f64.powi(2)).sqrt();
+        assert!((whole.thd_n / all - 1.0).abs() < 0.03, "{whole:?} {all}");
+        for (limit, harmonic) in [(0.1, 0.0), (0.3, 0.03f64)] {
+            let found = distortion_within(&samples, 10.0, |_| 1.0, Some(limit)).unwrap();
+            assert_eq!(found.band, (1e-4, limit));
+            let thd_n = (noise * limit / 0.5 + harmonic.powi(2)).sqrt();
+            assert!(
+                (found.thd_n / thd_n - 1.0).abs() < 0.05,
+                "{limit}: {found:?} {thd_n}"
+            );
+            assert_eq!(found.thd, whole.thd);
+        }
+        // A limit at half the rate or above is none.
+        let found = distortion_within(&samples, 10.0, |_| 1.0, Some(0.7)).unwrap();
+        assert_eq!(found, whole);
     }
 
     #[test]

@@ -8,7 +8,7 @@ use rusty6022_lib::protocol::cal_frequency_byte;
 
 use crate::analysis::{MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, Window};
 use crate::generator::Signal;
-use crate::measure::{DbUnit, Measure};
+use crate::measure::{DbUnit, Measure, ThdNLimit};
 use crate::retain::Retain;
 use crate::screen::{MATH_CHANNEL, Zoom};
 use crate::settings::{
@@ -60,6 +60,8 @@ pub struct State {
     /// and what a level in decibels is of.
     pub measures: Vec<Measure>,
     pub db_unit: DbUnit,
+    /// Up to where THD+N is of the samples.
+    pub thd_n_limit: ThdNLimit,
     /// The part of the screen shown larger below it, and what it shows:
     /// kept also where there is no zoom.
     pub zoom_on: bool,
@@ -110,6 +112,7 @@ impl Default for State {
             cursors_level: [-1.0, 1.0],
             measures: Measure::DEFAULT.to_vec(),
             db_unit: DbUnit::default(),
+            thd_n_limit: ThdNLimit::default(),
             zoom_on: false,
             zoom: Zoom {
                 time_scale: TimeScale::at_least(100e-6),
@@ -341,6 +344,9 @@ impl State {
                         .filter(|measure| named.contains(measure))
                         .collect();
                 }
+                "thd_n_limit" => {
+                    state.thd_n_limit = ThdNLimit::from_name(value).unwrap_or(state.thd_n_limit)
+                }
                 "db_unit" => {
                     state.db_unit =
                         named(&DbUnit::ALL, DbUnit::label, value).unwrap_or(state.db_unit)
@@ -447,6 +453,7 @@ impl State {
         let measures: Vec<&str> = self.measures.iter().map(|measure| measure.name()).collect();
         text += &format!("measures={}\n", measures.join(","));
         text += &format!("db_unit={}\n", self.db_unit.label());
+        text += &format!("thd_n_limit={}\n", self.thd_n_limit.name());
         text += &format!("zoom_on={}\n", self.zoom_on);
         text += &format!("zoom_scale={}\n", self.zoom.time_scale.index());
         text += &format!("zoom_position={}\n", self.zoom.centre_div);
@@ -573,6 +580,7 @@ mod tests {
             cursors_level: [0.04, 2.0],
             measures: vec![Measure::Vpp, Measure::Level, Measure::Rise, Measure::ThdN],
             db_unit: DbUnit::Dbm,
+            thd_n_limit: ThdNLimit::Khz22,
             zoom_on: true,
             zoom: Zoom {
                 time_scale: TimeScale::at_least(2e-6),
@@ -649,7 +657,7 @@ mod tests {
             "window=0 100\ncursors_time=1 nan\nnonsense\nwhat=ever\nretain=a while\nview=sideways\nmath=div\nspectrum_points=3000\nspectrum_span=3000\n\
              ch1_scale=8\nch1_signal=sine 1000\nch2_probe=x2\nch3_enabled=true\nch1_position=4.5\ntime_scale=25\n\
              time_position=nan\ntrigger_source=4\ntrigger_mode=Never\ncal_frequency=7\n\
-             zoom_scale=99\nzoom_position=7\ndb_unit=dBW\n\
+             zoom_scale=99\nzoom_position=7\ndb_unit=dBW\nthd_n_limit=21000\n\
              spectrum_window=kaiser\nspectrum_db_per_div=3\nspectrum_top=nan\n\
              spectrum_markers=-5 7\nspectrum_levels=1 inf\n",
         );

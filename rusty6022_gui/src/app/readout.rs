@@ -8,7 +8,7 @@ use eframe::egui::{self, Color32};
 use super::{App, db_unit_hint};
 use crate::analysis::{self, Math};
 use crate::format::{format_distortion, format_math, format_si, format_volts};
-use crate::measure::{self, DbUnit, Measure};
+use crate::measure::{self, DbUnit, Measure, ThdNLimit};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL, Trace};
 use crate::settings::Settings;
 
@@ -32,6 +32,7 @@ const WIDEST_EDGE: &str = "< 888.888 ns";
 #[derive(Clone, PartialEq)]
 pub(super) struct ReadoutOf {
     settings: Settings,
+    limit: ThdNLimit,
 }
 
 /// What is measured of a trace, by its place in a row of
@@ -163,16 +164,19 @@ pub(super) fn thd_n_band(values: &[Option<f64>]) -> Option<(f64, f64)> {
 /// What the hover of THD+N tells: the band it is of.
 fn thd_n_told(values: &[Option<f64>], half_rate: f64) -> Option<String> {
     let (low, high) = thd_n_band(values)?;
-    // Half the rate unless something ends it before.
-    let ends = if high >= half_rate * 0.999 {
-        ", half the sample rate"
+    // Half the rate unless the limit of the menu ends it before.
+    let (ends, lower) = if high >= half_rate * 0.999 {
+        (
+            ", half the sample rate",
+            " A slower time base ends it lower, and so does a limit under Measure.",
+        )
     } else {
-        ""
+        (", the limit under Measure", "")
     };
     Some(format!(
         "Of all from {} to {}{ends}: the noise there is more of the wider the band. \
          Two of them compare only over the same band; audio analyzers have 20 Hz to \
-         20 kHz. A slower time base ends it lower.",
+         20 kHz.{lower}",
         format_si(low, "Hz"),
         format_si(high, "Hz"),
     ))
@@ -217,6 +221,7 @@ impl App {
             self.captures,
             ReadoutOf {
                 settings: self.prefs.settings.clone(),
+                limit: self.prefs.thd_n_limit,
             },
         );
         if self.readout_of.as_ref() != Some(&of) {
@@ -290,10 +295,16 @@ impl App {
             let secs = |samples: f32| samples as f64 * secs_per_sample;
             let config = self.frame.as_ref().map(|frame| &frame.config);
             let distortion = cycles.as_ref().filter(|_| distortion).and_then(|cycles| {
-                analysis::distortion(&trace.divs, cycles.period as f64, |frequency| {
-                    // Of turns to the sample, in Hz.
-                    config.map_or(1.0, |config| config.response(frequency / secs_per_sample))
-                })
+                // Of turns to the sample, in Hz, and of Hz in them.
+                let limit = self.prefs.thd_n_limit.hz();
+                analysis::distortion_within(
+                    &trace.divs,
+                    cycles.period as f64,
+                    |frequency| {
+                        config.map_or(1.0, |config| config.response(frequency / secs_per_sample))
+                    },
+                    limit.map(|hz| hz as f64 * secs_per_sample),
+                )
             });
             let period = cycles.as_ref().map(|cycles| secs(cycles.period));
             let hz = period.map(|period| 1.0 / period);
@@ -625,6 +636,21 @@ impl App {
             for unit in DbUnit::ALL {
                 ui.radio_value(&mut self.prefs.db_unit, unit, unit.label())
                     .on_hover_text(db_unit_hint(unit));
+            }
+            ui.separator();
+            ui.label("THD+N up to").on_hover_text(
+                "The band THD+N is of ends here: nothing of what the samples have above \
+                 it is in it. Two of them compare only over the same band, and half the \
+                 rate is another at every time base.",
+            );
+            for limit in ThdNLimit::ALL {
+                ui.radio_value(&mut self.prefs.thd_n_limit, limit, limit.label())
+                    .on_hover_text(match limit {
+                        ThdNLimit::None => "All the samples have.",
+                        ThdNLimit::Khz20 => "What is heard, as audio analyzers have it.",
+                        ThdNLimit::Khz22 => "What a CD has.",
+                        ThdNLimit::Khz80 => "As amplifiers are measured.",
+                    });
             }
         })
         .response
