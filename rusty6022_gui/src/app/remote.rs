@@ -262,6 +262,14 @@ impl App {
                 }) {
                     self.trigger_of = None;
                 }
+                // So the place of the zoom, with a time base set in the
+                // same call.
+                if arguments
+                    .get("zoom")
+                    .is_some_and(|zoom| zoom.get("position_div").is_some())
+                {
+                    self.zoom_of_scale = self.prefs.settings.time_scale;
+                }
                 // Now, not at the end of the draw: the answer is to tell
                 // the level as it is after it went along with its source.
                 self.keep_trigger_level();
