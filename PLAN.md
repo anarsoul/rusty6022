@@ -2362,17 +2362,17 @@ Shown wrong:
 
 Missing in what is done most:
 
-- [ ] 4. The trigger level is set in divisions, `0.00 div`, and is a
+- [x] 4. The trigger level is set in divisions, `0.00 div`, and is a
       voltage everywhere else: README, `level_v` of the MCP server. Volts
       in the panel, the unit of the math trace for it, and the value next
       to the marker while it is dragged. The positions of the channels
       may stay in divisions, with the volts told.
-- [ ] 5. The wheel of the mouse does nothing on the screen. The time
+- [x] 5. The wheel of the mouse does nothing on the screen. The time
       base; with Shift, or over the marker of a channel, its scale; in
       the zoom its time base; in the spectrum the span.
-- [ ] 6. `Single` is not to be had while running: two presses, `Stop`
+- [x] 6. `Single` is not to be had while running: two presses, `Stop`
       and `Single`, where a scope takes one.
-- [ ] 7. No keys for the scale of a channel or the trigger level, at
+- [x] 7. No keys for the scale of a channel or the trigger level, at
       half of the signal, and the keys are told in README alone: a list
       of them in the window, with `?` or `F1`.
 - [ ] 8. Presets of the settings: what the controls show, kept under a
@@ -2433,3 +2433,48 @@ Small things:
       README.
 - [ ] 19. With no device the last capture stays as it was, with a grey
       `OFFLINE`, and looks alive: the traces dimmed.
+
+### 4 to 7: what is done most
+
+How each is made, before it is:
+
+4. The level in volts.
+   - `Level` in the panel stays a slider of `trigger_level_div`, which
+     keeps the steps of the screen, and tells and takes volts of what the
+     trigger is of, as `level_v` of the MCP server does: the unit of the
+     math trace for it. `format::parse_volts` reads what is typed: `0.5`,
+     `500 mV`, `500m`, `1.2 V`.
+   - `50 %` next to it, and the key `T`: the level halfway between the
+     least and the most of the trace the trigger is of, on the screen.
+     `Settings` and the traces alone: a function with a test.
+   - A `Marker` has what it tells, drawn next to it while it is pointed
+     at or dragged: the trigger level in volts, a channel its position in
+     divisions and in volts. On the zoom as well.
+5. The wheel, over the screen, a step of the ladder for each notch; a
+   touchpad, which tells points, 50 of them for one.
+   - Up is closer: a faster time base; over the zoom, that of the zoom;
+     over the spectrum, a smaller span.
+   - With Shift, the scale of a channel, up for a smaller one: the
+     channel the trigger is of, channel 1 where that is the math trace.
+     Over the marker of a channel at the left, the scale of that one,
+     without Shift.
+   - `ScreenAction` and `GraphAction` tell what the pointer is over;
+     `App` does the steps. Not while `Auto` finds settings.
+6. `Single` while running: `can_single` is `can_acquire`. The tool
+   `acquire` of the MCP server does so already.
+7. Keys.
+   - `↑` and `↓`: the scale of the channel as with Shift and the wheel,
+     `↑` for a smaller one, a larger trace.
+   - `T`: the trigger level at half, as `50 %`.
+   - `?` and `F1`: a window with the keys and what the mouse does, and a
+     `?` at the right end of the toolbar; `Esc` closes it. README has the
+     same.
+
+Done so, and tried with `--virtual --mcp` and `xdotool` on an Xvfb of
+1400 by 900: the level typed and told in volts, `50 %` and `T`, the
+markers telling what they are at, the wheel over the screen, the zoom,
+the marker of a channel and the spectrum, and not over the panel, `↑`
+and `↓`, `S` while running, and the window of `?`. Not looked at with
+the device, nor with a mouse or a touchpad: a notch of `xdotool`, the
+press and the release of button 4, came as two events of a line each
+and made two steps, which a wheel on a real pointer should not.
