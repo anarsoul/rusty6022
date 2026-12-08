@@ -300,12 +300,10 @@ pub struct ScreenInfo<'a> {
     /// places are passed: it is not drawn over it in the colour of its
     /// channel.
     pub retained_alone: bool,
-    /// How often each trace is at each level, drawn over the last
-    /// division; by the logarithm of that with `histogram_log`. What it
-    /// tells, in the colours of the traces, goes left of it.
+    /// How often each trace is at each level, drawn in a strip right of
+    /// the screen; by the logarithm of that with `histogram_log`.
     pub histogram: Option<&'a Histogram>,
     pub histogram_log: bool,
-    pub histogram_label: &'a [(Color32, String)],
     /// Text in the top left corner.
     pub caption: &'a str,
     /// Text in the top right corner.
@@ -765,19 +763,6 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
             pos2(marker_right + HISTOGRAM_WIDTH, rect.bottom()),
         );
         draw_histogram(&painter, strip, histogram, info.histogram_log);
-        let font = FontId::proportional(12.0);
-        let mut y = rect.top() + 4.0;
-        for (color, text) in info.histogram_label {
-            let galley = painter.layout_no_wrap(text.clone(), font.clone(), *color);
-            let at = pos2(rect.right() - 6.0 - galley.size().x, y);
-            painter.rect_filled(
-                Rect::from_min_size(at, galley.size()).expand(2.0),
-                2.0,
-                BACKGROUND.gamma_multiply(0.8),
-            );
-            y += galley.size().y;
-            painter.galley(at, galley, *color);
-        }
     }
 
     // Cursors: over the traces, and they can be taken anywhere along them.

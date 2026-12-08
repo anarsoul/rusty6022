@@ -1084,14 +1084,15 @@ impl App {
         );
     }
 
-    /// What the histogram tells, for the screen: of how many captures,
-    /// and the mean and the spread of each trace.
+    /// What the histogram tells, below the screen, where it is over no
+    /// trace: of how many captures, and the mean and the spread of each
+    /// trace.
     fn histogram_label(&self, math: Option<&Math>) -> Vec<(egui::Color32, String)> {
         let mut lines = vec![(
             IDLE_COLOR,
             match self.histogram.captures() {
-                1 => "Histogram of 1 capture".to_owned(),
-                n => format!("Histogram of {n} captures"),
+                1 => "Histogram of 1 capture:".to_owned(),
+                n => format!("Histogram of {n} captures:"),
             },
         )];
         for counts in self.histogram.traces() {
@@ -1245,12 +1246,6 @@ impl App {
         if let Some(math) = &math {
             caption += &format!("    M {}/div", format_math(math.per_div, math.unit));
         }
-        let histogram_label = if self.gathers() {
-            self.histogram_label(math.as_ref())
-        } else {
-            Vec::new()
-        };
-
         // The measurements, the two rows of cursors and the row of the
         // views.
         let table = self.readout_table(ui, math.as_ref(), ui.available_width());
@@ -1308,7 +1303,6 @@ impl App {
                         retained_alone: self.prefs.retain_graded,
                         histogram: self.gathers().then_some(&self.histogram),
                         histogram_log: self.prefs.histogram_log,
-                        histogram_label: &histogram_label,
                         caption: &caption,
                         state,
                         state_color,
@@ -1334,7 +1328,7 @@ impl App {
         self.measure(ui.ctx(), math.as_ref());
         self.readout(ui, math.as_ref(), &table);
         self.cursor_readout(ui);
-        self.analysis_row(ui);
+        self.analysis_row(ui, math.as_ref());
         if self.prefs.view == View::Spectrum {
             self.spectrum_row(ui);
         }
@@ -1636,7 +1630,6 @@ impl App {
             retained_alone: false,
             histogram: None,
             histogram_log: false,
-            histogram_label: &[],
             caption: &caption,
             state: "",
             state_color: IDLE_COLOR,
@@ -1780,7 +1773,7 @@ impl App {
     }
 
     /// What is shown of the capture, and what is computed from it.
-    fn analysis_row(&mut self, ui: &mut egui::Ui) {
+    fn analysis_row(&mut self, ui: &mut egui::Ui, math: Option<&Math>) {
         ui.horizontal(|ui| {
             ui.label("View");
             ui.selectable_value(&mut self.prefs.view, View::Time, "Time");
@@ -1864,6 +1857,16 @@ impl App {
                          capture and not in the next evens out: noise, and the harmonics an \
                          edge makes that falls between two samples.",
                     );
+            }
+
+            // Only the time view has a histogram, and room for it here.
+            if self.gathers() {
+                let lines = self.histogram_label(math);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    for (color, text) in lines.into_iter().rev() {
+                        ui.colored_label(color, text);
+                    }
+                });
             }
         });
     }

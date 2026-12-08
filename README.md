@@ -385,8 +385,9 @@ signal has, how much they spread, and where between them the trigger is
 safe. It is a strip right of the screen, past the marker of the trigger
 level, which points into it. It is gathered over the captures until `Clear`
 is pressed or the settings change, of the samples on the screen or, with the
-time cursors on, between them. Above it are of how many captures it is, and
-the mean and the standard deviation of each trace. A level of the ADC has a
+time cursors on, between them. Below the screen, right of `View`, are of
+how many captures it is, and the mean and the standard deviation of each
+trace. A level of the ADC has a
 bar as high as the steps are apart; levels closer than that, of `Hi-res` or
 of the math trace, are put together two points high. `Log`, on unless
 turned off, draws the bars by the logarithm of how often, over five
