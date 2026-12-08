@@ -441,7 +441,9 @@ impl State {
                     }
                 }
                 "spectrum_levels" => {
-                    if let Some(levels) = pair(value) {
+                    if value == "auto" {
+                        self.spectrum_levels = None;
+                    } else if let Some(levels) = pair(value) {
                         self.spectrum_levels = Some(levels);
                     }
                 }
@@ -503,8 +505,9 @@ impl State {
             Some([a, b]) => text += &format!("spectrum_markers={} {}\n", a as f32, b as f32),
             None => text += "spectrum_markers=peak\n",
         }
-        if let Some([a, b]) = self.spectrum_levels {
-            text += &format!("spectrum_levels={a} {b}\n");
+        match self.spectrum_levels {
+            Some([a, b]) => text += &format!("spectrum_levels={a} {b}\n"),
+            None => text += "spectrum_levels=auto\n",
         }
         text += &format!("mcp={}\n", self.mcp);
         for (serial, zeros) in &self.zeros {
@@ -916,5 +919,11 @@ mod tests {
         state.take_text("spectrum_markers=peak\n", |_| true);
         assert_eq!(state.spectrum_markers, None);
         assert!(state.to_text().contains("spectrum_markers=peak\n"));
+        // The cursors of levels as well: where they were never put.
+        state.take_text("spectrum_levels=-20 -47.5\n", |_| true);
+        assert_eq!(state.spectrum_levels, Some([-20.0, -47.5]));
+        state.take_text("spectrum_levels=auto\n", |_| true);
+        assert_eq!(state.spectrum_levels, None);
+        assert!(state.to_text().contains("spectrum_levels=auto\n"));
     }
 }
