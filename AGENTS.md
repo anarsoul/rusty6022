@@ -76,7 +76,8 @@ the same.
   controls; `readout.rs`, the measurements and their table; `spectrum.rs`,
   the view of the spectrum, with `SpectrumState` for what it keeps between
   draws; `auto.rs`, `Auto`, which is of the settings and a capture
-  alone and has tests; and `remote.rs`, the tools of the MCP server and
+  alone and has tests; `wheel.rs`, the steps the wheel of the mouse makes
+  over the screen; and `remote.rs`, the tools of the MCP server and
   what each does with the `App`, as a button does: the settings as JSON
   there are of a `State` alone and have tests.
 - `mcp.rs`: the MCP server, HTTP on 127.0.0.1 and JSON-RPC, on threads of

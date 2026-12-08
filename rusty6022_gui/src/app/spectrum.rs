@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, Color32};
 
+use super::wheel::{Turned, stepped};
 use super::{App, db_unit_hint};
 use crate::analysis::{
     self, Math, MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_SPANS, Spectrum, SpectrumAverage,
@@ -422,6 +423,9 @@ impl App {
                 cursors_level,
             },
         );
+        if action.over {
+            self.turned = Some(Turned::Span);
+        }
         if told.is_none() {
             self.spectrum.marks.markers = [None, None];
         }
@@ -559,6 +563,35 @@ impl App {
             .filter(|&span| (span as f64) < nyquist)
     }
 
+    /// The spans there are to choose at the rate of the time base, the
+    /// widest first: all of it, and those below half the rate. Less than a
+    /// hundredth of the rate is a few levels of it.
+    fn spans(nyquist: f64) -> Vec<Option<u32>> {
+        std::iter::once(None)
+            .chain(
+                SPECTRUM_SPANS
+                    .into_iter()
+                    .filter(|&span| (span as f64) < nyquist && span as f64 >= nyquist / 100.0)
+                    .rev()
+                    .map(Some),
+            )
+            .collect()
+    }
+
+    /// The span `by` steps narrower than it is, as far as there are any.
+    pub(super) fn step_span(&mut self, by: i32) {
+        let nyquist = self.prefs.settings.sampling().rate as f64 / 2.0;
+        let spans = Self::spans(nyquist);
+        let now = self.span_below(nyquist);
+        // One that is not offered at this rate, too narrow for it, is the
+        // narrowest there is.
+        let at = spans
+            .iter()
+            .position(|span| *span == now)
+            .unwrap_or(spans.len() - 1);
+        self.prefs.spectrum_span = spans[stepped(spans.len(), at, by)];
+    }
+
     /// The choice of the span of the spectrum, of those that fit the rate
     /// of the time base.
     pub(super) fn span_choice(&mut self, ui: &mut egui::Ui) {
@@ -570,18 +603,8 @@ impl App {
             .width(72.0)
             .selected_text(label(self.span_below(nyquist)))
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.prefs.spectrum_span, None, label(None));
-                // Less than a hundredth of the rate is a few levels of it.
-                for span in SPECTRUM_SPANS
-                    .into_iter()
-                    .filter(|&span| (span as f64) < nyquist && span as f64 >= nyquist / 100.0)
-                    .rev()
-                {
-                    ui.selectable_value(
-                        &mut self.prefs.spectrum_span,
-                        Some(span),
-                        label(Some(span)),
-                    );
+                for span in Self::spans(nyquist) {
+                    ui.selectable_value(&mut self.prefs.spectrum_span, span, label(span));
                 }
             })
             .response

@@ -22,6 +22,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   each trace. The key `H`.
 - Markers on the spectrum, that read the frequency and the level of the
   peak they are near, and cursors of levels.
+- The wheel of the mouse over the screen: the time base, that of the zoom
+  over the zoom, the span over the spectrum; with Shift, or over the
+  marker of a channel, the scale of the channel.
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 - `Virtual` and `--virtual`: a device made in the program, of a sine, a
   square, the calibration output or a recorded PDM, chosen under `Signal`.

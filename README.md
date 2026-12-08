@@ -170,6 +170,12 @@ Keys, while nothing is being typed in:
 | `Ctrl+S` | Save as CSV |
 | `Ctrl+P` | Save as PNG |
 
+The wheel of the mouse over the screen is the time base, up for a faster
+one; over the zoom, that of the zoom; over the spectrum, its span, up for
+a narrower one. With Shift it is the scale of the channel the trigger is
+of, up for a larger trace, and over the marker of a channel at the left
+edge the scale of that channel, without Shift.
+
 The settings, the window size, the cursors, the zoom, `Smooth`, `Retain`,
 `Histogram` and the folder of the last file saved are remembered in
 `rusty6022/gui.conf` of the folder of the settings of programs: `~/.config`

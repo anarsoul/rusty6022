@@ -3,6 +3,7 @@ mod controls;
 mod readout;
 mod remote;
 mod spectrum;
+mod wheel;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ use self::remote::Remote;
 use self::spectrum::{
     SPECTRUM_CAPTURES, SPECTRUM_POINTS_HINT, SpectrumState, spectrum_captures_label,
 };
+use self::wheel::{Turned, Wheel, stepped};
 use crate::analysis::{self, Math, MathOp, SPECTRUM_POINTS, Volts};
 use crate::device::{self, Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
@@ -27,14 +29,15 @@ use crate::histogram::Histogram;
 use crate::measure::{self, DbUnit};
 use crate::retain::{self, Retain, Retained};
 use crate::screen::{
-    self, CHANNEL_COLORS, Graph, GraphLine, MATH_CHANNEL, Marker, ScreenAction, ScreenInfo, Trace,
-    Zoom,
+    self, CHANNEL_COLORS, Graph, GraphLine, MATH_CHANNEL, Marker, Over, ScreenAction, ScreenInfo,
+    Trace, Zoom,
 };
 use crate::settings::{
     Acquisition, BANDWIDTH_HZ, H_DIVS, NUM_CHANNELS, Settings, TimeScale, TriggerMode,
     UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::{State, View};
+use rusty6022_lib::Scale;
 use rusty6022_lib::calibration::Zeros;
 use rusty6022_lib::decimate;
 
@@ -172,6 +175,11 @@ pub struct App {
     /// What is to be written of it now: see [`App::state`].
     current: State,
 
+    /// What the wheel of the mouse turns where the pointer is, as the
+    /// screens that were drawn tell it, and what is left of its turning.
+    turned: Option<Turned>,
+    wheel: Wheel,
+
     /// The time base of the screen the zoom was last kept for: see
     /// [`App::keep_zoom`].
     zoom_of_scale: TimeScale,
@@ -278,6 +286,8 @@ impl App {
             traces: Vec::new(),
             readout: measure::Readout::default(),
             readout_of: None,
+            turned: None,
+            wheel: Wheel::default(),
             zoom_of_scale: saved_scale,
             zoom_traces: Vec::new(),
             zoom_decoded: None,
@@ -898,18 +908,11 @@ impl App {
             return;
         }
 
-        // The time bases are in order, the fastest first.
-        let scales: Vec<TimeScale> = TimeScale::all().collect();
-        if let Some(at) = scales
-            .iter()
-            .position(|s| *s == self.prefs.settings.time_scale)
-        {
-            if pressed(plain, egui::Key::ArrowRight) && at > 0 {
-                self.prefs.settings.time_scale = scales[at - 1];
-            }
-            if pressed(plain, egui::Key::ArrowLeft) && at + 1 < scales.len() {
-                self.prefs.settings.time_scale = scales[at + 1];
-            }
+        if pressed(plain, egui::Key::ArrowRight) {
+            self.step_time_base(1);
+        }
+        if pressed(plain, egui::Key::ArrowLeft) {
+            self.step_time_base(-1);
         }
         if pressed(plain, egui::Key::T) && self.can_trigger_at_half() {
             self.trigger_at_half();
@@ -1311,7 +1314,7 @@ impl App {
                     },
                 );
 
-                self.screen_action(action, |div| div);
+                self.screen_action(action, Turned::TimeBase, |div| div);
                 if let Some(zoom) = zoom {
                     let size =
                         egui::vec2(size.x, size.y - screen_size.y - ui.spacing().item_spacing.y);
@@ -1326,6 +1329,8 @@ impl App {
                 self.graded_legend(ui, outer, &caption);
             }
         }
+
+        self.turn_wheel(ui.ctx());
 
         self.measure(ui.ctx(), math.as_ref());
         self.readout(ui, math.as_ref(), &table);
@@ -1596,6 +1601,66 @@ impl App {
             .on_hover_text(hover);
     }
 
+    /// The wheel of the mouse over a screen: a step for each notch, up for
+    /// closer. The time base, or with Shift the scale of a channel.
+    fn turn_wheel(&mut self, ctx: &egui::Context) {
+        let Some(turned) = self.turned.take().filter(|_| !self.auto.running()) else {
+            self.wheel.away();
+            return;
+        };
+        let steps = self.wheel.turn(Wheel::moved(ctx));
+        if steps == 0 {
+            return;
+        }
+        let shift = ctx.input(|input| input.modifiers.shift);
+        match turned {
+            Turned::Scale(channel) => self.step_scale(channel, steps),
+            _ if shift => self.step_scale(self.scale_channel(), steps),
+            Turned::TimeBase => self.step_time_base(steps),
+            Turned::Zoom => {
+                // Those faster than the time base of the screen.
+                let slowest = self.prefs.settings.time_scale.index().saturating_sub(1);
+                let at = self.prefs.zoom.time_scale.index().min(slowest);
+                let to = stepped(slowest as usize + 1, at as usize, -steps);
+                if let Some(scale) = TimeScale::from_index(to as u8) {
+                    self.prefs.zoom.time_scale = scale;
+                }
+            }
+            Turned::Span => self.step_span(steps),
+        }
+    }
+
+    /// The time base `by` steps faster than it is.
+    fn step_time_base(&mut self, by: i32) {
+        // In order, the fastest first.
+        let scales: Vec<TimeScale> = TimeScale::all().collect();
+        if let Some(at) = scales
+            .iter()
+            .position(|scale| *scale == self.prefs.settings.time_scale)
+        {
+            self.prefs.settings.time_scale = scales[stepped(scales.len(), at, -by)];
+        }
+    }
+
+    /// The scale of a channel, 1-based, `by` steps smaller than it is: the
+    /// trace as much larger.
+    fn step_scale(&mut self, channel: usize, by: i32) {
+        let scale = &mut self.prefs.settings.channels[channel - 1].scale;
+        if let Some(at) = Scale::ALL.iter().position(|of| of == scale) {
+            *scale = Scale::ALL[stepped(Scale::ALL.len(), at, -by)];
+        }
+    }
+
+    /// The channel whose scale the keys and the wheel with Shift are of:
+    /// the one the trigger is of, which is on if any is, or channel 1
+    /// where that is the math trace.
+    fn scale_channel(&self) -> usize {
+        match self.prefs.settings.trigger_channel() {
+            MATH_CHANNEL => 1,
+            channel => channel,
+        }
+    }
+
     /// The marker of the trigger level, which tells it in volts, or in the
     /// unit of the math trace. Samples that roll have none.
     fn trigger_marker(&self) -> Option<Marker> {
@@ -1672,7 +1737,7 @@ impl App {
             state_color: IDLE_COLOR,
         };
         let action = ui.push_id("zoom", |ui| screen::show(ui, size, &info)).inner;
-        self.screen_action(action, |div| zoom.centre_div + div * ratio);
+        self.screen_action(action, Turned::Zoom, |div| zoom.centre_div + div * ratio);
     }
 
     /// How the samples of a channel, 1 or 2, become volts.
@@ -1734,7 +1799,19 @@ impl App {
     /// What was dragged on a screen, in divisions of the screen: `to_screen`
     /// makes those of the zoom so. The sync that follows every frame sends
     /// it to the worker.
-    fn screen_action(&mut self, action: ScreenAction, to_screen: impl Fn(f32) -> f32) {
+    fn screen_action(
+        &mut self,
+        action: ScreenAction,
+        time_base: Turned,
+        to_screen: impl Fn(f32) -> f32,
+    ) {
+        // The wheel is of the time base of the screen the pointer is over,
+        // and of the scale of the channel whose marker it is over.
+        match action.over {
+            Some(Over::Screen) => self.turned = Some(time_base),
+            Some(Over::Channel(channel)) => self.turned = Some(Turned::Scale(channel)),
+            None => {}
+        }
         if let Some((channel, div)) = action.channel_offset {
             self.prefs.settings.channels[channel - 1].offset_div = div;
         }
