@@ -41,6 +41,10 @@ pub(super) struct SpectrumState {
     /// added of.
     peak: measure::Readout,
     peak_of: Option<(u64, PeakOf)>,
+    /// Half the rate of the spectrum as it was drawn last, if there was
+    /// one: the spans to choose are of that. It is of the capture, not of
+    /// the settings, which may have changed since.
+    half_rate: Option<f64>,
 }
 
 impl Default for SpectrumState {
@@ -56,6 +60,7 @@ impl Default for SpectrumState {
             averaged: None,
             peak: measure::Readout::default(),
             peak_of: None,
+            half_rate: None,
         }
     }
 }
@@ -417,6 +422,9 @@ impl App {
         if let Some(top) = drawn_top {
             self.spectrum.top = top;
         }
+        self.spectrum.half_rate = spectrum
+            .as_ref()
+            .map(|spectrum| spectrum.step * (spectrum.db.len() - 1) as f64);
         self.spectrum.average = average;
         self.spectrum.averaged = averaged;
         self.spectrum.last = kept;
@@ -638,6 +646,14 @@ impl App {
             .filter(|&span| (span as f64) < nyquist)
     }
 
+    /// Half the rate the spans are of: of the spectrum that is shown, of
+    /// the time base where there is none.
+    fn half_rate(&self) -> f64 {
+        self.spectrum
+            .half_rate
+            .unwrap_or(self.prefs.settings.sampling().rate as f64 / 2.0)
+    }
+
     /// The spans there are to choose at the rate of the time base, the
     /// widest first: all of it, and those below half the rate. Less than a
     /// hundredth of the rate is a few levels of it.
@@ -655,7 +671,7 @@ impl App {
 
     /// The span `by` steps narrower than it is, as far as there are any.
     pub(super) fn step_span(&mut self, by: i32) {
-        let nyquist = self.prefs.settings.sampling().rate as f64 / 2.0;
+        let nyquist = self.half_rate();
         let spans = Self::spans(nyquist);
         let now = self.span_below(nyquist);
         // One that is not offered at this rate, too narrow for it, is the
@@ -670,7 +686,7 @@ impl App {
     /// The choice of the span of the spectrum, of those that fit the rate
     /// of the time base.
     pub(super) fn span_choice(&mut self, ui: &mut egui::Ui) {
-        let nyquist = self.prefs.settings.sampling().rate as f64 / 2.0;
+        let nyquist = self.half_rate();
         let label =
             |span: Option<u32>| span.map_or("Full".to_owned(), |hz| format_si(hz as f64, "Hz"));
         ui.label("Span").on_hover_text(SPECTRUM_SPAN_HINT);
