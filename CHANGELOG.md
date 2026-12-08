@@ -82,6 +82,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   where the window is too narrow.
 - Where the trigger source chosen is not there, a channel that is off,
   an arrow next to the sources tells which channel the trigger is of.
+- The trigger level is told and set in volts under `Trigger`, where it
+  was in divisions, and can be typed in. `50 %` next to it and the key `T`
+  put it halfway between the least and the most of the signal.
+- A marker at the edge of the screen that is pointed at or dragged tells
+  what it is at: the trigger level in volts, the position of a channel in
+  divisions and in volts.
 - `Single` and the key `S` take one capture while running too: before,
   it had to be stopped first.
 - The measurements of a channel that clips are red, and so are those of

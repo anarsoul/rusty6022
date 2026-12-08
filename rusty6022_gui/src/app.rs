@@ -911,6 +911,9 @@ impl App {
                 self.prefs.settings.time_scale = scales[at + 1];
             }
         }
+        if pressed(plain, egui::Key::T) && self.can_trigger_at_half() {
+            self.trigger_at_half();
+        }
         if pressed(plain, egui::Key::H) {
             self.prefs.histogram_on = !self.prefs.histogram_on;
             if self.prefs.histogram_on {
@@ -1235,6 +1238,12 @@ impl App {
             .map(|(idx, channel)| Marker {
                 channel: idx + 1,
                 div: channel.offset_div,
+                told: format!(
+                    "CH{} {:+.2} div, {}",
+                    idx + 1,
+                    channel.offset_div,
+                    format_volts(channel.offset_div * channel.volts_per_div())
+                ),
             })
             .collect();
 
@@ -1277,10 +1286,7 @@ impl App {
                         h_divs: H_DIVS as usize,
                         offsets: &offsets,
                         // Samples that roll have none.
-                        trigger: (!settings.roll()).then(|| Marker {
-                            channel: settings.trigger_channel(),
-                            div: settings.trigger_level_div,
-                        }),
+                        trigger: self.trigger_marker(),
                         time_div: (!settings.roll()).then_some(settings.time_offset_div),
                         zoom: zoom.map(|zoom| {
                             let half = zoom.half_width(settings.time_scale);
@@ -1590,6 +1596,44 @@ impl App {
             .on_hover_text(hover);
     }
 
+    /// The marker of the trigger level, which tells it in volts, or in the
+    /// unit of the math trace. Samples that roll have none.
+    fn trigger_marker(&self) -> Option<Marker> {
+        let settings = &self.prefs.settings;
+        let (zero, per_div) = settings.trigger_scale();
+        (!settings.roll()).then(|| Marker {
+            channel: settings.trigger_channel(),
+            div: settings.trigger_level_div,
+            told: format!(
+                "Trigger {}",
+                format_math(
+                    (settings.trigger_level_div - zero) * per_div,
+                    settings.trigger_unit()
+                )
+            ),
+        })
+    }
+
+    /// Puts the trigger level halfway between the least and the most of
+    /// what the trigger is of, as it is on the screen.
+    fn trigger_at_half(&mut self) {
+        let middle = match self.prefs.settings.trigger_channel() {
+            MATH_CHANNEL => self.math_trace().and_then(|math| math.trace.middle()),
+            channel => self.trace_of(channel).and_then(Trace::middle),
+        };
+        if let Some(middle) = middle {
+            let limit = V_DIVS / 2.0;
+            self.prefs.settings.trigger_level_div =
+                ((middle * UNITS_PER_DIV).round() / UNITS_PER_DIV).clamp(-limit, limit);
+        }
+    }
+
+    /// Whether there is a trigger level to put anywhere: not of samples
+    /// that roll, nor while `Auto` finds one.
+    fn can_trigger_at_half(&self) -> bool {
+        !self.prefs.settings.roll() && !self.auto.running() && !self.traces.is_empty()
+    }
+
     /// The part of the screen the zoom shows, larger.
     fn zoom_view(&mut self, ui: &mut egui::Ui, size: egui::Vec2, zoom: Zoom, offsets: &[Marker]) {
         let settings = &self.prefs.settings;
@@ -1607,10 +1651,7 @@ impl App {
             math: math.as_ref().map(|math| &math.trace),
             h_divs: H_DIVS as usize,
             offsets,
-            trigger: (!settings.roll()).then(|| Marker {
-                channel: settings.trigger_channel(),
-                div: settings.trigger_level_div,
-            }),
+            trigger: self.trigger_marker(),
             time_div: (!settings.roll()).then(|| of_screen(settings.time_offset_div)),
             zoom: None,
             cursors_time: self

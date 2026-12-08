@@ -356,6 +356,28 @@ impl Settings {
         }
     }
 
+    /// Where on the screen the zero of what the trigger is of is, in
+    /// divisions from the centre, and what a division of it is, with the
+    /// probe: the trigger level is told in that.
+    pub fn trigger_scale(&self) -> (f32, f32) {
+        match self.trigger_channel() {
+            MATH_CHANNEL => (0.0, self.math_per_div()),
+            channel => {
+                let channel = &self.channels[channel - 1];
+                (channel.offset_div, channel.volts_per_div())
+            }
+        }
+    }
+
+    /// The unit of what the trigger is of: volts, or that of the math
+    /// trace.
+    pub fn trigger_unit(&self) -> &'static str {
+        match self.trigger_channel() {
+            MATH_CHANNEL => self.math.unit(),
+            _ => "V",
+        }
+    }
+
     /// The source of the trigger for the worker, its level and the
     /// hysteresis, both in the unit of the source.
     fn trigger_of(&self) -> (TriggerSource, f32, f32) {

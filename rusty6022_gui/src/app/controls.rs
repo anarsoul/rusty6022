@@ -5,7 +5,7 @@ use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::{CAL_FREQUENCIES, fastest_rate};
 
 use super::{App, ERROR_COLOR, Link, VERSION, grid, info, section, stepper};
-use crate::format::{format_cal_frequency, format_scale, format_si};
+use crate::format::{format_cal_frequency, format_math, format_scale, format_si, parse_volts};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL};
 use crate::settings::{
@@ -479,23 +479,34 @@ impl App {
     }
 
     fn trigger_controls(&mut self, ui: &mut egui::Ui) {
+        let can_half = self.can_trigger_at_half();
         let settings = &mut self.prefs.settings;
         // Samples that are shown as they come have none.
         let rolls = settings.roll();
+        let mut half = false;
         section(ui, "Trigger", None, true, |ui| {
             ui.add_enabled_ui(!rolls, |ui| {
-                trigger_grid(ui, settings);
+                half = trigger_grid(ui, settings, can_half);
             })
             .response
             .on_disabled_hover_text(
                 "At this time base the samples are shown as they come, without a trigger.",
             );
         });
+        if half {
+            self.trigger_at_half();
+        }
     }
 }
 
-/// The controls of the trigger.
-fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings) {
+/// The controls of the trigger. Whether the level is to be put at half of
+/// the signal, which takes the traces.
+fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings, can_half: bool) -> bool {
+    let mut half = false;
+    // The level is a place on the screen, in the steps of it, and told in
+    // volts of what the trigger is of, or in the unit of the math trace.
+    let (zero, per_div) = settings.trigger_scale();
+    let unit = settings.trigger_unit();
     grid(ui, "trigger", |ui| {
         ui.label("Source");
         ui.horizontal(|ui| {
@@ -545,15 +556,31 @@ fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings) {
         ui.end_row();
 
         ui.label("Level");
-        ui.add(
-            egui::Slider::new(
-                &mut settings.trigger_level_div,
-                -V_DIVS / 2.0..=V_DIVS / 2.0,
+        ui.horizontal(|ui| {
+            ui.spacing_mut().slider_width = 70.0;
+            ui.add(
+                egui::Slider::new(
+                    &mut settings.trigger_level_div,
+                    -V_DIVS / 2.0..=V_DIVS / 2.0,
+                )
+                .step_by(1.0 / UNITS_PER_DIV as f64)
+                .custom_formatter(|div, _| format_math((div as f32 - zero) * per_div, unit))
+                .custom_parser(|text| {
+                    parse_volts(text).map(|volts| zero as f64 + volts / per_div as f64)
+                }),
             )
-            .step_by(1.0 / UNITS_PER_DIV as f64)
-            .fixed_decimals(2)
-            .suffix(" div"),
-        );
+            .on_hover_text(
+                "Of what the trigger is of, as far as the screen reaches at its scale and \
+                 position. Type it in, or drag the marker at the right of the screen.",
+            );
+            half = ui
+                .add_enabled(can_half, egui::Button::new("50 %"))
+                .on_hover_text(
+                    "Halfway between the least and the most of the signal on the screen. T",
+                )
+                .clicked();
+        });
         ui.end_row();
     });
+    half
 }

@@ -773,19 +773,6 @@ fn shown_volts(scale: Scale, probe: Probe) -> f64 {
     (volts * probe.factor() as f64 * 1e6).round() / 1e6
 }
 
-/// Where on the screen zero of what the trigger is of is, in divisions,
-/// and what a division is of it: volts at the probe, or the unit of the
-/// math trace.
-fn trigger_scale(settings: &Settings) -> (f32, f32) {
-    match settings.trigger_channel() {
-        MATH_CHANNEL => (0.0, settings.math_per_div()),
-        channel => {
-            let channel = &settings.channels[channel - 1];
-            (channel.offset_div, channel.volts_per_div())
-        }
-    }
-}
-
 fn source_name(source: usize) -> String {
     match source {
         MATH_CHANNEL => "math".to_owned(),
@@ -822,7 +809,7 @@ pub(super) fn settings_json(prefs: &State) -> Value {
             }),
         );
     }
-    let (zero, per_div) = trigger_scale(settings);
+    let (zero, per_div) = settings.trigger_scale();
     let rest = json!({
         "time_per_div": settings.time_scale.secs(),
         "time_position_div": num(settings.time_offset_div),
@@ -1061,7 +1048,7 @@ fn set_trigger(settings: &mut Settings, value: &Value) -> Result<(), String> {
     let limit = V_DIVS / 2.0;
     if let Some(value) = map.get("level_v") {
         // Of what the trigger is of now, at the scale that has now.
-        let (zero, per_div) = trigger_scale(settings);
+        let (zero, per_div) = settings.trigger_scale();
         // As decimal numbers, as they are told: the edge of the screen
         // at 20 mV to the division is 0.08, not the 0.0799999982 that
         // f32 has for it.

@@ -43,6 +43,23 @@ pub fn format_volts(volts: f32) -> String {
     format!("{:.*} {}", decimals, value, unit)
 }
 
+/// What is typed for volts, or for volts squared: `0.5`, `500 mV`, `500m`,
+/// `-1.2 V`, `2 kV`. A number alone is volts.
+pub fn parse_volts(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let text = text.strip_suffix('²').unwrap_or(text);
+    let text = text.strip_suffix(['V', 'v']).unwrap_or(text).trim_end();
+    let (number, factor) = if let Some(number) = text.strip_suffix('m') {
+        (number, 1e-3)
+    } else if let Some(number) = text.strip_suffix(['k', 'K']) {
+        (number, 1e3)
+    } else {
+        (text, 1.0)
+    };
+    let volts = number.trim().parse::<f64>().ok()? * factor;
+    volts.is_finite().then_some(volts)
+}
+
 /// A frequency of the calibration output: `1.2 kHz`.
 pub fn format_cal_frequency(hz: u32) -> String {
     if hz < 1000 {
@@ -160,6 +177,22 @@ mod tests {
         assert_eq!(format_volts(999.4), "999 V");
         assert_eq!(format_volts(999.6), "1.00 kV");
         assert_eq!(format_volts(-5000.0), "-5.00 kV");
+    }
+
+    #[test]
+    fn volts_typed() {
+        assert_eq!(parse_volts("0.5"), Some(0.5));
+        assert_eq!(parse_volts(" 500 mV "), Some(0.5));
+        assert_eq!(parse_volts("500m"), Some(0.5));
+        assert_eq!(parse_volts("-1.2 V"), Some(-1.2));
+        assert_eq!(parse_volts("2kV"), Some(2000.0));
+        assert_eq!(parse_volts("0.25 V²"), Some(0.25));
+        // What `format_volts` and `format_math` tell is taken back.
+        assert_eq!(parse_volts(&format_volts(-0.123)), Some(-0.123));
+        assert_eq!(parse_volts(&format_math(1.5, "V²")), Some(1.5));
+        assert_eq!(parse_volts("mV"), None);
+        assert_eq!(parse_volts("1.2 Hz"), None);
+        assert_eq!(parse_volts("inf"), None);
     }
 
     #[test]

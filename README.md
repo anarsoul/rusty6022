@@ -164,6 +164,7 @@ Keys, while nothing is being typed in:
 | `A` | Auto |
 | `←` `→` | Slower or faster time base |
 | `1` `2` | Channel on or off |
+| `T` | Trigger level at half of the signal |
 | `Z` | Zoom on or off |
 | `H` | Histogram on or off |
 | `Ctrl+S` | Save as CSV |
@@ -201,8 +202,13 @@ Positions, scales, the trigger point and the time base are of this program
 alone: a capture on the screen can be moved, scaled and stretched
 afterwards, also when stopped. The markers on the edges of the screen can
 be dragged, and a double click centres them: channel positions on the left,
-the trigger level on the right, the trigger point on top. The trigger level
-is a voltage: it goes along when its channel is moved or scaled.
+the trigger level on the right, the trigger point on top. One that is
+pointed at or dragged tells what it is at: a channel its position, in
+divisions and in volts, the trigger its level. The trigger level
+is a voltage: it goes along when its channel is moved or scaled. `Level`
+under `Trigger` tells it and takes it typed in, as `0.5`, `500 mV` or
+`-1.2 V`; `50 %` next to it, and the key `T`, put it halfway between the
+least and the most of the signal on the screen.
 
 The trigger source is a channel or, where there is one, the math trace:
 the level is then of the math trace, in its unit, around the centre of
