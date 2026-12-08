@@ -2413,25 +2413,25 @@ The layout:
 
 The spectrum:
 
-- [ ] 14. No logarithmic axis of the frequencies. For sound, which `THD`,
+- [x] 14. No logarithmic axis of the frequencies. For sound, which `THD`,
       `THD+N` and dBu are of, all that matters is in the first pixels of
       0 to 500 kHz. `Lin` and `Log`; `Span` is not in place of it.
-- [ ] 15. The markers start where nothing is, 124.8 and 249.1 kHz at
+- [x] 15. The markers start where nothing is, 124.8 and 249.1 kHz at
       -73.7 dBV: on the peak and its second harmonic when first turned
       on, and a button that puts one on the peak.
 
 Small things:
 
-- [ ] 16. A signal beyond the screen that does not clip, 1 V at 100 mV
+- [x] 16. A signal beyond the screen that does not clip, 1 V at 100 mV
       per division, is cut by the edges and nothing tells: arrows at the
       edge.
-- [ ] 17. The status bar says `Running.` and little else, and the
+- [x] 17. The status bar says `Running.` and little else, and the
       captures a second are in the toolbar. The time and the voltage
       under the pointer could be there.
 - [x] 18. The hovers of `Acquire`, `ADC` and `Calibrate zero` are half a
       screen of text. A line of what it is first, the rest below or in
       README.
-- [ ] 19. With no device the last capture stays as it was, with a grey
+- [x] 19. With no device the last capture stays as it was, with a grey
       `OFFLINE`, and looks alive: the traces dimmed.
 
 ### 4 to 7: what is done most
@@ -2554,3 +2554,52 @@ stay the three that are of capturing: the device, `Run`, `Single` and
 back, are at the right before `?`, with the room between as what parts
 them. The captures a second are told at the right of the status bar:
 half of 17 of the review.
+
+### 14 to 17 and 19: the spectrum and small things
+
+How each is made, before it is:
+
+14. The frequencies on a logarithmic axis.
+    - `Log` after `Span`, kept as `spectrum_log` and of a preset. The
+      axis is then from the first level above 0 Hz, the step of the
+      spectrum, to the span: 0 Hz has no place on it.
+    - The lines across are at 1 to 9 of each decade, in place of the ten
+      divisions, with the decades told below, and 2 and 5 of them where
+      there are few. `Graph` takes where its lines are.
+    - The markers stay at their frequency, and are dragged along the
+      axis as it is. How far one reaches for a peak is of the points
+      between two levels where it is, which is not the same all along.
+15. The markers, not put anywhere yet, are on the highest peak of the
+    span and on twice its frequency, and stay with them from capture to
+    capture: `M1`, `M2` and `ΔL` then tell the second harmonic against
+    the fundamental. Dragging one leaves both where they are. `To peak`
+    in their row puts them back. A file of settings has
+    `spectrum_markers=peak` for it, so a preset can say so.
+16. Where a trace is beyond the top or the bottom of the screen, an
+    arrow of its colour at that edge points to where it went: at each
+    place it leaves, not closer to one another than 24 points. Of the
+    band of `Peak detect` as well, on the zoom too, whether it clips
+    or not.
+17. The status bar tells, at its right before the captures a second,
+    what is under the pointer: over the screen and the zoom the time
+    from the trigger point, from the right edge of samples that roll,
+    and the volts of each channel and of the math trace there, each in
+    its colour; over the spectrum the frequency and the level; over XY
+    the volts of both channels. `ScreenAction` and `GraphAction` have
+    where the pointer is.
+19. With no device the traces are drawn at less than half of their
+    colour, the retained ones and those of the spectrum and XY too.
+    Stopped is not that: its capture is of a device that is there.
+
+Done so, and tried with `--virtual --mcp` and `xdotool` on an Xvfb at
+1280 by 800: the axis by the logarithm at 2 ms and 5 ms per division,
+the markers on 1 and 2 kHz of a sine with 1 % of THD, one dragged to
+3 kHz and both put back with `To peak`; the arrows of a sine of 1 V at
+200 mV per division, of the square below it and of their sum, on the
+screen and the zoom; what is under the pointer in the three views; the
+traces dim after `disconnect`, the bars of the histogram with them,
+which the plan did not say. Not looked at with the device.
+
+Where the fundamental is in the first levels of the spectrum, 1 kHz at
+2 MS/s with 2048 points, the axis by the logarithm begins at it: a
+slower time base or more points have it further right.
