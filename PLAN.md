@@ -2329,3 +2329,107 @@ third harmonic of 3 % and noise of one step:
 
 A limit of 30000 is refused as before. The hovers are not reached by the
 tools: not looked at. Not tried on the device.
+
+## A review of the UX
+
+The window was looked at with `--virtual --mcp` under Xvfb, in every view,
+with the zoom, the histogram, the cursors and all the measurements, with a
+signal that clips and with none connected, and next to the code. Nothing
+was dragged or pointed at: what the mouse does is from the code. Not
+looked at with the device. What was found, the first first:
+
+Shown wrong:
+
+- [x] 1. In `XY` the state is drawn over the rate: `Hi-res, ~10 TRIG`.
+      The screen is a square there and too narrow for both. The header
+      of a graph is over its room now, caption and state, not over the
+      square in it.
+- [x] 2. The label of the histogram, of how many captures and the mean
+      and deviation of each trace, is on the screen, over the traces and
+      the `Y1` and `Y2` of the cursors; with the zoom, which leaves the
+      screen a third of the height, over most of its right. It belongs
+      above the strip or below the screen. Below: at the right of the row
+      of `View`, which has room in the time view, the only one with a
+      histogram; the strip is too narrow to have it above. A PNG of the
+      screen has it no more.
+- [x] 3. The measurements of a channel that clips look as good as any:
+      `Vpp 1.02 V` of 3 V at 100 mV per division, and only the header
+      says `CH1 clipped`. The row is to tell: its colour, or `>` before
+      `Vpp`, `Min` and `Max`. What is of the levels is red, all but
+      `Freq`, `Period`, `Duty` and the widths, for as long as the header
+      says it; `Vpp` has `>`; the row of the math trace too when either
+      channel clips; the name of the row tells why when pointed at.
+
+Missing in what is done most:
+
+- [ ] 4. The trigger level is set in divisions, `0.00 div`, and is a
+      voltage everywhere else: README, `level_v` of the MCP server. Volts
+      in the panel, the unit of the math trace for it, and the value next
+      to the marker while it is dragged. The positions of the channels
+      may stay in divisions, with the volts told.
+- [ ] 5. The wheel of the mouse does nothing on the screen. The time
+      base; with Shift, or over the marker of a channel, its scale; in
+      the zoom its time base; in the spectrum the span.
+- [ ] 6. `Single` is not to be had while running: two presses, `Stop`
+      and `Single`, where a scope takes one.
+- [ ] 7. No keys for the scale of a channel or the trigger level, at
+      half of the signal, and the keys are told in README alone: a list
+      of them in the window, with `?` or `F1`.
+- [ ] 8. Presets of the settings: what the controls show, kept under a
+      name and had back with it. A menu in the toolbar: the presets,
+      `Save as…`, `Delete`. What a preset holds is `Settings` and what
+      is of the view with it: the view, the measurements, the zoom, the
+      cursors, the spectrum; not the window, the MCP server or the zeros.
+      Kept as files of the format of `gui.conf`, one for each, in
+      `rusty6022/presets` of the configuration folder, so that they can
+      be copied and given away; `state.rs` reads and writes them. A tool
+      of the MCP server for them. To decide before it is made: whether
+      the probe and `ac_mod` are of a preset, being of what is plugged
+      in and not of what is measured, and whether some come with the
+      program, as for audio: `Hi-res`, 20 ms per division, `THD+N up to`
+      20 kHz.
+
+The layout:
+
+- [ ] 9. The rows below the screen have no order: cursors, `Retain`,
+      `Clear`, `Log`, `Histogram`, `Smooth`, `Measure`, `View`, `Math`,
+      and others with each view. `Log` is left of the `Histogram` it is
+      of, and `Clear` does not say of what. `View` to the toolbar; what
+      is of the drawing, `Smooth`, `Retain`, `Histogram` and its `Log`,
+      together; the cursors by themselves.
+- [ ] 10. `Math` is in the row of `View` and is a trace, as the channels
+      are: a section of its own in the panel. It goes without a word when
+      channel 2 is turned off.
+- [ ] 11. The table of the measurements takes the height of the screen:
+      seven rows with all sixteen of two channels and the math trace, and
+      a window of 1200 by 560 with the zoom has little screen left. A
+      line or two of `name value`, or a table that folds.
+- [ ] 12. `XY` has the rows of the time and voltage cursors, which are
+      not there. In roll the zoom at 100 µs of 200 ms per division is
+      three samples and the curve between them: not offered so far down.
+- [ ] 13. `Signal` and `Device` are below the fold at 740 of height, and
+      `Device`, closed, has `Calibrate zero` and `MCP server`. `Test
+      signal`, a line, into `Device`.
+
+The spectrum:
+
+- [ ] 14. No logarithmic axis of the frequencies. For sound, which `THD`,
+      `THD+N` and dBu are of, all that matters is in the first pixels of
+      0 to 500 kHz. `Lin` and `Log`; `Span` is not in place of it.
+- [ ] 15. The markers start where nothing is, 124.8 and 249.1 kHz at
+      -73.7 dBV: on the peak and its second harmonic when first turned
+      on, and a button that puts one on the peak.
+
+Small things:
+
+- [ ] 16. A signal beyond the screen that does not clip, 1 V at 100 mV
+      per division, is cut by the edges and nothing tells: arrows at the
+      edge.
+- [ ] 17. The status bar says `Running.` and little else, and the
+      captures a second are in the toolbar. The time and the voltage
+      under the pointer could be there.
+- [ ] 18. The hovers of `Acquire`, `ADC` and `Calibrate zero` are half a
+      screen of text. A line of what it is first, the rest below or in
+      README.
+- [ ] 19. With no device the last capture stays as it was, with a grey
+      `OFFLINE`, and looks alive: the traces dimmed.
