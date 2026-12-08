@@ -54,6 +54,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   how much: `CH1 600.0 Hz reads 0.6 dB low`. `get_measurements` has it
   as `droop_db` and `beyond_flat`, and `thd_harmonics_left_out`, how many
   harmonics THD does not count; pointing at `THD` tells the same.
+- Pointing at `THD+N` tells the band it is of, up to half the sample
+  rate: it has all the noise of that band, the more the faster the time
+  base. `get_measurements` has it as `thd_n_band_hz`.
 - `Calibrate zero` under `Device`, and `calibrate_zero` of the MCP server:
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,

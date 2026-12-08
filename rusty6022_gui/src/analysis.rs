@@ -750,6 +750,11 @@ pub struct Distortion {
     /// How many of the harmonics up to [`HARMONICS_LAST`] are not in THD:
     /// at half the rate or above, or held down too much to be set right.
     pub left_out: usize,
+    /// What THD+N is of, from and to, as parts of the rate. The mean is
+    /// all that is taken off at the low end: what has less than a period
+    /// in the samples is not whole in it. Next to the fundamental nothing
+    /// is left out but the sine itself.
+    pub band: (f64, f64),
 }
 
 /// The cosine and the sine of a turn of `frequency` to the sample, at
@@ -839,6 +844,7 @@ pub fn distortion(
         thd: (counted.iter().sum::<f64>() / fundamental).sqrt(),
         thd_n: rest.sqrt(),
         left_out: HARMONICS_LAST - 1 - counted.len(),
+        band: (1.0 / count as f64, 0.5),
     })
 }
 

@@ -19,7 +19,7 @@ use rusty6022_lib::decimate::CIC_ORDERS;
 use rusty6022_lib::protocol::cal_frequency_byte;
 use serde_json::{Map, Value, json};
 
-use super::readout::{flat_values, named_values};
+use super::readout::{flat_values, named_values, thd_n_band};
 use super::{App, Link, VERSION};
 use crate::analysis::{self, MathOp, SPECTRUM_POINTS, Spectrum, Window};
 use crate::device::AcquireMode;
@@ -550,6 +550,10 @@ impl App {
             );
             of.insert("beyond_flat".to_owned(), json!(beyond));
             of.insert("thd_harmonics_left_out".to_owned(), json!(left_out));
+            of.insert(
+                "thd_n_band_hz".to_owned(),
+                json!(thd_n_band(&values).map(|(low, high)| [low, high])),
+            );
             traces.insert(format!("ch{channel}"), Value::Object(of));
         }
         Ok(text(&json!({
@@ -1495,7 +1499,12 @@ fn tools() -> Value {
                 null: freq and the like need a whole period on the screen, thd six of \
                 them, rise and fall an edge from base to top. An edge shorter than two of \
                 `sample_interval_s` is too short to tell. All of them are of what is on \
-                the screen: set the time base to show a few periods.",
+                the screen: set the time base to show a few periods. `thd_n_band_hz`, \
+                [low, high], is the band thd_n is of: all the noise the samples have, \
+                up to half the sample rate, so it is the more the faster the time base. \
+                Two figures of thd_n compare only over the same band; audio analyzers \
+                usually quote 20 Hz to 20 kHz, which a time base with 40 to 50 kS/s \
+                comes near.",
             "inputSchema": nothing,
             "annotations": read_only,
         },

@@ -1869,6 +1869,52 @@ mod tests {
         }
     }
 
+    #[test]
+    fn thd_n_is_of_the_noise_in_its_band() {
+        // A sine of 1 kHz with noise of eight steps, each sample of the
+        // ADC with its own, and no filter: at 1 MS/s and at 50 kS/s the
+        // samples have all of it, from nothing to half their rate. THD+N
+        // is of the band it tells, less only the little below a period
+        // of the samples.
+        let handle = virtual_scope();
+        let mut settings = Settings {
+            acquisition: Acquisition::Sample,
+            ..Settings::default()
+        };
+        settings.channels[0].scale = Scale::Mv500;
+        let signal = Signal {
+            amplitude: 2.0,
+            noise: 8.0,
+            ..Signal::default()
+        };
+        handle.send(Command::Signals([signal; 2]));
+        for secs in [1e-3, 20e-3] {
+            settings.time_scale = TimeScale::at_least(secs);
+            let rate = settings.sampling().rate as f64;
+            let config = settings.config();
+            handle.acquire(Acquire {
+                mode: AcquireMode::Single,
+                config: config.clone(),
+            });
+            let events = events(&handle, |events| stopped(events) == 0);
+            let (_, volts) = &frames(&events)[0].channels[0];
+            let found = analysis::distortion(volts, rate / 1000.0, |_| 1.0).unwrap();
+            let (low, high) = found.band;
+            assert_eq!(high, 0.5);
+            assert!((low - 1.0 / volts.len() as f64).abs() < 1e-12, "{found:?}");
+            // The noise and the steps, for each Hz of the band as much:
+            // in volts, of the sine of 1 V.
+            let step = 1.0 / config.scales[0].steps_per_volt() as f64;
+            let noise = (8.0f64.powi(2) + 1.0 / 12.0) * step * step;
+            let within = noise * (high - low) / 0.5;
+            let thd_n = (within / 0.5).sqrt();
+            assert!(
+                (found.thd_n / thd_n - 1.0).abs() < 0.05,
+                "{secs}: {found:?} {thd_n}"
+            );
+        }
+    }
+
     /// The mean of channel 1 of a single capture, in volts.
     fn mean_of_capture(handle: &DeviceHandle, settings: &Settings) -> f32 {
         handle.acquire(Acquire {

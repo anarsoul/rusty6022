@@ -345,7 +345,11 @@ only `Vpp`, `Mean`, `Min` and `Max`.
   than 6 dB is not counted, and pointing at `THD` tells how many are not.
   Six whole periods on the screen at least. The steps of the ADC of eight
   bits and its noise add about 0.6 % to a sine over the screen, which
-  `Hi-res` brings down.
+  `Hi-res` brings down. `THD+N` is of all the samples have up to half the
+  sample rate, so it changes with the time base, and two of them compare
+  only over the same band: pointing at `THD+N` tells it. For a figure of
+  the audio band, 20 Hz to 20 kHz, take a time base with 40 to 50 kS/s,
+  20 ms a division, with `Hi-res`, whose band the rate sets.
 
 `Time cursors` and `Voltage cursors` put two cursors each on the screen, to
 drag. Times are from the trigger point, voltages in the scale of each
@@ -469,7 +473,7 @@ The tools:
 | `acquire` | `run`, `stop`, `single` or `auto`; the last two answer when done |
 | `set` | Any of the settings: scales, positions, time base, trigger, math, the signals of the virtual device, the view |
 | `wait_for_capture` | Answers once there is a capture made with the settings as they are |
-| `get_measurements` | All the measurements of each trace of the last capture, as numbers, and by how much the samples read the fundamental low |
+| `get_measurements` | All the measurements of each trace of the last capture, as numbers, by how much the samples read the fundamental low, and the band `THD+N` is of |
 | `get_samples` | The samples on the screen as CSV, thinned, or all into a file |
 | `get_spectrum` | The highest peaks of the spectrum of a trace, and all of it as CSV into a file |
 | `screenshot` | The screen or the window as a PNG, or into a file |

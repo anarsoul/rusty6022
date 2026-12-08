@@ -57,10 +57,13 @@ enum Value {
     /// flat in, as one or zero.
     Droop,
     BeyondFlat,
+    /// Of THD+N: the band it is of, from and to, in Hz.
+    BandLow,
+    BandHigh,
 }
 
 impl Value {
-    const COUNT: usize = Self::BeyondFlat as usize + 1;
+    const COUNT: usize = Self::BandHigh as usize + 1;
 
     /// A row of these; what is not among them there is none of.
     fn row(values: impl IntoIterator<Item = (Self, Option<f64>)>) -> Vec<Option<f64>> {
@@ -150,6 +153,29 @@ fn thd_told(values: &[Option<f64>]) -> String {
         );
     }
     told
+}
+
+/// The band THD+N of a row is of, from and to, in Hz.
+pub(super) fn thd_n_band(values: &[Option<f64>]) -> Option<(f64, f64)> {
+    Value::BandLow.of(values).zip(Value::BandHigh.of(values))
+}
+
+/// What the hover of THD+N tells: the band it is of.
+fn thd_n_told(values: &[Option<f64>], half_rate: f64) -> Option<String> {
+    let (low, high) = thd_n_band(values)?;
+    // Half the rate unless something ends it before.
+    let ends = if high >= half_rate * 0.999 {
+        ", half the sample rate"
+    } else {
+        ""
+    };
+    Some(format!(
+        "Of all from {} to {}{ends}: the noise there is more of the wider the band. \
+         Two of them compare only over the same band; audio analyzers have 20 Hz to \
+         20 kHz. A slower time base ends it lower.",
+        format_si(low, "Hz"),
+        format_si(high, "Hz"),
+    ))
 }
 
 /// In place of a measurement there is none of.
@@ -291,6 +317,15 @@ impl App {
                 ),
                 (Value::Droop, droop),
                 (Value::BeyondFlat, beyond),
+                // Of parts of the rate, in Hz.
+                (
+                    Value::BandLow,
+                    distortion.map(|distortion| distortion.band.0 / secs_per_sample),
+                ),
+                (
+                    Value::BandHigh,
+                    distortion.map(|distortion| distortion.band.1 / secs_per_sample),
+                ),
             ]));
             rows.push((trace.channel, values));
         }
@@ -501,6 +536,10 @@ impl App {
                             response.on_hover_text(needs);
                         } else if matches!(measure, Measure::Thd) {
                             response.on_hover_text(thd_told(values));
+                        } else if matches!(measure, Measure::ThdN)
+                            && let Some(told) = thd_n_told(values, 0.5 / secs_per_sample)
+                        {
+                            response.on_hover_text(told);
                         }
                     }
                 });

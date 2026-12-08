@@ -2230,3 +2230,47 @@ What a review of the commits found, before they are pushed:
       for `response`, `flat_up_to` and `Flat` as it is for the filter.
       It was so already, the review had it wrong: both now take it from
       `clamped`, and a test holds it.
+
+## The band of THD+N
+
+On the same sine of 1 kHz `THD+N` read 39 to 40 % at 1 ms a division,
+1 MS/s, and 0.4 to 0.6 % from 10 to 200 ms (above). Not distortion: at
+1 MS/s the noise of the stream of bits up to 500 kHz is in it. Each is
+right for the band it is of, and nothing tells which band that is.
+
+The measurement stays as it is. What it is of: the samples with their
+mean and the sine that fits them best taken off. The mean is all that is
+kept out at the low end, so the band begins where a period is as long as
+the samples, the rate by their number; nothing is kept out next to the
+fundamental but the sine itself; and it ends at half the rate.
+
+- `Distortion::band`: the two ends of it, as parts of the rate.
+- The hover of the cell of `THD+N` tells it, `Of all from 100.0 Hz to
+  500.0 kHz, half the sample rate`, and that two of them compare only
+  over the same band. The cell stays.
+- `get_measurements` has `thd_n_band_hz`, `[low, high]`, null where
+  there is no `thd_n`. The description of the tool tells of it, that
+  the figures compare only over the same band, and that audio analyzers
+  have 20 Hz to 20 kHz.
+- README, of the measurements: a sentence of it, and of the time base
+  for a figure of the audio band.
+
+A limit, as it is cheap: `THD+N up to` in the menu `Measure`, `Half the
+rate` as it comes, 20, 22 or 80 kHz, and `thd_n_limit_hz` of `set`. What
+is left of the samples, weighted, is filled up with zeros to a power of
+two and transformed, and the squares up to the limit are summed: a wall,
+nothing of what is above it. The hover and `thd_n_band_hz` have the limit
+then. A limit at half the rate or above is none. Kept in `gui.conf` as
+`thd_n_limit`. `THD` is not of it: its harmonics are counted as before.
+
+- [x] 1. `analysis`: `Distortion::band`. GUI: the hover. MCP:
+      `thd_n_band_hz` and the description. README, CHANGELOG.
+      Test, with the virtual device: a sine of 1 kHz with noise of so
+      many steps, without Hi-res, at two time bases; `THD+N` is the noise
+      there is in the band told.
+- [ ] 2. The limit: `analysis::distortion_within`, `ThdNLimit` in
+      `measure`, the menu, `gui.conf`, `set`. Tests: noise up to a part
+      of the rate is that part of it, a harmonic above the limit is not
+      in it; with the virtual device and Hi-res, at two time bases
+      `THD+N` up to 20 kHz is the same, and without the limit it is not.
+- [ ] 3. Tried through the MCP server with `--virtual`.
