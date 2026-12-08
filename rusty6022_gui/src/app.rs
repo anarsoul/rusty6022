@@ -2115,8 +2115,9 @@ impl App {
             if spectrum {
                 ui.checkbox(&mut self.prefs.cursors_time_on, name("Markers"))
                     .on_hover_text(
-                        "Two markers to drag along the spectrum. Each reads the frequency and \
-                         the level of the highest point within a few points of it: it holds \
+                        "Two markers to drag along the spectrum, on the highest peak and \
+                         twice its frequency until then. Each reads the frequency and the \
+                         level of the highest point within a few points of it: it holds \
                          onto a peak it is near.",
                     );
                 if self.prefs.cursors_time_on {

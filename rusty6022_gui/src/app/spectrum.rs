@@ -366,12 +366,15 @@ impl App {
             if let Some((frequency, level)) = highest {
                 mark = Some([x_of(frequency), y_of(level)]);
             }
-            graph = Some((axis, bottom));
+            // Markers not put anywhere are on the peak and on twice its
+            // frequency, where its second harmonic is.
+            let unplaced = match highest {
+                Some((frequency, _)) => [frequency, (2.0 * frequency).min(span)],
+                None => [span / 4.0, span / 2.0],
+            };
+            graph = Some((axis, bottom, unplaced));
             if self.prefs.cursors_time_on {
-                let places = self
-                    .prefs
-                    .spectrum_markers
-                    .unwrap_or([span / 4.0, span / 2.0]);
+                let places = self.prefs.spectrum_markers.unwrap_or(unplaced);
                 // A marker holds onto the highest level within a few
                 // points of it, of those that are drawn there: by the
                 // logarithm they are closer the higher the frequency.
@@ -491,7 +494,7 @@ impl App {
             self.spectrum.marks.markers = [None, None];
         }
         self.spectrum.marks.levels = cursors_level.and_then(|_| {
-            let (_, bottom) = graph?;
+            let (_, bottom, _) = graph?;
             Some(self.prefs.spectrum_levels.unwrap_or([
                 bottom + (V_DIVS - 2.0) * db_per_div,
                 bottom + (V_DIVS - 5.0) * db_per_div,
@@ -499,13 +502,9 @@ impl App {
         });
         // Dragged: put where they were dragged to, and the other where it
         // is shown.
-        if let Some((axis, bottom)) = graph {
+        if let Some((axis, bottom, unplaced)) = graph {
             if let Some((idx, div)) = action.marker {
-                let span = axis.span;
-                let mut places = self
-                    .prefs
-                    .spectrum_markers
-                    .unwrap_or([span / 4.0, span / 2.0]);
+                let mut places = self.prefs.spectrum_markers.unwrap_or(unplaced);
                 places[idx] = axis.hz_of(div);
                 self.prefs.spectrum_markers = Some(places);
             }
@@ -679,7 +678,7 @@ impl App {
     }
 
     /// What the markers of the spectrum read, and how far apart they are.
-    pub(super) fn marker_readout(&self, ui: &mut egui::Ui) {
+    pub(super) fn marker_readout(&mut self, ui: &mut egui::Ui) {
         let marks = &self.spectrum.marks;
         let unit = marks.unit;
         for (idx, reading) in marks.markers.iter().enumerate() {
@@ -697,6 +696,24 @@ impl App {
             ui.label(format!("Δf {}", format_si(f2 - f1, "Hz")));
             ui.separator();
             ui.label(format!("ΔL {:.1} dB", l2 - l1));
+            ui.separator();
+        }
+        if ui
+            .add_enabled(
+                self.prefs.spectrum_markers.is_some(),
+                egui::Button::new("To peak"),
+            )
+            .on_hover_text(
+                "Puts M1 on the highest peak and M2 on twice its frequency, its second \
+                 harmonic. They stay with them until one is dragged.",
+            )
+            .on_disabled_hover_text(
+                "M1 is on the highest peak and M2 on twice its frequency, and they stay \
+                 with them until one is dragged.",
+            )
+            .clicked()
+        {
+            self.prefs.spectrum_markers = None;
         }
     }
 }

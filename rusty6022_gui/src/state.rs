@@ -93,8 +93,9 @@ pub struct State {
     pub spectrum_window: Window,
     pub spectrum_db_per_div: f32,
     pub spectrum_ref: Option<f32>,
-    /// The markers of the spectrum, in Hz, and its cursors of levels, in
-    /// its unit, once they were put somewhere.
+    /// The markers of the spectrum, in Hz, once they were put somewhere:
+    /// on the highest peak and twice its frequency before. Its cursors of
+    /// levels, in its unit, once they were.
     pub spectrum_markers: Option<[f64; 2]>,
     pub spectrum_levels: Option<[f32; 2]>,
     /// The MCP server, for other programs to control this one.
@@ -431,7 +432,9 @@ impl State {
                     }
                 }
                 "spectrum_markers" => {
-                    if let Some([a, b]) =
+                    if value == "peak" {
+                        self.spectrum_markers = None;
+                    } else if let Some([a, b]) =
                         pair(value).filter(|pair| pair.iter().all(|hz| *hz >= 0.0))
                     {
                         self.spectrum_markers = Some([a as f64, b as f64]);
@@ -496,8 +499,9 @@ impl State {
             Some(top) => text += &format!("spectrum_top={top}\n"),
             None => text += "spectrum_top=auto\n",
         }
-        if let Some([a, b]) = self.spectrum_markers {
-            text += &format!("spectrum_markers={} {}\n", a as f32, b as f32);
+        match self.spectrum_markers {
+            Some([a, b]) => text += &format!("spectrum_markers={} {}\n", a as f32, b as f32),
+            None => text += "spectrum_markers=peak\n",
         }
         if let Some([a, b]) = self.spectrum_levels {
             text += &format!("spectrum_levels={a} {b}\n");
@@ -901,5 +905,16 @@ mod tests {
              spectrum_markers=-5 7\nspectrum_levels=1 inf\n",
         );
         assert_eq!(state, State::default());
+    }
+
+    #[test]
+    fn markers_on_the_peak() {
+        // Put somewhere, and back on the peak: a preset can say either.
+        let mut state = State::from_text("spectrum_markers=1000 2000\n");
+        assert_eq!(state.spectrum_markers, Some([1000.0, 2000.0]));
+        assert!(state.to_text().contains("spectrum_markers=1000 2000\n"));
+        state.take_text("spectrum_markers=peak\n", |_| true);
+        assert_eq!(state.spectrum_markers, None);
+        assert!(state.to_text().contains("spectrum_markers=peak\n"));
     }
 }

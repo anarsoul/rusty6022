@@ -122,6 +122,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is and what to choose, where it was half a screen for `Acquire`, `ADC`
   and `Calibrate zero`: the rest is in README. `Acquire` tells each of
   its three where it is chosen.
+- The markers of the spectrum are on the highest peak and on twice its
+  frequency, and stay with them, until one is dragged: before, they
+  started at a quarter and at half of the span, where nothing is. `To
+  peak` puts them back.
 - The zoom goes down to the time base that leaves it 50 samples of the
   screen, not further: beyond that it showed three samples and the curve
   between them.

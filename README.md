@@ -482,10 +482,14 @@ A second row below the spectrum has its window and its levels:
 With the spectrum the rows of the cursors are its own. `Markers` puts two
 markers on it to drag along the frequencies. Each reads the frequency and
 the level of the highest point within a few points of it, set right as the
-peak is: it holds onto a peak it is put near. Below is how far apart they
-are, in Hz and in dB. They change three times a second, as the peak does,
-and stay at their frequency when the span changes; one beyond it is at its
-end. `Level cursors` are two levels to drag, in the unit of the spectrum.
+peak is: it holds onto a peak it is put near. Next to them is how far
+apart they are, in Hz and in dB. Until one is dragged, `M1` is on the
+highest peak and `M2` on twice its frequency, and they stay with them from
+capture to capture: `ΔL` is then the second harmonic against the
+fundamental. `To peak` puts them back there. They change three times a
+second, as the peak does, and once dragged stay at their frequency when
+the span changes; one beyond it is at its end. `Level cursors` are two
+levels to drag, in the unit of the spectrum.
 
 `Math`, in the panel after the channels, adds a trace of both channels, in
 volts: their sum, their difference or their product. It needs both
