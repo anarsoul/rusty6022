@@ -1397,6 +1397,7 @@ impl App {
                         retained_alone: self.prefs.retain_graded,
                         histogram: self.gathers().then_some(&self.histogram),
                         histogram_log: self.prefs.histogram_log,
+                        stale: !self.connected(),
                         caption: &caption,
                         state,
                         state_color,
@@ -1819,6 +1820,7 @@ impl App {
             retained_alone: false,
             histogram: None,
             histogram_log: false,
+            stale: !self.connected(),
             caption: &caption,
             state: "",
             state_color: IDLE_COLOR,
@@ -1836,6 +1838,16 @@ impl App {
         Volts {
             offset_div: settings.offset_div,
             per_div: settings.volts_per_div(),
+        }
+    }
+
+    /// The colour of a trace as it is drawn: dim with no device, which
+    /// the capture on the screen is then not of any more.
+    fn live(&self, color: Color32) -> Color32 {
+        if self.connected() {
+            color
+        } else {
+            screen::stale(color)
         }
     }
 
@@ -1973,7 +1985,7 @@ impl App {
                     (&x.divs, &y.divs)
                 };
             lines.push(GraphLine {
-                color: CHANNEL_COLORS[1],
+                color: self.live(CHANNEL_COLORS[1]),
                 points: x
                     .iter()
                     .zip(y)

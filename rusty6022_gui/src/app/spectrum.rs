@@ -332,7 +332,7 @@ impl App {
             // its edge.
             let shown = ((span / spectrum.step).ceil() as usize + 1).min(spectrum.db.len());
             lines.push(GraphLine {
-                color: screen::color_of(trace.channel),
+                color: self.live(screen::color_of(trace.channel)),
                 points: spectrum.db[..shown]
                     .iter()
                     .enumerate()

@@ -373,6 +373,8 @@ pub struct ScreenInfo<'a> {
     /// the screen; by the logarithm of that with `histogram_log`.
     pub histogram: Option<&'a Histogram>,
     pub histogram_log: bool,
+    /// The traces are of no device any more: drawn dim.
+    pub stale: bool,
     /// Text in the top left corner.
     pub caption: &'a str,
     /// Text in the top right corner.
@@ -415,8 +417,9 @@ const MARKER_ROOM: f32 = 20.0;
 
 /// The bars of the histogram, from the left edge of its strip, at the
 /// levels of the screen: the longest of all as wide as the strip. On a
-/// background of their own, nothing under them.
-fn draw_histogram(painter: &Painter, strip: Rect, histogram: &Histogram, log: bool) {
+/// background of their own, nothing under them. Dim as the traces are
+/// if they are `stale`.
+fn draw_histogram(painter: &Painter, strip: Rect, histogram: &Histogram, log: bool, stale: bool) {
     painter.rect_filled(strip, 0.0, HISTOGRAM_BACKGROUND);
     let div_h = strip.height() / V_DIVS;
     let y_of = |div: f32| strip.center().y - div * div_h;
@@ -437,7 +440,7 @@ fn draw_histogram(painter: &Painter, strip: Rect, histogram: &Histogram, log: bo
     // Opaque enough to read, and two channels show through each other.
     let alpha = if bars.len() > 1 { 0.75 } else { 1.0 };
     for (channel, bars) in &bars {
-        let color = color_of(*channel).gamma_multiply(alpha);
+        let color = color_of(*channel).gamma_multiply(if stale { STALE * alpha } else { alpha });
         for bar in bars {
             let length = histogram::length(bar, longest, log) * strip.width();
             if length <= 0.0 {
@@ -509,6 +512,16 @@ fn handle(
 fn snap(div: f32, limit: f32) -> f32 {
     ((div * UNITS_PER_DIV).round() / UNITS_PER_DIV).clamp(-limit, limit)
 }
+
+/// The colour of a trace that is of no device any more: the capture
+/// stays on the screen when the device is gone, and is not to look as
+/// if it still came in.
+pub fn stale(color: Color32) -> Color32 {
+    color.gamma_multiply(STALE)
+}
+
+/// How much of its colour a trace of no device keeps.
+const STALE: f32 = 0.4;
 
 pub fn color_of(channel: usize) -> Color32 {
     if channel == MATH_CHANNEL {
@@ -803,12 +816,13 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
     // Traces, clipped to the graticule: those of the captures before under
     // the one of the last.
     let trace_painter = painter.with_clip_rect(rect);
+    let shade = |color: Color32| if info.stale { stale(color) } else { color };
     if let Some(retained) = info.retained {
         trace_painter.image(
             retained,
             rect,
             Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            Color32::WHITE,
+            shade(Color32::WHITE),
         );
     }
     let last = info.retained.is_none() || !info.retained_alone;
@@ -816,7 +830,7 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
         if trace.divs.len() < 2 {
             continue;
         }
-        let color = color_of(trace.channel);
+        let color = shade(color_of(trace.channel));
         let on_screen = |[x, y]: [f32; 2]| pos2(rect.left() + x * div_w, y_of(y));
         // The band of Peak detect, behind the trace. A line down every
         // pixel across, from the most to the least of all that is in it
@@ -860,7 +874,7 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
     // colour at that edge: it is cut there, and nothing else tells. Of
     // the retained ones too, which are of the same scale.
     for trace in info.traces.iter().chain(info.math) {
-        let color = color_of(trace.channel);
+        let color = shade(color_of(trace.channel));
         let runs = beyond(trace, h_divs as f32);
         for (places, edge, out) in [(&runs[0], rect.top(), -1.0), (&runs[1], rect.bottom(), 1.0)] {
             let mut last = f32::NEG_INFINITY;
@@ -889,7 +903,7 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
             pos2(marker_right, rect.top()),
             pos2(marker_right + HISTOGRAM_WIDTH, rect.bottom()),
         );
-        draw_histogram(&painter, strip, histogram, info.histogram_log);
+        draw_histogram(&painter, strip, histogram, info.histogram_log, info.stale);
     }
 
     // Cursors: over the traces, and they can be taken anywhere along them.

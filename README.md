@@ -88,7 +88,9 @@ The options, such as `--version`, are of the program in it:
 `Connect` opens the first device found and uploads the firmware, which takes
 a second or two; the images are part of the program, see
 [the licence](#licence). The calibration in the EEPROM of the device is read
-and used; nothing is ever written to it.
+and used; nothing is ever written to it. With no device, after
+`Disconnect` or when it is gone, the last capture stays on the screen, its
+traces dim: it is not of anything that still comes in.
 
     rusty6022 --connect     connect at the start
     rusty6022 --run         connect, and capture

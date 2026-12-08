@@ -131,6 +131,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   frequency, and stay with them, until one is dragged: before, they
   started at a quarter and at half of the span, where nothing is. `To
   peak` puts them back.
+- With no device the traces of the last capture are dim: before, they
+  looked as they do while it comes in, next to a grey `OFFLINE`.
 - The zoom goes down to the time base that leaves it 50 samples of the
   screen, not further: beyond that it showed three samples and the curve
   between them.
