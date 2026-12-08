@@ -22,7 +22,7 @@ use self::spectrum::{
     SPECTRUM_CAPTURES, SPECTRUM_POINTS_HINT, SpectrumState, spectrum_captures_label,
 };
 use self::wheel::{Turned, Wheel, stepped};
-use crate::analysis::{self, Math, MathOp, SPECTRUM_POINTS, Volts};
+use crate::analysis::{self, Math, SPECTRUM_POINTS, Volts};
 use crate::device::{self, Acquire, AcquireMode, Command, Connected, DeviceHandle, Event, Frame};
 use crate::export::{self, Saved};
 use crate::format::{format_math, format_scale, format_si, format_volts};
@@ -789,6 +789,14 @@ impl App {
             });
 
             ui.separator();
+            ui.selectable_value(&mut self.prefs.view, View::Time, "Time")
+                .on_hover_text("Volts over time.");
+            ui.selectable_value(&mut self.prefs.view, View::Xy, "XY")
+                .on_hover_text("Channel 2 over channel 1.");
+            ui.selectable_value(&mut self.prefs.view, View::Spectrum, "Spectrum")
+                .on_hover_text("The levels of the frequencies in the capture.");
+
+            ui.separator();
             ui.add_enabled_ui(!self.auto.running(), |ui| self.presets_menu(ui));
 
             if self.mode == AcquireMode::Run {
@@ -982,6 +990,9 @@ impl App {
             if self.prefs.histogram_on {
                 self.prefs.view = View::Time;
             }
+        }
+        if pressed(plain, egui::Key::M) {
+            self.prefs.measures_on = !self.prefs.measures_on;
         }
         if pressed(plain, egui::Key::Z) {
             self.prefs.zoom_on = !self.prefs.zoom_on;
@@ -1314,11 +1325,17 @@ impl App {
         if let Some(math) = &math {
             caption += &format!("    M {}/div", format_math(math.per_div, math.unit));
         }
-        // The measurements, the two rows of cursors and the row of the
-        // views.
+        // The measurements, the row of what is shown and how, and those
+        // of the cursors, which XY has none of; the spectrum has a row of
+        // its own besides.
         let table = self.readout_table(ui, math.as_ref(), ui.available_width());
-        // The spectrum has a second row of its own.
-        let lines = self.readout_lines(&table) + 3 + (self.prefs.view == View::Spectrum) as usize;
+        let rows = match self.prefs.view {
+            View::Time => 3,
+            View::Xy => 1,
+            View::Spectrum => 4,
+        };
+        // What the histogram found has one too.
+        let lines = self.readout_lines(&table) + rows + self.gathers() as usize;
         let readout_height = 24.0 * lines as f32;
         let mut size = ui.available_size();
         size.y = (size.y - readout_height).max(100.0);
@@ -1394,8 +1411,17 @@ impl App {
 
         self.measure(ui.ctx(), math.as_ref());
         self.readout(ui, math.as_ref(), &table);
-        self.cursor_readout(ui);
-        self.analysis_row(ui, math.as_ref());
+        self.shown_row(ui);
+        if self.gathers() {
+            ui.horizontal(|ui| {
+                for (color, text) in self.histogram_label(math.as_ref()) {
+                    ui.colored_label(color, text);
+                }
+            });
+        }
+        if self.prefs.view != View::Xy {
+            self.cursor_readout(ui);
+        }
         if self.prefs.view == View::Spectrum {
             self.spectrum_row(ui);
         }
@@ -1953,106 +1979,151 @@ impl App {
         );
     }
 
-    /// What is shown of the capture, and what is computed from it.
-    fn analysis_row(&mut self, ui: &mut egui::Ui, math: Option<&Math>) {
+    /// What is shown of the capture and how: the measurements, and what
+    /// is of the drawing, or in the spectrum what it is computed of.
+    fn shown_row(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label("View");
-            ui.selectable_value(&mut self.prefs.view, View::Time, "Time");
-            ui.selectable_value(&mut self.prefs.view, View::Xy, "XY")
-                .on_hover_text("Channel 2 over channel 1.");
-            ui.selectable_value(&mut self.prefs.view, View::Spectrum, "Spectrum")
-                .on_hover_text("The levels of the frequencies in the capture.");
-
-            // The math trace needs both channels: what it is set to is kept
-            // for when they are on.
-            let both = self.prefs.settings.enabled_channels().len() == NUM_CHANNELS;
-            if both {
-                ui.separator();
-                ui.label(RichText::new("Math").color(screen::MATH_COLOR));
-                egui::ComboBox::from_id_salt("math")
-                    .selected_text(self.prefs.settings.math.label())
-                    .show_ui(ui, |ui| {
-                        for op in MathOp::ALL {
-                            ui.selectable_value(&mut self.prefs.settings.math, op, op.label());
-                        }
-                    })
-                    .response
-                    .on_hover_text(
-                        "A trace computed from both channels, in volts. It is drawn around \
-                         the centre of the screen.",
-                    );
-            }
+            ui.checkbox(&mut self.prefs.measures_on, "")
+                .on_hover_text("Shows the measurements, or leaves their room to the screen. M");
+            self.measure_menu(ui);
+            ui.separator();
 
             if self.prefs.view == View::Spectrum {
-                // Of what there is. With one choice the caption of the graph
-                // tells what it is of.
-                let mut of: Vec<(usize, String)> = self
-                    .prefs
-                    .settings
-                    .enabled_channels()
-                    .into_iter()
-                    .map(|channel| (channel, format!("CH{channel}")))
-                    .collect();
-                if self.prefs.settings.math_shown() {
-                    of.push((MATH_CHANNEL, "Math".to_owned()));
-                }
-                if of.len() > 1 {
-                    ui.separator();
-                    ui.label("Of");
-                    for (channel, name) in of {
-                        ui.selectable_value(&mut self.spectrum.channel, channel, name);
-                    }
-                }
-                ui.separator();
-                ui.label("Points").on_hover_text(SPECTRUM_POINTS_HINT);
-                egui::ComboBox::from_id_salt("spectrum_points")
-                    .width(56.0)
-                    .selected_text(self.prefs.spectrum_points.to_string())
-                    .show_ui(ui, |ui| {
-                        for points in SPECTRUM_POINTS {
-                            ui.selectable_value(
-                                &mut self.prefs.spectrum_points,
-                                points,
-                                points.to_string(),
-                            );
-                        }
-                    })
-                    .response
-                    .on_hover_text(SPECTRUM_POINTS_HINT);
-                self.span_choice(ui);
-                ui.label("Average");
-                egui::ComboBox::from_id_salt("spectrum_captures")
-                    .selected_text(spectrum_captures_label(self.spectrum.captures))
-                    .show_ui(ui, |ui| {
-                        for captures in SPECTRUM_CAPTURES {
-                            ui.selectable_value(
-                                &mut self.spectrum.captures,
-                                captures,
-                                spectrum_captures_label(captures),
-                            );
-                        }
-                    })
-                    .response
-                    .on_hover_text(
-                        "Shows the mean of the spectra of the last captures. What is in one \
-                         capture and not in the next evens out: noise, and the harmonics an \
-                         edge makes that falls between two samples.",
-                    );
+                self.spectrum_choices(ui);
+                return;
             }
 
-            // Only the time view has a histogram, and room for it here.
-            if self.gathers() {
-                let lines = self.histogram_label(math);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    for (color, text) in lines.into_iter().rev() {
-                        ui.colored_label(color, text);
+            ui.checkbox(&mut self.prefs.smooth, "Smooth").on_hover_text(
+                "At the fastest time bases the samples are far apart. This draws the \
+                 curve sin(x)/x interpolation puts through them, not straight lines.",
+            );
+            if self.prefs.view != View::Time {
+                return;
+            }
+            ui.separator();
+            ui.label("Retain");
+            egui::ComboBox::from_id_salt("retain")
+                .selected_text(self.prefs.retain.label())
+                .width(48.0)
+                .show_ui(ui, |ui| {
+                    for retain in Retain::ALL {
+                        ui.selectable_value(&mut self.prefs.retain, retain, retain.label());
                     }
-                });
+                })
+                .response
+                .on_hover_text(
+                    "Keeps the traces of the captures before on the screen, for this long \
+                     or for good: brighter where they pass often. It shows an eye, and \
+                     what happens once in many captures. A change of the settings starts \
+                     it anew.",
+                );
+            if self.prefs.retain != Retain::Off
+                && ui
+                    .checkbox(&mut self.prefs.retain_graded, "Graded")
+                    .on_hover_text(
+                        "Shows the retained traces in colours for how often they pass \
+                         a place, violet where one did to red where most do, in \
+                         place of the colours of the channels: which widths of a \
+                         pulse are the usual ones and which the rare, how far an \
+                         edge moves and where it mostly is.",
+                    )
+                    .changed()
+            {
+                self.retained_changed = true;
+            }
+            ui.separator();
+            ui.checkbox(&mut self.prefs.histogram_on, "Histogram")
+                .on_hover_text(
+                    "How often each trace is at each level, as bars over the last \
+                     division, gathered over the captures until Clear or a change of \
+                     the settings: which levels a signal has, and where between them \
+                     the trigger is to be. Of what is between the time cursors if \
+                     they are on. With the mean and the standard deviation. (H)",
+                );
+            if self.prefs.histogram_on {
+                ui.checkbox(&mut self.prefs.histogram_log, "Log")
+                    .on_hover_text(
+                        "Bars by the logarithm of how often, five decades of it: the \
+                         rare levels next to the common ones.",
+                    );
+            }
+            let clears = self.prefs.retain != Retain::Off || self.gathers();
+            if clears {
+                ui.separator();
+                if ui
+                    .button("Clear")
+                    .on_hover_text(
+                        "Starts the retained traces and the histogram anew, of the \
+                         captures from now on.",
+                    )
+                    .clicked()
+                {
+                    self.clear_retained();
+                    self.histogram.clear();
+                }
             }
         });
     }
 
-    /// The cursors: whether they are shown and what they read.
+    /// What the spectrum is of and how it is computed.
+    fn spectrum_choices(&mut self, ui: &mut egui::Ui) {
+        // Of what there is. With one choice the caption of the graph
+        // tells what it is of.
+        let mut of: Vec<(usize, String)> = self
+            .prefs
+            .settings
+            .enabled_channels()
+            .into_iter()
+            .map(|channel| (channel, format!("CH{channel}")))
+            .collect();
+        if self.prefs.settings.math_shown() {
+            of.push((MATH_CHANNEL, "Math".to_owned()));
+        }
+        if of.len() > 1 {
+            ui.label("Of");
+            for (channel, name) in of {
+                ui.selectable_value(&mut self.spectrum.channel, channel, name);
+            }
+            ui.separator();
+        }
+        ui.label("Points").on_hover_text(SPECTRUM_POINTS_HINT);
+        egui::ComboBox::from_id_salt("spectrum_points")
+            .width(56.0)
+            .selected_text(self.prefs.spectrum_points.to_string())
+            .show_ui(ui, |ui| {
+                for points in SPECTRUM_POINTS {
+                    ui.selectable_value(
+                        &mut self.prefs.spectrum_points,
+                        points,
+                        points.to_string(),
+                    );
+                }
+            })
+            .response
+            .on_hover_text(SPECTRUM_POINTS_HINT);
+        self.span_choice(ui);
+        ui.label("Average");
+        egui::ComboBox::from_id_salt("spectrum_captures")
+            .selected_text(spectrum_captures_label(self.spectrum.captures))
+            .show_ui(ui, |ui| {
+                for captures in SPECTRUM_CAPTURES {
+                    ui.selectable_value(
+                        &mut self.spectrum.captures,
+                        captures,
+                        spectrum_captures_label(captures),
+                    );
+                }
+            })
+            .response
+            .on_hover_text(
+                "Shows the mean of the spectra of the last captures. What is in one \
+                 capture and not in the next evens out: noise, and the harmonics an \
+                 edge makes that falls between two samples.",
+            );
+    }
+
+    /// The cursors, a row for each: whether they are shown and what they
+    /// read. Of the time view and the spectrum.
     fn cursor_readout(&mut self, ui: &mut egui::Ui) {
         let name = |text: &str| RichText::new(text).color(screen::CURSOR_COLOR);
 
@@ -2092,66 +2163,6 @@ impl App {
                     ui.label(format!("1/Δt {}", format_si(1.0 / delta.abs(), "Hz")));
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.checkbox(&mut self.prefs.smooth, "Smooth").on_hover_text(
-                    "At the fastest time bases the samples are far apart. This draws the \
-                     curve sin(x)/x interpolation puts through them, not straight lines.",
-                );
-                if self.prefs.view == View::Time {
-                    ui.separator();
-                    ui.checkbox(&mut self.prefs.histogram_on, "Histogram")
-                        .on_hover_text(
-                            "How often each trace is at each level, as bars over the last \
-                             division, gathered over the captures until Clear or a change of \
-                             the settings: which levels a signal has, and where between them \
-                             the trigger is to be. Of what is between the time cursors if \
-                             they are on. With the mean and the standard deviation. (H)",
-                        );
-                    if self.prefs.histogram_on {
-                        ui.checkbox(&mut self.prefs.histogram_log, "Log")
-                            .on_hover_text(
-                                "Bars by the logarithm of how often, five decades of it: the \
-                             rare levels next to the common ones.",
-                            );
-                    }
-                }
-                ui.separator();
-                let clears = self.prefs.retain != Retain::Off || self.gathers();
-                if clears && ui.button("Clear").clicked() {
-                    self.clear_retained();
-                    self.histogram.clear();
-                }
-                if self.prefs.retain != Retain::Off
-                    && ui
-                        .checkbox(&mut self.prefs.retain_graded, "Graded")
-                        .on_hover_text(
-                            "Shows the retained traces in colours for how often they pass \
-                             a place, violet where one did to red where most do, in \
-                             place of the colours of the channels: which widths of a \
-                             pulse are the usual ones and which the rare, how far an \
-                             edge moves and where it mostly is.",
-                        )
-                        .changed()
-                {
-                    self.retained_changed = true;
-                }
-                egui::ComboBox::from_id_salt("retain")
-                    .selected_text(self.prefs.retain.label())
-                    .width(48.0)
-                    .show_ui(ui, |ui| {
-                        for retain in Retain::ALL {
-                            ui.selectable_value(&mut self.prefs.retain, retain, retain.label());
-                        }
-                    })
-                    .response
-                    .on_hover_text(
-                        "Keeps the traces of the captures before on the screen, for this long \
-                         or for good: brighter where they pass often. It shows an eye, and \
-                         what happens once in many captures. A change of the settings starts \
-                         it anew.",
-                    );
-                ui.label("Retain");
-            });
         });
 
         ui.horizontal(|ui| {
@@ -2194,9 +2205,6 @@ impl App {
                     ui.add_space(12.0);
                 }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                self.measure_menu(ui);
-            });
         });
     }
 }
@@ -2279,7 +2287,7 @@ impl eframe::App for App {
 // ------------------------------------------------------------------ helpers
 
 /// The keys, as the window of `?` tells them: README has the same.
-const KEYS: [(&str, &str); 12] = [
+const KEYS: [(&str, &str); 13] = [
     ("Space", "Run or Stop"),
     ("S", "Single"),
     ("A", "Auto"),
@@ -2292,6 +2300,7 @@ const KEYS: [(&str, &str); 12] = [
     ("T", "Trigger level at half of the signal"),
     ("Z", "Zoom on or off"),
     ("H", "Histogram on or off"),
+    ("M", "Measurements shown or folded"),
     ("Ctrl+S", "Save as CSV"),
     ("Ctrl+P", "Save as PNG"),
     ("? F1", "This window"),

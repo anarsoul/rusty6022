@@ -59,6 +59,8 @@ pub struct State {
     /// What the rows of the traces show, in the order of `Measure::ALL`,
     /// and what a level in decibels is of.
     pub measures: Vec<Measure>,
+    /// Whether they are shown: folded, they leave their room to the screen.
+    pub measures_on: bool,
     pub db_unit: DbUnit,
     /// Up to where THD+N is of the samples.
     pub thd_n_limit: ThdNLimit,
@@ -111,6 +113,7 @@ impl Default for State {
             cursors_level_on: false,
             cursors_level: [-1.0, 1.0],
             measures: Measure::DEFAULT.to_vec(),
+            measures_on: true,
             db_unit: DbUnit::default(),
             thd_n_limit: ThdNLimit::default(),
             zoom_on: false,
@@ -343,6 +346,7 @@ impl State {
                 "cursors_time" => self.cursors_time = pair(value).unwrap_or(self.cursors_time),
                 "cursors_level_on" => self.cursors_level_on = value == "true",
                 "cursors_level" => self.cursors_level = pair(value).unwrap_or(self.cursors_level),
+                "measures_on" => self.measures_on = value != "false",
                 // None is a choice too. What is not known is left out.
                 "measures" => {
                     let named: Vec<Measure> =
@@ -457,6 +461,7 @@ impl State {
         );
         let measures: Vec<&str> = self.measures.iter().map(|measure| measure.name()).collect();
         text += &format!("measures={}\n", measures.join(","));
+        text += &format!("measures_on={}\n", self.measures_on);
         text += &format!("db_unit={}\n", self.db_unit.label());
         text += &format!("thd_n_limit={}\n", self.thd_n_limit.name());
         text += &format!("zoom_on={}\n", self.zoom_on);
@@ -746,6 +751,7 @@ mod tests {
             cursors_level_on: false,
             cursors_level: [0.04, 2.0],
             measures: vec![Measure::Vpp, Measure::Level, Measure::Rise, Measure::ThdN],
+            measures_on: false,
             db_unit: DbUnit::Dbm,
             thd_n_limit: ThdNLimit::Khz22,
             zoom_on: true,
@@ -817,6 +823,7 @@ mod tests {
         let mut kept = State {
             window: Some([1300.0, 800.0]),
             view: View::Spectrum,
+            measures_on: false,
             mcp: true,
             ..State::default()
         };

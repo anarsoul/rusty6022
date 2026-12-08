@@ -442,6 +442,9 @@ impl App {
 
     /// How many lines the measurements take.
     pub(super) fn readout_lines(&self, table: &ReadoutTable) -> usize {
+        if !self.prefs.measures_on {
+            return 0;
+        }
         if self.traces.is_empty() || table.blocks.is_empty() {
             return 1;
         }
@@ -472,6 +475,9 @@ impl App {
     /// The measurements as `measure` has them shown: a table with a column
     /// for each, a row for each trace.
     pub(super) fn readout(&self, ui: &mut egui::Ui, math: Option<&Math>, table: &ReadoutTable) {
+        if !self.prefs.measures_on {
+            return;
+        }
         if self.traces.is_empty() {
             ui.weak("No data captured yet.");
             return;
@@ -716,7 +722,7 @@ impl App {
             }
         })
         .response
-        .on_hover_text("What the rows of the channels show.");
+        .on_hover_text("What is measured of each trace.");
     }
 }
 

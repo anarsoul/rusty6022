@@ -5,6 +5,7 @@ use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::{CAL_FREQUENCIES, fastest_rate};
 
 use super::{App, ERROR_COLOR, Link, VERSION, grid, info, section, stepper};
+use crate::analysis::MathOp;
 use crate::format::{format_cal_frequency, format_math, format_scale, format_si, parse_volts};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
 use crate::screen::{self, CHANNEL_COLORS, MATH_CHANNEL};
@@ -83,9 +84,9 @@ impl App {
             for idx in 0..NUM_CHANNELS {
                 self.channel_controls(ui, idx);
             }
+            self.math_controls(ui);
             self.horizontal_controls(ui);
             self.trigger_controls(ui);
-            self.test_signal_controls(ui);
             if self.virtual_connected() {
                 self.signal_controls(ui);
             }
@@ -93,23 +94,35 @@ impl App {
         });
     }
 
-    /// The square on the calibration output of the device.
-    fn test_signal_controls(&mut self, ui: &mut egui::Ui) {
+    /// The math trace, which is of both channels.
+    fn math_controls(&mut self, ui: &mut egui::Ui) {
         let settings = &mut self.prefs.settings;
-        section(ui, "Test signal", None, true, |ui| {
-            grid(ui, "test_signal", |ui| {
-                ui.label("Frequency").on_hover_text(
-                    "Of the square on the calibration output of the device, of about 2 V.",
-                );
-                stepper(
-                    ui,
-                    "cal_frequency",
-                    &mut settings.cal_frequency,
-                    CAL_FREQUENCIES.into_iter(),
-                    |hz| format_cal_frequency(*hz),
-                );
-                ui.end_row();
-            });
+        // What it is set to is kept for when both are on.
+        let both = settings.enabled_channels().len() == NUM_CHANNELS;
+        section(ui, "Math", Some(screen::MATH_COLOR), true, |ui| {
+            ui.add_enabled_ui(both, |ui| {
+                grid(ui, "math", |ui| {
+                    ui.label("Trace");
+                    egui::ComboBox::from_id_salt("math")
+                        .selected_text(settings.math.label())
+                        .show_ui(ui, |ui| {
+                            for op in MathOp::ALL {
+                                ui.selectable_value(&mut settings.math, op, op.label());
+                            }
+                        })
+                        .response
+                        .on_hover_text(
+                            "A trace computed from both channels, in volts. It is drawn \
+                             around the centre of the screen.",
+                        );
+                    ui.end_row();
+                });
+            })
+            .response
+            .on_disabled_hover_text("The math trace is of both channels: enable them.");
+            if !both && settings.math != MathOp::Off {
+                ui.weak("Not shown: it needs both channels.");
+            }
         });
     }
 
@@ -207,11 +220,23 @@ impl App {
             _ => None,
         };
         let (mut calibrate, mut forget) = (false, false);
-        section(ui, "Device", None, false, |ui| {
+        section(ui, "Device", None, true, |ui| {
             ui.label(format!("Rusty6022 {VERSION}"));
             if let Some(connected) = connected {
                 ui.label(format!("{}, {}", connected.name, connected.details()));
             }
+            ui.horizontal(|ui| {
+                let hint = "The frequency of the square on the calibration output of the \
+                     device, of about 2 V.";
+                ui.label("Test signal").on_hover_text(hint);
+                stepper(
+                    ui,
+                    "cal_frequency",
+                    &mut settings.cal_frequency,
+                    CAL_FREQUENCIES.into_iter(),
+                    |hz| format_cal_frequency(*hz),
+                );
+            });
             if ui
                 .button("Copy info")
                 .on_hover_text(
@@ -310,7 +335,11 @@ impl App {
             true,
             |ui| {
                 ui.checkbox(&mut channel.enabled, "Enabled");
-                ui.add_enabled_ui(channel.enabled, |ui| {
+                // One that is off leaves its room to the rest.
+                if !channel.enabled {
+                    return;
+                }
+                ui.scope(|ui| {
                     grid(ui, ("channel", idx), |ui| {
                         ui.label("Scale");
                         stepper(

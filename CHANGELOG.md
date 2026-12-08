@@ -31,6 +31,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `Presets` in the toolbar: the settings, and how a capture is shown, kept
   under a name and set again with it; files in `rusty6022/presets` of the
   configuration folder, and `preset` of the MCP server.
+- The measurements fold away, with the box before `Measure` and the key
+  `M`, and leave their room to the screen.
 - Measurements `THD` and `THD+N` of a sine, as a percent and in dB.
 - `Virtual` and `--virtual`: a device made in the program, of a sine, a
   square, the calibration output or a recorded PDM, chosen under `Signal`.
@@ -103,6 +105,15 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the math trace then: all but the times of the period. `Vpp` is told as
   `>` what is left of it.
 
+- `Time`, `XY` and `Spectrum` are in the toolbar, where they were below
+  the screen after `View`. Below the screen `Measure`, `Smooth`, `Retain`,
+  `Histogram` with its `Log`, and `Clear` are one row, the cursors the
+  rows below it, and what the histogram found a row of its own. `XY` has
+  no rows of cursors.
+- `Math` is a section of the panel after the channels, and is there, and
+  says why it is not shown, with a channel off. `Test signal` is a line of
+  `Device`, which is open as it comes. A channel that is off shows
+  `Enabled` alone.
 - The zoom goes down to the time base that leaves it 50 samples of the
   screen, not further: beyond that it showed three samples and the curve
   between them.

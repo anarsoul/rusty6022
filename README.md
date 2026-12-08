@@ -168,6 +168,7 @@ Keys, while nothing is being typed in:
 | `T` | Trigger level at half of the signal |
 | `Z` | Zoom on or off |
 | `H` | Histogram on or off |
+| `M` | Measurements shown or folded |
 | `Ctrl+S` | Save as CSV |
 | `Ctrl+P` | Save as PNG |
 | `?` `F1` | A window with the keys and what the mouse does |
@@ -324,8 +325,8 @@ as something slower. The header says `Aliasing likely` in place of the rate
 when the samples of a capture have little to do with each other, as such a
 signal makes them.
 
-`Test signal` sets the frequency of the square on the calibration output,
-32 Hz to 100 kHz.
+`Test signal` under `Device` sets the frequency of the square on the
+calibration output, 32 Hz to 100 kHz.
 
 A device as it is sold is DC coupled. One with the
 [AC modification](docs/hantek6022_protocol.md#8-acdc-coupling-hardware-modification)
@@ -348,7 +349,8 @@ a second, to be read, each the mean of the captures shown since the last
 change, and at once when the settings change. `Measure` chooses which there
 are; pointing at the name of one tells what it is. As it comes a row has all
 but `Level`, the widths, the edges and the distortion; the math trace has
-only `Vpp`, `Mean`, `Min` and `Max`.
+only `Vpp`, `Mean`, `Min` and `Max`. The box before `Measure`, and the key
+`M`, fold them away: the screen has their room then.
 
 - `Vpp`, `Mean`, `Min`, `Max`: of the samples on the screen.
 - `RMS`: the root mean square, over the whole periods on the screen if there
@@ -400,7 +402,7 @@ cursors are on both and can be dragged on either; the measurements, the
 retained traces and the CSV are of the screen, a PNG has both.
 
 `Retain` keeps the traces of the captures before under the last one: for a
-second, for five, or with `∞` until `Clear` is pressed. They fade as they
+second, for five, or with `∞` until `Clear`, next to it, is pressed. They fade as they
 get old and are brighter where they pass often. With `Graded` they are in
 colours for how often they pass a place: violet where one did, over blue,
 green and yellow to red where most do. A change of the settings starts
@@ -412,9 +414,9 @@ signal has, how much they spread, and where between them the trigger is
 safe. It is a strip right of the screen, past the marker of the trigger
 level, which points into it. It is gathered over the captures until `Clear`
 is pressed or the settings change, of the samples on the screen or, with the
-time cursors on, between them. Below the screen, right of `View`, are of
-how many captures it is, and the mean and the standard deviation of each
-trace. A level of the ADC has a
+time cursors on, between them. Below the screen, in a row of their own,
+are of how many captures it is, and the mean and the standard deviation of
+each trace. A level of the ADC has a
 bar as high as the steps are apart; levels closer than that, of `Hi-res` or
 of the math trace, are put together two points high. `Log`, on unless
 turned off, draws the bars by the logarithm of how often, over five
@@ -423,7 +425,8 @@ common ones. Without it the one or two levels a signal settles at are as
 long as the strip and the rest is short. Samples that roll come again
 further left at the next screen: then it is of the last screen alone.
 
-`View` chooses what the screen shows of a capture: `Time`, volts over time;
+`Time`, `XY` and `Spectrum` in the toolbar choose what the screen shows of
+a capture: `Time`, volts over time;
 `XY`, channel 2 over channel 1; `Spectrum`, the levels of the frequencies in
 one trace, up to half the sample rate, in dB of the RMS value of a sine at
 each. The highest peak is marked, and told in the top right corner of the
@@ -478,8 +481,9 @@ are, in Hz and in dB. They change three times a second, as the peak does,
 and stay at their frequency when the span changes; one beyond it is at its
 end. `Level cursors` are two levels to drag, in the unit of the spectrum.
 
-`Math` adds a trace of both channels, in volts: their sum, their difference
-or their product. It is offered only while both channels are on.
+`Math`, in the panel after the channels, adds a trace of both channels, in
+volts: their sum, their difference or their product. It needs both
+channels: with one off it is kept as set, and says that it is not shown.
 
 `CSV` saves the samples on the screen: the time from the trigger point in
 seconds, the volts of each channel, and the math trace if it is on. `PNG`
