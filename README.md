@@ -379,7 +379,8 @@ drag. Times are from the trigger point, voltages in the scale of each
 channel.
 
 `Zoom`, under `Horizontal`, shows a part of the screen larger below it, at a
-faster time base of its own; the screen keeps a third of the height. What it
+faster time base of its own, down to the one that leaves it 50 samples of
+the screen; the screen keeps a third of the height. What it
 shows is marked on the screen, to drag there, and a double click centres it;
 when the time base of the screen changes it stays at the same time from the
 trigger point. At the slow time bases it has the samples of the block the

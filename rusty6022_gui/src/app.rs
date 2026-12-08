@@ -1670,12 +1670,12 @@ impl App {
             _ if shift => self.step_scale(self.scale_channel(), steps),
             Turned::TimeBase => self.step_time_base(steps),
             Turned::Zoom => {
-                // Those faster than the time base of the screen.
-                let slowest = self.prefs.settings.time_scale.index().saturating_sub(1);
-                let at = self.prefs.zoom.time_scale.index().min(slowest);
-                let to = stepped(slowest as usize + 1, at as usize, -steps);
-                if let Some(scale) = TimeScale::from_index(to as u8) {
-                    self.prefs.zoom.time_scale = scale;
+                let scales = self.prefs.settings.zoom_scales();
+                if let Some(at) = scales
+                    .iter()
+                    .position(|scale| *scale == self.prefs.zoom.time_scale)
+                {
+                    self.prefs.zoom.time_scale = scales[stepped(scales.len(), at, -steps)];
                 }
             }
             Turned::Span => self.step_span(steps),
@@ -1819,30 +1819,37 @@ impl App {
         )
     }
 
-    /// The zoom, if it is shown: in the time view, with a time base faster
-    /// than that of the screen.
+    /// The zoom, if it is shown: in the time view, with a time base it can
+    /// have. Where there is none for it, it keeps the one it had and is
+    /// not shown.
     fn zoom_shown(&self) -> Option<Zoom> {
         (self.prefs.zoom_on
             && self.prefs.view == View::Time
-            && self.prefs.zoom.time_scale.index() < self.prefs.settings.time_scale.index())
+            && self
+                .prefs
+                .settings
+                .zoom_scales()
+                .contains(&self.prefs.zoom.time_scale))
         .then_some(self.prefs.zoom)
     }
 
     /// The zoom keeps its place in time from the trigger point when the
-    /// time base of the screen changes, and a time base faster than it;
-    /// and it stays on the screen.
+    /// time base of the screen changes, and a time base it can have; and
+    /// it stays on the screen.
     fn keep_zoom(&mut self) {
         let screen = self.prefs.settings.time_scale;
         if screen != self.zoom_of_scale {
             let offset = self.prefs.settings.time_offset_div;
             let secs = (self.prefs.zoom.centre_div - offset) as f64 * self.zoom_of_scale.secs();
             self.prefs.zoom.centre_div = (secs / screen.secs()) as f32 + offset;
-            if self.prefs.zoom.time_scale.index() >= screen.index()
-                && let Some(faster) = screen.index().checked_sub(1)
-            {
-                self.prefs.zoom.time_scale = TimeScale::from_index(faster).unwrap_or(screen);
-            }
             self.zoom_of_scale = screen;
+        }
+        // Of the time bases it can have, whatever it was set to.
+        let scales = self.prefs.settings.zoom_scales();
+        if let (Some(fastest), Some(slowest)) = (scales.first(), scales.last()) {
+            let index = self.prefs.zoom.time_scale.index();
+            let index = index.clamp(fastest.index(), slowest.index());
+            self.prefs.zoom.time_scale = TimeScale::from_index(index).unwrap_or(*slowest);
         }
         let limit = (H_DIVS / 2.0 - self.prefs.zoom.half_width(screen)).max(0.0);
         self.prefs.zoom.centre_div = self.prefs.zoom.centre_div.clamp(-limit, limit);

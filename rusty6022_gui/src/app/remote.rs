@@ -265,6 +265,8 @@ impl App {
                 // Now, not at the end of the draw: the answer is to tell
                 // the level as it is after it went along with its source.
                 self.keep_trigger_level();
+                // And the zoom of a time base it can have.
+                self.keep_zoom();
                 Ok(Reply::Now(text(&settings_json(&self.prefs))))
             }
             "wait_for_capture" => {
@@ -1409,7 +1411,7 @@ fn tools() -> Value {
                 "description": "A part of the screen shown larger below it.",
                 "properties": {
                     "on": {"type": "boolean"},
-                    "time_per_div": per_div("of the zoom: faster than the screen"),
+                    "time_per_div": per_div("of the zoom: faster than the screen, and no faster than leaves it 50 samples of it"),
                     "position_div": {"type": "number"},
                 },
                 "additionalProperties": false,

@@ -74,6 +74,9 @@ fn zeros_told(zeros: &Zeros) -> String {
 const ZOOM_HINT: &str = "Shows a part of the screen larger, below it, at a faster time base. \
      What it shows is marked on the screen: drag it there, double click to centre it. Key Z.";
 
+const ZOOM_NONE_HINT: &str = "No time base faster than that of the screen leaves the zoom \
+     50 samples of it: it is not shown.";
+
 impl App {
     pub(super) fn controls(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
@@ -384,27 +387,30 @@ impl App {
                 ui.end_row();
 
                 ui.label("Zoom").on_hover_text(ZOOM_HINT);
-                let faster: Vec<TimeScale> = TimeScale::all()
-                    .take_while(|scale| *scale != settings.time_scale)
-                    .collect();
-                ui.add_enabled_ui(!faster.is_empty(), |ui| {
-                    ui.horizontal(|ui| {
-                        if ui.checkbox(zoom_on, "").on_hover_text(ZOOM_HINT).changed() && *zoom_on {
-                            *view = View::Time;
-                        }
-                        ui.add_enabled_ui(*zoom_on, |ui| {
-                            stepper(
-                                ui,
-                                "zoom_scale",
-                                &mut zoom.time_scale,
-                                faster.into_iter(),
-                                |v| format!("{}/div", v.label()),
-                            );
-                        });
+                let faster = settings.zoom_scales();
+                ui.horizontal(|ui| {
+                    // The box stays to be ticked where the zoom has no
+                    // time base: it is shown again once it has one.
+                    if ui.checkbox(zoom_on, "").on_hover_text(ZOOM_HINT).changed() && *zoom_on {
+                        *view = View::Time;
+                    }
+                    let none = faster.is_empty();
+                    ui.add_enabled_ui(*zoom_on && !none, |ui| {
+                        stepper(
+                            ui,
+                            "zoom_scale",
+                            &mut zoom.time_scale,
+                            faster.into_iter(),
+                            |v| format!("{}/div", v.label()),
+                        );
+                    })
+                    .response
+                    .on_disabled_hover_text(if none {
+                        ZOOM_NONE_HINT
+                    } else {
+                        ZOOM_HINT
                     });
-                })
-                .response
-                .on_disabled_hover_text("There is no time base faster than that of the screen.");
+                });
                 ui.end_row();
 
                 ui.label("Acquire").on_hover_text(ACQUIRE_HINT);

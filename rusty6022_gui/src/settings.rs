@@ -25,6 +25,8 @@ pub const UNITS_PER_DIV: f32 = 25.0;
 /// The most samples a screen is made of: half of a block, so that the
 /// trigger can be anywhere on the screen wherever it is found in the block.
 pub const SCREEN_SAMPLES: u32 = 10_000;
+/// The least samples of the screen the zoom shows: five to the division.
+pub const ZOOM_SAMPLES: f64 = 50.0;
 /// From this rate down a block would take seconds: the samples are shown as
 /// they come then, rolling through the screen, without a trigger.
 pub const ROLL_RATE: u32 = 10_000;
@@ -326,6 +328,18 @@ impl Settings {
         self.sampling().rate <= ROLL_RATE
     }
 
+    /// The time bases the zoom can have, the fastest first: faster than
+    /// that of the screen, and none that leaves it less than
+    /// [`ZOOM_SAMPLES`] of the samples of the screen, where it would show
+    /// little but the curve between them.
+    pub fn zoom_scales(&self) -> Vec<TimeScale> {
+        let rate = self.sampling().rate as f64;
+        TimeScale::all()
+            .take_while(|scale| *scale != self.time_scale)
+            .filter(|scale| rate * scale.secs() * H_DIVS as f64 >= ZOOM_SAMPLES)
+            .collect()
+    }
+
     /// Whether there is a math trace: with both channels and an operation.
     pub fn math_shown(&self) -> bool {
         self.math != MathOp::Off && self.channels.iter().all(|channel| channel.enabled)
@@ -453,6 +467,30 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn zoom_scales() {
+        let labels = |settings: &Settings| -> Vec<String> {
+            let scales = settings.zoom_scales();
+            [scales.first(), scales.last()]
+                .into_iter()
+                .flatten()
+                .map(|scale| scale.label())
+                .collect()
+        };
+        // Of 1 MS/s, 50 samples are 50 µs.
+        let mut settings = Settings {
+            time_scale: TimeScale::MS1,
+            ..Settings::default()
+        };
+        assert_eq!(labels(&settings), ["5 µs", "500 µs"]);
+        // Of the 5 kS/s that roll there, 10 ms.
+        settings.time_scale = TimeScale::at_least(0.2);
+        assert_eq!(labels(&settings), ["1 ms", "100 ms"]);
+        // Nothing is faster than the fastest.
+        settings.time_scale = TimeScale::all().next().unwrap();
+        assert!(settings.zoom_scales().is_empty());
+    }
 
     #[test]
     fn time_scales() {

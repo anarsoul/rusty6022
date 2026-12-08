@@ -100,6 +100,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the math trace then: all but the times of the period. `Vpp` is told as
   `>` what is left of it.
 
+- The zoom goes down to the time base that leaves it 50 samples of the
+  screen, not further: beyond that it showed three samples and the curve
+  between them.
+
 ### Fixed
 
 - In `XY` the state, `TRIG`, was drawn over the sample rate in the header
