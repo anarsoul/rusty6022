@@ -734,7 +734,7 @@ impl SpectrumAverage {
 pub const HARMONICS_LAST: usize = 10;
 
 /// How many periods of the fundamental the samples need for
-/// [`distortion`]: the harmonic next to it is as many steps of their
+/// [`distortion_within`]: the harmonic next to it is as many steps of their
 /// spectrum away as there are periods, and Blackman-Harris keeps a sine out
 /// of what is four steps or more from it, below -90 dB.
 pub const DISTORTION_PERIODS: f64 = 6.0;
@@ -750,8 +750,10 @@ pub struct Distortion {
     /// THD: the RMS value of the harmonics, of that of the fundamental.
     pub thd: f64,
     /// THD+N: the RMS value of all but the fundamental, harmonics, noise
-    /// and what else there is, of that of the fundamental.
-    pub thd_n: f64,
+    /// and what else there is, of that of the fundamental. `None` with a
+    /// fundamental above the limit: what is below it, against a sine that
+    /// is not in the band, is a figure of nothing.
+    pub thd_n: Option<f64>,
     /// How many of the harmonics up to [`HARMONICS_LAST`] are not in THD:
     /// at half the rate or above, or held down too much to be set right.
     pub left_out: usize,
@@ -793,20 +795,13 @@ fn turns(count: usize, frequency: f64) -> impl Iterator<Item = (f64, f64)> {
 /// the fundamental. Not the rest: a filter that keeps noise out does what
 /// it is for.
 ///
+/// With `limit`, a part of the rate, THD+N is of what is up to it alone:
+/// a wall, as an analyzer has one at 20 kHz. Two of them compare only
+/// over the same band, and without a limit the band is the rate's. The
+/// harmonics of THD are counted as without it, those above the limit
+/// too: THD+N is the less of the two where they are most of it.
+///
 /// `None` with fewer than [`DISTORTION_PERIODS`] periods.
-#[cfg(test)]
-pub fn distortion(
-    samples: &[f32],
-    period: f64,
-    response: impl Fn(f64) -> f64,
-) -> Option<Distortion> {
-    distortion_within(samples, period, response, None)
-}
-
-/// [`distortion`] with THD+N of what is up to `limit` alone, a part of the
-/// rate: a wall, as an analyzer has one at 20 kHz. Two of them compare
-/// only over the same band, and without a limit the band is the rate's.
-/// The harmonics of THD are counted as without it.
 pub fn distortion_within(
     samples: &[f32],
     period: f64,
@@ -860,10 +855,14 @@ pub fn distortion_within(
         .collect();
     // One at half the rate or above keeps nothing out.
     let limit = limit.filter(|limit| *limit < 0.5);
-    let rest = rest_of_sine(samples, &window, frequency, limit)?;
+    let thd_n = if limit.is_some_and(|limit| frequency > limit) {
+        None
+    } else {
+        Some(rest_of_sine(samples, &window, frequency, limit)?.sqrt())
+    };
     Some(Distortion {
         thd: (counted.iter().sum::<f64>() / fundamental).sqrt(),
-        thd_n: rest.sqrt(),
+        thd_n,
         left_out: HARMONICS_LAST - 1 - counted.len(),
         band: (1.0 / count as f64, limit.unwrap_or(0.5)),
     })
@@ -878,8 +877,8 @@ pub fn distortion_within(
 /// has in common with the sine, by chance: more than the noise itself of
 /// a sine on the screen of eight bits.
 ///
-/// With `limit`, a part of the rate, only what of the rest is at
-/// frequencies up to it.
+/// With `limit`, a part of the rate and less than half of it, only what
+/// of the rest is at frequencies up to it.
 fn rest_of_sine(
     samples: &[f32],
     window: &[f64],
@@ -924,11 +923,11 @@ fn rest_of_sine(
             let mut im = vec![0.0; count];
             fft(&mut re, &mut im, &fft_turns(count));
             let square = |bin: usize| re[bin] * re[bin] + im[bin] * im[bin];
-            let last = ((limit * count as f64) as usize).min(count / 2);
+            // The one at half the rate is there once, too: the limit is
+            // below it.
+            let last = ((limit * count as f64) as usize).min(count / 2 - 1);
             let both: f64 = (1..=last).map(square).sum();
-            // The one at half the rate is there once, too.
-            let twice = if last == count / 2 { square(last) } else { 0.0 };
-            (square(0) + 2.0 * both - twice) / count as f64
+            (square(0) + 2.0 * both) / count as f64
         }
     };
     let weights: f64 = window.iter().map(|weight| weight * weight).sum();
@@ -964,6 +963,15 @@ fn solve3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`distortion_within`] with no limit.
+    fn distortion(
+        samples: &[f32],
+        period: f64,
+        response: impl Fn(f64) -> f64,
+    ) -> Option<Distortion> {
+        distortion_within(samples, period, response, None)
+    }
 
     fn trace(channel: usize, divs: Vec<f32>) -> Trace {
         Trace {
@@ -1275,11 +1283,11 @@ mod tests {
         let found = distortion(&samples, 37.3, |_| 1.0).unwrap();
         let thd = (0.01f64.powi(2) + 0.005f64.powi(2)).sqrt();
         assert!((found.thd - thd).abs() < 1e-5, "{found:?}");
-        assert!((found.thd_n - thd).abs() < 1e-4, "{found:?}");
+        assert!((found.thd_n.unwrap() - thd).abs() < 1e-4, "{found:?}");
 
         // A pure one: nothing.
         let pure = distortion(&harmonic_sine(2000, 37.3, &[]), 37.3, |_| 1.0).unwrap();
-        assert!(pure.thd < 1e-6 && pure.thd_n < 1e-5, "{pure:?}");
+        assert!(pure.thd < 1e-6 && pure.thd_n.unwrap() < 1e-5, "{pure:?}");
 
         // In steps of eight bits over ±2.5: the steps are noise, 0.4 % of
         // the sine, and they make harmonics of their own, less.
@@ -1292,7 +1300,10 @@ mod tests {
         assert!((found.thd - thd).abs() < 0.001, "{found:?}");
         let noise = step as f64 / 12f64.sqrt() / 2f64.sqrt();
         let thd_n = (thd * thd + noise * noise).sqrt();
-        assert!((found.thd_n - thd_n).abs() < 0.001, "{found:?} {thd_n}");
+        assert!(
+            (found.thd_n.unwrap() - thd_n).abs() < 0.001,
+            "{found:?} {thd_n}"
+        );
     }
 
     #[test]
@@ -1310,7 +1321,7 @@ mod tests {
         let found = distortion(&samples, 51.7, |_| 1.0).unwrap();
         let thd_n = 0.1 / 3f64.sqrt() / 2f64.sqrt();
         assert!(
-            (found.thd_n / thd_n - 1.0).abs() < 0.05,
+            (found.thd_n.unwrap() / thd_n - 1.0).abs() < 0.05,
             "{found:?} {thd_n}"
         );
         // Of the noise, at the harmonics there is little.
@@ -1335,20 +1346,31 @@ mod tests {
         let whole = distortion(&samples, 10.0, |_| 1.0).unwrap();
         assert_eq!(whole.band, (1e-4, 0.5));
         let all = (noise + 0.03f64.powi(2)).sqrt();
-        assert!((whole.thd_n / all - 1.0).abs() < 0.03, "{whole:?} {all}");
+        assert!(
+            (whole.thd_n.unwrap() / all - 1.0).abs() < 0.03,
+            "{whole:?} {all}"
+        );
         for (limit, harmonic) in [(0.1, 0.0), (0.3, 0.03f64)] {
             let found = distortion_within(&samples, 10.0, |_| 1.0, Some(limit)).unwrap();
             assert_eq!(found.band, (1e-4, limit));
             let thd_n = (noise * limit / 0.5 + harmonic.powi(2)).sqrt();
             assert!(
-                (found.thd_n / thd_n - 1.0).abs() < 0.05,
+                (found.thd_n.unwrap() / thd_n - 1.0).abs() < 0.05,
                 "{limit}: {found:?} {thd_n}"
             );
             assert_eq!(found.thd, whole.thd);
         }
+        // Without the harmonic, which THD has: the less of the two.
+        let found = distortion_within(&samples, 10.0, |_| 1.0, Some(0.1)).unwrap();
+        assert!(found.thd_n.unwrap() < found.thd, "{found:?}");
         // A limit at half the rate or above is none.
         let found = distortion_within(&samples, 10.0, |_| 1.0, Some(0.7)).unwrap();
         assert_eq!(found, whole);
+        // The sine is at 0.1 of the rate: with a limit below it there is
+        // no THD+N, and THD as ever.
+        let found = distortion_within(&samples, 10.0, |_| 1.0, Some(0.05)).unwrap();
+        assert_eq!(found.thd_n, None);
+        assert_eq!(found.thd, whole.thd);
     }
 
     #[test]
@@ -1369,7 +1391,7 @@ mod tests {
         let nine: f64 = [3.0f64, 5.0, 7.0, 9.0].iter().map(|k| k.powi(-2)).sum();
         assert!((found.thd - nine.sqrt()).abs() < 0.005, "{found:?}");
         let all = (std::f64::consts::PI.powi(2) / 8.0 - 1.0).sqrt();
-        assert!((found.thd_n - all).abs() < 0.005, "{found:?}");
+        assert!((found.thd_n.unwrap() - all).abs() < 0.005, "{found:?}");
     }
 
     #[test]
@@ -1401,7 +1423,7 @@ mod tests {
         assert_eq!(found.left_out, 8);
         // Of what the samples have.
         let thd_n = (0.016f64.powi(2) + 0.0025f64.powi(2)).sqrt();
-        assert!((found.thd_n - thd_n).abs() < 1e-4, "{found:?}");
+        assert!((found.thd_n.unwrap() - thd_n).abs() < 1e-4, "{found:?}");
     }
 
     #[test]

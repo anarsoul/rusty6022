@@ -1856,13 +1856,14 @@ mod tests {
             let events = events(&handle, |events| stopped(events) == 0);
             let (_, volts) = &frames(&events)[0].channels[0];
             let found =
-                analysis::distortion(volts, 10.0, |part| config.response(part * rate)).unwrap();
+                analysis::distortion_within(volts, 10.0, |part| config.response(part * rate), None)
+                    .unwrap();
             assert!((found.thd - 0.02).abs() < 0.0006, "{flat}: {found:?}");
             // The fifth and those after it are at half the rate or above.
             assert!(found.left_out >= 6, "{found:?}");
             // Not set right, the third reads less: by 3.5 dB more than
             // the fundamental without Flat.
-            let as_read = analysis::distortion(volts, 10.0, |_| 1.0).unwrap();
+            let as_read = analysis::distortion_within(volts, 10.0, |_| 1.0, None).unwrap();
             if !flat {
                 assert!(as_read.thd < 0.018, "{as_read:?}");
             }
@@ -1898,7 +1899,7 @@ mod tests {
             });
             let events = events(&handle, |events| stopped(events) == 0);
             let (_, volts) = &frames(&events)[0].channels[0];
-            let found = analysis::distortion(volts, rate / 1000.0, |_| 1.0).unwrap();
+            let found = analysis::distortion_within(volts, rate / 1000.0, |_| 1.0, None).unwrap();
             let (low, high) = found.band;
             assert_eq!(high, 0.5);
             assert!((low - 1.0 / volts.len() as f64).abs() < 1e-12, "{found:?}");
@@ -1909,7 +1910,7 @@ mod tests {
             let within = noise * (high - low) / 0.5;
             let thd_n = (within / 0.5).sqrt();
             assert!(
-                (found.thd_n / thd_n - 1.0).abs() < 0.05,
+                (found.thd_n.unwrap() / thd_n - 1.0).abs() < 0.05,
                 "{secs}: {found:?} {thd_n}"
             );
         }
@@ -1961,10 +1962,10 @@ mod tests {
             // Of some eighty frequencies at 1 MS/s: the noise is known
             // no better.
             assert!(
-                (found.thd_n / thd_n - 1.0).abs() < 0.15,
+                (found.thd_n.unwrap() / thd_n - 1.0).abs() < 0.15,
                 "{secs}: {found:?} {thd_n}"
             );
-            whole.push(of(None).thd_n);
+            whole.push(of(None).thd_n.unwrap());
         }
         assert!(whole[0] > 2.5 * whole[1], "{whole:?}");
     }

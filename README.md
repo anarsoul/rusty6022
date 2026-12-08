@@ -352,7 +352,10 @@ only `Vpp`, `Mean`, `Min` and `Max`.
   20 ms a division, with `Hi-res`, whose band the rate sets; or
   `THD+N up to` in `Measure`, 20, 22 or 80 kHz in place of half the rate,
   which keeps out all that is above it, and with `Hi-res` has the same
-  figure at every time base that is fast enough for it. Without `Hi-res`
+  figure at every time base that is fast enough for it. `THD` counts its
+  harmonics to half the rate whatever the limit: with one, `THD+N` has
+  not those above it and may be the less of the two, and of a signal
+  above it there is none. Without `Hi-res`
   the noise of the ADC above half the rate is in the samples as noise
   below it, at every time base as much.
 

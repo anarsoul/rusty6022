@@ -171,7 +171,11 @@ fn thd_n_told(values: &[Option<f64>], half_rate: f64) -> Option<String> {
             " A slower time base ends it lower, and so does a limit under Measure.",
         )
     } else {
-        (", the limit under Measure", "")
+        (
+            ", the limit under Measure",
+            " Harmonics above it are in THD and not in this, which may so be the less \
+             of the two.",
+        )
     };
     Some(format!(
         "Of all from {} to {}{ends}: the noise there is more of the wider the band. \
@@ -212,6 +216,10 @@ fn widest(measure: Measure) -> &'static str {
 
 /// What THD and THD+N need to be measured.
 const DISTORTION_NEEDS: &str = "Needs at least six whole periods of the signal on the screen.";
+
+/// Why there is a THD and no THD+N.
+const ABOVE_LIMIT: &str = "The fundamental is above `THD+N up to` under Measure: what is \
+                           below it is no part of a sine that is not there.";
 
 impl App {
     /// Adds the measurements of a capture that is new, or of the last one
@@ -313,6 +321,7 @@ impl App {
                 .zip(hz)
                 .map(|(config, hz)| config.beyond_flat(hz) as u8 as f64);
             let duty = cycles.as_ref().map(|cycles| cycles.duty as f64);
+            let of_band = distortion.filter(|distortion| distortion.thd_n.is_some());
             let values = Value::row(levels.into_iter().chain([
                 (Value::Rms, rms.map(f64::from)),
                 (Value::Period, period),
@@ -321,21 +330,24 @@ impl App {
                 (Value::Rise, edges.rise.map(secs)),
                 (Value::Fall, edges.fall.map(secs)),
                 (Value::Thd, distortion.map(|distortion| distortion.thd)),
-                (Value::ThdN, distortion.map(|distortion| distortion.thd_n)),
+                (
+                    Value::ThdN,
+                    distortion.and_then(|distortion| distortion.thd_n),
+                ),
                 (
                     Value::LeftOut,
                     distortion.map(|distortion| distortion.left_out as f64),
                 ),
                 (Value::Droop, droop),
                 (Value::BeyondFlat, beyond),
-                // Of parts of the rate, in Hz.
+                // Of parts of the rate, in Hz: where there is a THD+N.
                 (
                     Value::BandLow,
-                    distortion.map(|distortion| distortion.band.0 / secs_per_sample),
+                    of_band.map(|distortion| distortion.band.0 / secs_per_sample),
                 ),
                 (
                     Value::BandHigh,
-                    distortion.map(|distortion| distortion.band.1 / secs_per_sample),
+                    of_band.map(|distortion| distortion.band.1 / secs_per_sample),
                 ),
             ]));
             rows.push((trace.channel, values));
@@ -536,8 +548,11 @@ impl App {
                                 .of(values)
                                 .is_none()
                                 .then_some("Needs a falling edge on the screen, from top to base."),
-                            Measure::Thd | Measure::ThdN => {
-                                Value::Thd.of(values).is_none().then_some(DISTORTION_NEEDS)
+                            Measure::Thd | Measure::ThdN if Value::Thd.of(values).is_none() => {
+                                Some(DISTORTION_NEEDS)
+                            }
+                            Measure::ThdN => {
+                                Value::ThdN.of(values).is_none().then_some(ABOVE_LIMIT)
                             }
                             _ => None,
                         };
@@ -640,8 +655,9 @@ impl App {
             ui.separator();
             ui.label("THD+N up to").on_hover_text(
                 "The band THD+N is of ends here: nothing of what the samples have above \
-                 it is in it. Two of them compare only over the same band, and half the \
-                 rate is another at every time base.",
+                 it is in it, harmonics neither, which THD counts to half the rate. Two \
+                 of them compare only over the same band, and half the rate is another \
+                 at every time base. A signal above it has no THD+N.",
             );
             for limit in ThdNLimit::ALL {
                 ui.radio_value(&mut self.prefs.thd_n_limit, limit, limit.label())

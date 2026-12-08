@@ -60,6 +60,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `THD+N up to` in `Measure`, and `thd_n_limit_hz` of the MCP server: a
   band for `THD+N` that ends at 20, 22 or 80 kHz in place of half the
   sample rate, for figures that compare from one time base to another.
+  `THD` is not of it, and a signal above it has no `THD+N`.
 - `Calibrate zero` under `Device`, and `calibrate_zero` of the MCP server:
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,

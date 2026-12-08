@@ -2280,7 +2280,7 @@ With `--virtual --mcp` under Xvfb, a fresh `gui.conf`: Hi-res, the ADC at
 noise of 8 steps, which is 0.93 % of the sine in 20 kHz. `thd_n` and
 `thd_n_band_hz` of `get_measurements`, one capture each:
 
-| time base | rate | no limit | band | 20 kHz | 80 kHz | band |
+| time base | rate | no limit | its band | 20 kHz | 80 kHz | band of 80 kHz |
 |---|---|---|---|---|---|---|
 | 1 ms | 1 MS/s | 4.30 % | 100 Hz to 500 kHz | 0.97 % | 1.98 % | to 80 kHz |
 | 10 ms | 100 kS/s | 1.39 % | 10 Hz to 50 kHz | 0.92 % | 1.39 % | to 50 kHz |
@@ -2289,3 +2289,43 @@ noise of 8 steps, which is 0.93 % of the sine in 20 kHz. `thd_n` and
 A limit that is none of the three is refused and the one before stays.
 Where there is no `thd_n` the band is null. The hover and the menu are
 not reached by the tools: not looked at. Not tried on the device.
+
+What a review of the two commits found, before they are pushed:
+
+- [x] 1. With a limit `THD+N` may be less than `THD`: the harmonics above
+      the limit are in `THD`, to half the rate, and not in `THD+N`.
+      Meant so, and told nowhere: the hover of the cell, that of
+      `THD+N up to` in the menu, README and the description of
+      `thd_n_limit_hz` tell it.
+- [x] 2. A fundamental above the limit: what is below the limit, against
+      a sine that is not in the band, is no figure of anything.
+      `Distortion::thd_n` is an `Option`, `None` then, and so is the band
+      for the window and `thd_n_band_hz`; `THD` stays. The cell is `—`
+      and its hover tells why. Test.
+- [x] 3. `distortion` is of the tests alone and has the description, and
+      two comments point at it, which `cargo doc` finds broken: the
+      description goes to `distortion_within`, the comments point there,
+      and `distortion` to the tests of `analysis`; those of `device` call
+      `distortion_within`.
+- [x] 4. `rest_of_sine`: the frequency at half the rate is never reached
+      with a limit, which is below it: what counted it once is taken out,
+      and the last one summed is kept below it.
+- [x] 5. `limits_hz` of `remote` names the three limits again: of
+      `ThdNLimit::ALL` those that have Hz.
+- [x] 6. `set` takes `thd_n_limit_hz` where its keys have it, after
+      `measures`. The table above had two columns named `band`. The
+      skill `rusty6022-mcp`, which is not of the repository, tells of
+      `thd_n_band_hz` and `thd_n_limit_hz`.
+
+Tried with `--virtual --mcp` under Xvfb, Hi-res, a sine of 2 V with a
+third harmonic of 3 % and noise of one step:
+
+| sine | limit | `thd` | `thd_n` | `thd_n_band_hz` |
+|---|---|---|---|---|
+| 10 kHz | none | 2.98 % | 4.21 % | 1 kHz to 5 MHz |
+| 10 kHz | 20 kHz | 3.01 % | 1.40 % | 1 kHz to 20 kHz |
+| 50 kHz | 20 kHz | 2.97 % | null | null |
+| 50 kHz | 80 kHz | 3.05 % | 0.18 % | 5 kHz to 80 kHz |
+
+A limit of 30000 is refused as before. The hovers are not reached by the
+tools: not looked at. Not tried on the device.
