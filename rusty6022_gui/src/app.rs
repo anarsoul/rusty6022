@@ -768,27 +768,6 @@ impl App {
             }
 
             ui.separator();
-            ui.add_enabled_ui(self.can_export(), |ui| {
-                if ui
-                    .button("CSV")
-                    .on_hover_text(
-                        "Saves the samples on the screen: the time from the trigger \
-                         point and the volts of each channel. Ctrl+S",
-                    )
-                    .clicked()
-                {
-                    self.export_csv(ui.ctx());
-                }
-                if ui
-                    .button("PNG")
-                    .on_hover_text("Saves a picture of the screen. Ctrl+P")
-                    .clicked()
-                {
-                    self.export_png(ui.ctx());
-                }
-            });
-
-            ui.separator();
             ui.selectable_value(&mut self.prefs.view, View::Time, "Time")
                 .on_hover_text("Volts over time.");
             ui.selectable_value(&mut self.prefs.view, View::Xy, "XY")
@@ -796,13 +775,8 @@ impl App {
             ui.selectable_value(&mut self.prefs.view, View::Spectrum, "Spectrum")
                 .on_hover_text("The levels of the frequencies in the capture.");
 
-            ui.separator();
-            ui.add_enabled_ui(!self.auto.running(), |ui| self.presets_menu(ui));
-
-            if self.mode == AcquireMode::Run {
-                ui.separator();
-                ui.label(format!("{:.1} captures/s", self.rate));
-            }
+            // What keeps and gives back, away from what captures: from the
+            // right, so in reverse.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add(egui::Button::new("?").selected(self.help))
@@ -811,6 +785,26 @@ impl App {
                 {
                     self.help = !self.help;
                 }
+                ui.add_enabled_ui(self.can_export(), |ui| {
+                    if ui
+                        .button("PNG")
+                        .on_hover_text("Saves a picture of the screen. Ctrl+P")
+                        .clicked()
+                    {
+                        self.export_png(ui.ctx());
+                    }
+                    if ui
+                        .button("CSV")
+                        .on_hover_text(
+                            "Saves the samples on the screen: the time from the trigger \
+                             point and the volts of each channel. Ctrl+S",
+                        )
+                        .clicked()
+                    {
+                        self.export_csv(ui.ctx());
+                    }
+                });
+                ui.add_enabled_ui(!self.auto.running(), |ui| self.presets_menu(ui));
             });
         });
     }
@@ -1021,6 +1015,11 @@ impl App {
                 if let Some(notice) = notice {
                     ui.separator();
                     ui.label(notice);
+                }
+                if self.mode == AcquireMode::Run {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.weak(format!("{:.1} captures/s", self.rate));
+                    });
                 }
             }
         });
