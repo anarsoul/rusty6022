@@ -2724,7 +2724,7 @@ Small, and tried without a device, a commit each with its test:
       the calibration is another after it. In the window, zeros that
       changed, forgotten or found, clear the histogram and the retained
       traces. A test of the worker: no step in a constant signal.
-- [ ] 3. GUI: `Wait::Single` keeps the count of captures as
+- [x] 3. GUI: `Wait::Single` keeps the count of captures as
       `Wait::Capture` does: stopped with a capture since is the answer,
       stopped without one an error, with what failed if something did.
       `Auto` tells whether it was ended before it was through, and

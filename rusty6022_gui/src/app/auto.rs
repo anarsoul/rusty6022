@@ -43,6 +43,8 @@ pub struct Auto {
     /// What `Acquire` was before it was made `Sample` to find the scales,
     /// to have it so again.
     acquisition: Option<Acquisition>,
+    /// Whether it was ended before it was through, when it ran last.
+    cut_short: bool,
 }
 
 /// The channel the trigger is to be of. Not the math trace: the scales and
@@ -57,6 +59,12 @@ fn trigger_channel(settings: &Settings) -> usize {
 impl Auto {
     pub fn running(&self) -> bool {
         self.step.is_some()
+    }
+
+    /// Whether it was ended before it was through, when it ran last: what
+    /// the settings are then is not what it would have found.
+    pub fn cut_short(&self) -> bool {
+        self.cut_short
     }
 
     /// Starts: scales first, with the gain that takes the most, then the
@@ -79,12 +87,14 @@ impl Auto {
         self.acquisition.get_or_insert(settings.acquisition);
         settings.acquisition = Acquisition::Sample;
         self.step = Some(Step::Scales(SCALE_TRIES));
+        self.cut_short = false;
     }
 
     /// Ends it wherever it is, with what it changed for its own use as it
     /// was.
     pub fn end(&mut self, settings: &mut Settings) {
-        self.step = None;
+        // It is ended after it is through as well, with every stop.
+        self.cut_short |= self.step.take().is_some();
         if let Some(acquisition) = self.acquisition.take() {
             settings.acquisition = acquisition;
         }
@@ -239,6 +249,26 @@ mod tests {
 
     fn sine(hz: f64, amplitude: f32, offset: f32) -> impl Fn(f64) -> f32 {
         move |secs| offset + amplitude * (std::f64::consts::TAU * hz * secs).sin() as f32
+    }
+
+    #[test]
+    fn tells_when_cut_short() {
+        let mut settings = Settings::default();
+        let mut auto = Auto::default();
+        assert!(!auto.cut_short());
+        // Through, and ended after: as a stop does.
+        auto.start(&mut settings);
+        run(&mut auto, &mut settings, sine(1e3, 1.0, 0.0));
+        auto.end(&mut settings);
+        assert!(!auto.cut_short());
+        // Ended while it ran, and then anew.
+        auto.start(&mut settings);
+        auto.end(&mut settings);
+        assert!(!auto.running() && auto.cut_short());
+        auto.end(&mut settings);
+        assert!(auto.cut_short());
+        auto.start(&mut settings);
+        assert!(!auto.cut_short());
     }
 
     #[test]

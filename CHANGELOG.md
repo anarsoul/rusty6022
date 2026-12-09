@@ -158,6 +158,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Zeros forgotten or found: a level that stays had a step in the samples
   that roll, and the histogram and the retained traces kept the captures
   made with the zeros before.
+- `acquire` of the MCP server with `single` or `auto` answered as done
+  when capturing was stopped, or failed, before the capture came or Auto
+  was through: that is an error now.
 
 ## [0.1.0] - 2026-12-05
 

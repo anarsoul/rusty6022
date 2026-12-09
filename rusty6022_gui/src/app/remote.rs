@@ -95,14 +95,22 @@ enum Wait {
     /// A device connected, or not.
     Linked,
     Unlinked,
-    /// The single capture.
-    Single,
-    /// Auto having found settings.
+    /// The single capture, after so many: a stop without one more is
+    /// not it.
+    Single(u64),
+    /// Auto through with finding settings.
     Auto,
     /// A capture after so many, made with the settings as they are.
     Capture(u64),
     /// The zeros found, or not.
     Zeroed,
+}
+
+fn ended(what: &str, fault: Option<&str>) -> String {
+    match fault {
+        Some(fault) => format!("{what} {fault}"),
+        None => what.to_owned(),
+    }
 }
 
 /// What a tool does with a call.
@@ -384,7 +392,7 @@ impl App {
             }
             "single" => {
                 self.single();
-                Ok(Reply::When(Wait::Single))
+                Ok(Reply::When(Wait::Single(self.captures)))
             }
             "auto" => {
                 self.auto_set();
@@ -406,7 +414,7 @@ impl App {
                 let what = match waiting.wait {
                     Wait::Linked => "The device is not connected yet.",
                     Wait::Unlinked => "The device is not disconnected yet.",
-                    Wait::Single => {
+                    Wait::Single(_) => {
                         "No capture yet: the signal has not passed the trigger level. The \
                          program still waits for it: `get_state` tells when it has stopped, \
                          `acquire` with mode `stop` ends it."
@@ -452,8 +460,21 @@ impl App {
                     None => Ok(text(&self.zeros_json())),
                 });
             }
-            Wait::Single => self.mode == AcquireMode::Stop,
-            Wait::Auto => !self.auto.running(),
+            Wait::Single(after) => {
+                // The capture first, as below.
+                if self.captures <= *after && self.mode == AcquireMode::Stop {
+                    return Some(Err(self.ended("Capturing has stopped and no capture came.")));
+                }
+                self.mode == AcquireMode::Stop
+            }
+            Wait::Auto => {
+                if self.auto.cut_short() {
+                    return Some(Err(
+                        self.ended("Auto was ended before it had found settings.")
+                    ));
+                }
+                !self.auto.running()
+            }
             Wait::Capture(after) => {
                 let settings = &self.prefs.settings;
                 let came = self.captures > *after
@@ -472,6 +493,12 @@ impl App {
             }
         };
         done.then(|| Ok(text(&self.state_json(false))))
+    }
+
+    /// What a call is told that waited for something that was ended and
+    /// did not come: `what`, and the error there is, which may be why.
+    fn ended(&self, what: &str) -> String {
+        ended(what, self.error.as_deref())
     }
 
     /// The zeros there are for the device that is connected: what it
@@ -1530,7 +1557,8 @@ fn tools() -> Value {
                 `single` makes one capture and stops: it answers once that is there, and \
                 needs a trigger unless the trigger mode is Auto. `auto` finds scales, \
                 positions, a time base and a trigger level that show the signal, answers \
-                when it has, and goes on capturing. `stop` stops any of them.",
+                when it has, and goes on capturing. `stop` stops any of them: a `single` \
+                or `auto` that waits then, or when capturing fails, answers with an error.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

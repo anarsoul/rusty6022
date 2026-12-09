@@ -538,7 +538,7 @@ The tools:
 | --- | --- |
 | `get_state` | The device, how capturing goes, and all the settings |
 | `connect`, `disconnect` | To the device, or with `virtual` to the virtual one |
-| `acquire` | `run`, `stop`, `single` or `auto`; the last two answer when done |
+| `acquire` | `run`, `stop`, `single` or `auto`; the last two answer when done, with an error if they were stopped before |
 | `set` | Any of the settings: scales, positions, time base, trigger, math, the signals of the virtual device, the view |
 | `preset` | The presets: `list`, `load`, `save` or `delete` one by its `name` |
 | `wait_for_capture` | Answers once there is a capture made with the settings as they are |
