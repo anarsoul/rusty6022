@@ -2855,3 +2855,34 @@ only: options, JSON fields, error conditions and behaviour stay.
       or change. The fragments the tests match with them.
 - [x] 4. CHANGELOG line, the checks, `--help` and `--version` run and
       read, an error or two read over `--mcp --virtual`.
+
+## `Device` in the window of the settings, and markers that stay put
+
+Three things seen in the window:
+
+- The readings of the markers of the spectrum are as wide as what they
+  read, and `To peak`, right of them, moves with every capture.
+- Under `Device` the virtual device is `Virtual 6022, made in the
+  program`, which is not how the program tells things.
+- Under `Device` a real one is `Hantek DSO-6022BE, firmware 0x0210, USB
+  04B5:6022`, too long for the panel: the ID is on a line of its own.
+
+What is done:
+
+- `M1`, `M2`, `Δf` and `ΔL` are each in a place as wide as the widest
+  they can read, a marker that reads nothing too.
+- The virtual device is `Virtual 6022, simulated device`, wherever it is
+  told: the hover in the toolbar, `Copy info`, `state` of the MCP server.
+- What the device is goes to the row `Device` of the `Settings` window,
+  `Not connected` without one, and `Calibrate zero` with `Forget` below
+  `Modified for AC coupling` there. Under `Device` in the panel only
+  `Test signal` is left.
+
+- [x] 1. GUI: the places of the readings of the markers.
+- [x] 2. GUI: `Connected::describe`, the rows of the window,
+      `device_controls` with `Test signal` alone. README and CHANGELOG
+      tell it. Looked at under Xvfb with `--virtual`.
+
+The screenshots show `Calibrate zero` under `Device` still: they are of
+the device and the PDM, and are taken again with the next that changes
+them.

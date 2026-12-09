@@ -713,21 +713,40 @@ impl App {
     pub(super) fn marker_readout(&mut self, ui: &mut egui::Ui) {
         let marks = &self.spectrum.marks;
         let unit = marks.unit;
+        // Each in a place as wide as the widest it can read: `To peak`,
+        // right of them, is not to move with every capture.
         for (idx, reading) in marks.markers.iter().enumerate() {
+            let name = idx + 1;
+            let widest = format!("M{name} 888.8 MHz  -888.8 {unit}");
             match reading {
-                Some((frequency, level)) => ui.label(format!(
-                    "M{} {}  {level:.1} {unit}",
-                    idx + 1,
-                    format_si(*frequency, "Hz")
-                )),
-                None => ui.weak(format!("M{} —", idx + 1)),
+                Some((frequency, level)) => fixed_label(
+                    ui,
+                    &widest,
+                    egui::RichText::new(format!(
+                        "M{name} {}  {level:.1} {unit}",
+                        format_si(*frequency, "Hz")
+                    )),
+                ),
+                None => fixed_label(
+                    ui,
+                    &widest,
+                    egui::RichText::new(format!("M{name} —")).weak(),
+                ),
             };
             ui.separator();
         }
         if let [Some((f1, l1)), Some((f2, l2))] = marks.markers {
-            ui.label(format!("Δf {}", format_si(f2 - f1, "Hz")));
+            fixed_label(
+                ui,
+                "Δf -888.8 MHz",
+                egui::RichText::new(format!("Δf {}", format_si(f2 - f1, "Hz"))),
+            );
             ui.separator();
-            ui.label(format!("ΔL {:.1} dB", l2 - l1));
+            fixed_label(
+                ui,
+                "ΔL -888.8 dB",
+                egui::RichText::new(format!("ΔL {:.1} dB", l2 - l1)),
+            );
             ui.separator();
         }
         // Let go, the markers stay where they were seen: a peak that
@@ -748,6 +767,25 @@ impl App {
             self.prefs.spectrum_markers = if on_peak { self.spectrum.on_peak } else { None };
         }
     }
+}
+
+/// A label in a place as wide as `widest` is, whatever it reads.
+fn fixed_label(ui: &mut egui::Ui, widest: &str, text: egui::RichText) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let width = ui
+        .painter()
+        .layout_no_wrap(widest.to_owned(), font, Color32::WHITE)
+        .size()
+        .x;
+    let size = egui::vec2(width, ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(
+        size,
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(width);
+            ui.label(text);
+        },
+    );
 }
 
 #[cfg(test)]
