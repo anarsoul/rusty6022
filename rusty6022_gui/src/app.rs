@@ -816,23 +816,27 @@ impl App {
                     self.help = false;
                 }
                 ui.add_enabled_ui(self.can_export(), |ui| {
-                    if ui
-                        .button("PNG")
-                        .on_hover_text("Saves a picture of the screen. Ctrl+P")
-                        .clicked()
-                    {
-                        self.export_png(ui.ctx());
-                    }
-                    if ui
-                        .button("CSV")
-                        .on_hover_text(
-                            "Saves the samples on the screen: the time from the trigger \
-                             point and the volts of each channel. Ctrl+S",
-                        )
-                        .clicked()
-                    {
-                        self.export_csv(ui.ctx());
-                    }
+                    ui.menu_button("Export", |ui| {
+                        if ui
+                            .add(egui::Button::new("CSV…").shortcut_text("Ctrl+S"))
+                            .on_hover_text(
+                                "Saves the samples on the screen: the time from the trigger \
+                                 point and the volts of each channel.",
+                            )
+                            .clicked()
+                        {
+                            self.export_csv(ui.ctx());
+                        }
+                        if ui
+                            .add(egui::Button::new("PNG…").shortcut_text("Ctrl+P"))
+                            .on_hover_text("Saves a picture of the screen.")
+                            .clicked()
+                        {
+                            self.export_png(ui.ctx());
+                        }
+                    })
+                    .response
+                    .on_hover_text("Saves what the screen shows, as samples or as a picture.");
                 });
                 ui.add_enabled_ui(!self.auto.running(), |ui| self.presets_menu(ui));
             });

@@ -2789,3 +2789,18 @@ left of `?`.
       in `App`, the button; the three out of `device_controls`. README,
       CHANGELOG and AGENTS.md tell it. Looked at under Xvfb with
       `--virtual`.
+
+## `CSV` and `PNG` in one menu
+
+Two buttons of the toolbar that do alike, saving what the screen shows,
+become one menu, `Export`, where they were: after `Presets`, before `⚙`.
+
+- Its entries: `CSV…` and `PNG…`, each with its key, Ctrl+S and Ctrl+P,
+  at the right of the entry, and what is told when it is pointed at as
+  the buttons had it. The keys stay.
+- The menu is not to be had when nothing can be saved, as the buttons
+  were.
+- `Export` and not `Save`: `Presets` has a `Save as…` of its own.
+
+- [x] 1. GUI: the menu in the toolbar. README, CHANGELOG and
+      CONTRIBUTING.md name it. Looked at under Xvfb with `--virtual`.

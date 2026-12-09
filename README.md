@@ -514,9 +514,10 @@ levels to drag, in the unit of the spectrum.
 volts: their sum, their difference or their product. It needs both
 channels: with one off it is kept as set, and says that it is not shown.
 
-`CSV` saves the samples on the screen: the time from the trigger point in
-seconds, the volts of each channel, and the math trace if it is on. `PNG`
-saves a picture of the screen.
+`Export` in the toolbar saves what the screen shows. `CSV…` saves the
+samples on the screen: the time from the trigger point in seconds, the
+volts of each channel, and the math trace if it is on. `PNG…` saves a
+picture of the screen.
 
 ### Control by another program
 

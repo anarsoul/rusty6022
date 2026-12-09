@@ -20,7 +20,8 @@ A report needs enough to see the problem without the device that had it:
 - which device it is: 6022BE, 6022BL or DSO-2020, and whether it has the
   AC modification;
 - what was done, what came of it and what was expected. A screenshot or
-  the `PNG` and `CSV` of the capture say more than a description;
+  the `PNG` and `CSV` of the capture, from `Export`, say more than a
+  description;
 - the log, written with `rusty6022 --log FILE`, with `RUST_LOG=debug` if
   the fault is in talking to the device;
 - `error.log`, if the program ended or said that it wrote one. README

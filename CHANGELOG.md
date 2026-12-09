@@ -125,8 +125,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   says why it is not shown, with a channel off. `Test signal` is a line of
   `Device`, which is open as it comes. A channel that is off shows
   `Enabled` alone.
-- `Presets`, `CSV` and `PNG` are at the right of the toolbar, before `?`,
-  and the captures a second at the right of the status bar.
+- `Presets` and `Export`, a menu that has `CSV…` and `PNG…`, are at the
+  right of the toolbar, before `⚙` and `?`, and the captures a second at the right of the status bar.
 - What is told when a control is pointed at is a few lines, of what it
   is and what to choose, where it was half a screen for `Acquire`, `ADC`
   and `Calibrate zero`: the rest is in README. `Acquire` tells each of
