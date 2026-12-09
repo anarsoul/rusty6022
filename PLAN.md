@@ -2720,7 +2720,7 @@ Small, and tried without a device, a commit each with its test:
       other channels shown the screen that rolls begins anew, as with
       any other config. A test with the virtual device: CH1 off and on
       with CH2 on, both traces of one length after it.
-- [ ] 2. GUI: `Command::Zeros` begins the screen that rolls anew when
+- [x] 2. GUI: `Command::Zeros` begins the screen that rolls anew when
       the calibration is another after it. In the window, zeros that
       changed, forgotten or found, clear the histogram and the retained
       traces. A test of the worker: no step in a constant signal.

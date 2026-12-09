@@ -376,7 +376,15 @@ impl App {
         if self.sent_zeros.as_ref() != Some(&self.prefs.zeros) {
             self.device.send(Command::Zeros(self.prefs.zeros.clone()));
             self.sent_zeros = Some(self.prefs.zeros.clone());
+            self.forget_gathered();
         }
+    }
+
+    /// The histogram and the retained traces are of captures made with
+    /// the zeros there were: with others the same level is elsewhere.
+    fn forget_gathered(&mut self) {
+        self.histogram.clear();
+        self.clear_retained();
     }
 
     /// The zeros that were found for the device that is connected.
@@ -467,6 +475,7 @@ impl App {
                     self.prefs.zeros.push((serial, zeros));
                     // The worker has them: it found them.
                     self.sent_zeros = Some(self.prefs.zeros.clone());
+                    self.forget_gathered();
                     self.notice = Some("Zero calibrated".to_owned());
                 }
                 Event::Frame(frame) => self.take_frame(frame, Some(idx) == last_frame),

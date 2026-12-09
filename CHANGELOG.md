@@ -155,6 +155,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With CH2 on, CH1 turned off and on again while the samples roll had
   its samples of before right next to the new ones, until a screen had
   passed.
+- Zeros forgotten or found: a level that stays had a step in the samples
+  that roll, and the histogram and the retained traces kept the captures
+  made with the zeros before.
 
 ## [0.1.0] - 2026-12-05
 

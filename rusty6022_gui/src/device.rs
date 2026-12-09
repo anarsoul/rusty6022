@@ -815,7 +815,14 @@ impl Worker {
             }
             Command::Zeros(zeros) => {
                 self.zeros = zeros;
+                let before = self.calibration.clone();
                 self.calibrate();
+                // The volts of the screen that rolls are of the zeros
+                // before: with those after next to them a level that
+                // stays has a step. It is begun anew.
+                if self.calibration != before {
+                    self.roll = None;
+                }
             }
             Command::CalibrateZero(channels) => match self.calibrate_zero(channels) {
                 Ok(()) => {}
@@ -1794,6 +1801,41 @@ mod tests {
             before = counts[2][0];
         }
         assert_eq!(both, settings.config());
+    }
+
+    #[test]
+    fn other_zeros_begin_the_roll_anew() {
+        // A level that stays, and zeros 10 steps off told while it rolls:
+        // 0.4 V. No frame has samples of both.
+        let handle = virtual_scope();
+        let settings = Settings {
+            time_scale: TimeScale::at_least(0.1),
+            ..Settings::default()
+        };
+        handle.send(level(0.3));
+        handle.acquire(Acquire {
+            mode: AcquireMode::Run,
+            config: settings.config(),
+        });
+        let mut all = events(&handle, |events| frames(events).len() < 3);
+        let zeros = Zeros {
+            steps: [[[Some(138.0); 2]; 4]; 2],
+        };
+        handle.send(Command::Zeros(vec![(VIRTUAL_SERIAL.to_owned(), zeros)]));
+        all.extend(events(&handle, |events| frames(events).len() < 5));
+        let means: Vec<f32> = frames(&all)
+            .iter()
+            .map(|frame| {
+                let (_, volts) = &frame.channels[0];
+                let least = volts.iter().copied().fold(f32::MAX, f32::min);
+                let most = volts.iter().copied().fold(f32::MIN, f32::max);
+                assert!(most - least < 0.1, "{least} V to {most} V");
+                (least + most) / 2.0
+            })
+            .collect();
+        assert!(means.len() >= 8, "{means:?}");
+        assert!((means[0] - 0.3).abs() < 0.05, "{means:?}");
+        assert!((means[means.len() - 1] - 0.3).abs() > 0.3, "{means:?}");
     }
 
     #[test]
