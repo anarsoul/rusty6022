@@ -55,7 +55,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An MCP server, for an agent to control the program and read the
   measurements, the samples, the spectrum and the screen: `MCP server`
   in the settings, `--mcp`, `--no-mcp` and `--mcp-port`. On 127.0.0.1 only,
-  and off unless turned on.
+  and off unless turned on; `MCP` in the status bar while it is on.
 - The trigger on the math trace: `Math` as the trigger source, where there
   is a math trace.
 - `ADC`: the most the device samples at with `Hi-res` and `Peak detect`,

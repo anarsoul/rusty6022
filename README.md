@@ -531,7 +531,9 @@ shows. It is at
 
 which is what a client is given, as with
 `claude mcp add --transport http rusty6022 http://127.0.0.1:6022/mcp`.
-It is off as the program comes, and remembered. `--mcp` and `--no-mcp`
+While it is on, a green `MCP` at the right of the status bar tells so,
+red when the port could not be had. It is off as the program comes, and
+remembered. `--mcp` and `--no-mcp`
 have it on or off for one run whatever is remembered, and
 `--mcp-port PORT` on another port.
 

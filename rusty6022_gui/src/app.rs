@@ -1052,9 +1052,20 @@ impl App {
                     ui.separator();
                     ui.label(notice);
                 }
-                // From the right: the captures a second, and before them
-                // what is under the pointer.
+                // From the right: the MCP server, the captures a second,
+                // and before them what is under the pointer.
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // A program may change the settings at any time: that
+                    // it can is to be seen.
+                    if let Some(url) = self.remote.url() {
+                        ui.label(RichText::new("MCP").strong().color(OK_COLOR))
+                            .on_hover_text(format!("The MCP server is on, at {url}."));
+                        ui.separator();
+                    } else if let Some(error) = self.remote.error() {
+                        ui.label(RichText::new("MCP").strong().color(ERROR_COLOR))
+                            .on_hover_text(format!("The MCP server is on but not there: {error}"));
+                        ui.separator();
+                    }
                     if self.mode == AcquireMode::Run {
                         ui.weak(format!("{:.1} captures/s", self.rate));
                         if !self.pointed.is_empty() {
