@@ -54,7 +54,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   made.
 - An MCP server, for an agent to control the program and read the
   measurements, the samples, the spectrum and the screen: `MCP server`
-  under `Device`, `--mcp`, `--no-mcp` and `--mcp-port`. On 127.0.0.1 only,
+  in the settings, `--mcp`, `--no-mcp` and `--mcp-port`. On 127.0.0.1 only,
   and off unless turned on.
 - The trigger on the math trace: `Math` as the trigger source, where there
   is a math trace.
@@ -88,6 +88,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The version of the program with `Copy info`, and `Modified for AC
+  coupling`, are in a window of the settings, opened by `⚙` in the
+  toolbar, left of `?`, and no longer under `Device`.
 - `Hi-res` and `Peak detect` have the device sample at 24 MS/s with one
   channel and 15 MS/s with two, at every time base down to 200 ms per
   division, where it was 10 MS/s and less at the slow ones. With two

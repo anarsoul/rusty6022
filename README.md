@@ -102,8 +102,9 @@ traces dim: it is not of anything that still comes in.
                             draw without the GPU
     rusty6022 --mcp         have the MCP server on, see below
 
-`Device` shows the version of the program and, once connected, the device,
-its firmware and its USB ID; `Copy info` copies them, for a bug report.
+`Device` shows, once connected, the device, its firmware and its USB ID.
+`⚙` in the toolbar opens the settings of the program, with its version;
+`Copy info` there copies the version and the device, for a bug report.
 An error that stops the program is written, with the versions, to
 `error.log` in `%LOCALAPPDATA%\rusty6022` on Windows, where it is also
 shown in a message box, `~/Library/Logs/rusty6022` on macOS and
@@ -337,8 +338,8 @@ calibration output, 32 Hz to 100 kHz.
 
 A device as it is sold is DC coupled. One with the
 [AC modification](docs/hantek6022_protocol.md#8-acdc-coupling-hardware-modification)
-can be switched: tick `Modified for AC coupling` under `Device`, and each
-channel gets a `Coupling`. The device can not tell whether it has it.
+can be switched: tick `Modified for AC coupling` in the settings, `⚙` in
+the toolbar, and each channel gets a `Coupling`. The device can not tell whether it has it.
 
 ### A stream of bits
 
@@ -519,7 +520,8 @@ saves a picture of the screen.
 
 ### Control by another program
 
-`MCP server` under `Device` has the program listen for clients of the
+`MCP server` in the settings, `⚙` in the toolbar, has the program listen
+for clients of the
 [Model Context Protocol](https://modelcontextprotocol.io): an agent, such
 as Claude Code, can then do what is done at the window, and read what it
 shows. It is at

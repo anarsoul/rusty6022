@@ -78,7 +78,8 @@ the same.
   draws; `auto.rs`, `Auto`, which is of the settings and a capture
   alone and has tests; `wheel.rs`, the steps the wheel of the mouse makes
   over the screen; `presets.rs`, the menu of the presets and what taking
-  and keeping one does; and `remote.rs`, the tools of the MCP server and
+  and keeping one does; `settings_window.rs`, the window of what is set of
+  the program, not of a capture; and `remote.rs`, the tools of the MCP server and
   what each does with the `App`, as a button does: the settings as JSON
   there are of a `State` alone and have tests.
 - `mcp.rs`: the MCP server, HTTP on 127.0.0.1 and JSON-RPC, on threads of

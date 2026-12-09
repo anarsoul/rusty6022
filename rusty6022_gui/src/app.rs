@@ -3,6 +3,7 @@ mod controls;
 mod presets;
 mod readout;
 mod remote;
+mod settings_window;
 mod spectrum;
 mod wheel;
 
@@ -181,6 +182,8 @@ pub struct App {
     presets: PresetsState,
     /// The window that tells the keys and what the mouse does is shown.
     help: bool,
+    /// The window of the settings of the program is shown.
+    settings_open: bool,
     /// What the wheel of the mouse turns where the pointer is, as the
     /// screens that were drawn tell it, and what is left of its turning.
     turned: Option<Turned>,
@@ -297,6 +300,7 @@ impl App {
             readout_of: None,
             presets: PresetsState::new(),
             help: false,
+            settings_open: false,
             turned: None,
             pointed: Vec::new(),
             wheel: Wheel::default(),
@@ -791,12 +795,25 @@ impl App {
             // What keeps and gives back, away from what captures: from the
             // right, so in reverse.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Both windows are in the middle: one of them at a time.
                 if ui
                     .add(egui::Button::new("?").selected(self.help))
                     .on_hover_text("The keys, and what the mouse does. ? or F1")
                     .clicked()
                 {
                     self.help = !self.help;
+                    self.settings_open &= !self.help;
+                }
+                if ui
+                    .add(egui::Button::new("⚙").selected(self.settings_open))
+                    .on_hover_text(
+                        "Settings of the program: the AC modification, the MCP server, and \
+                         its version.",
+                    )
+                    .clicked()
+                {
+                    self.settings_open = !self.settings_open;
+                    self.help = false;
                 }
                 ui.add_enabled_ui(self.can_export(), |ui| {
                     if ui
@@ -953,9 +970,11 @@ impl App {
 
         if pressed(plain, egui::Key::Questionmark) || pressed(plain, egui::Key::F1) {
             self.help = !self.help;
+            self.settings_open &= !self.help;
         }
-        if self.help && pressed(plain, egui::Key::Escape) {
+        if (self.help || self.settings_open) && pressed(plain, egui::Key::Escape) {
             self.help = false;
+            self.settings_open = false;
         }
 
         if pressed(command, egui::Key::S) && self.can_export() {
@@ -2341,6 +2360,7 @@ impl eframe::App for App {
             });
         egui::CentralPanel::default().show(ui, |ui| self.scope(ui));
         self.help_window(ui.ctx());
+        self.settings_window(ui.ctx());
         self.preset_window(ui.ctx());
 
         self.keep_trigger_level();

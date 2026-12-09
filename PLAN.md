@@ -2763,3 +2763,29 @@ link, not twice in full.
 - [x] 2. README and AGENTS.md point at it.
 
 Nothing for the CHANGELOG: the program is as it was.
+
+## A window for the settings of the program
+
+`Device` in the panel has what is of the device and what is of the
+program in one section. What is of the program, and is set once and left,
+goes to a window of its own, `Settings`, opened by `⚙` in the toolbar,
+left of `?`.
+
+- In the window: `Modified for AC coupling`; `MCP server` with its
+  address or its error; the version of the program with `Copy info`,
+  which copies it, last, as what is about a program is.
+- Laid out as the window of the keys is, a grid: what a row is of in
+  strong letters at the left, `Device`, `Control`, `Program`, and the
+  row at the right. The names of the boxes are as they were under
+  `Device`.
+- Left under `Device`: the device and its firmware once connected,
+  `Test signal`, `Calibrate zero` and `Forget`.
+- The window is as that of the keys: in the middle, not to be resized,
+  closed by its cross, its button or Escape. One of the two at a time:
+  opening one closes the other, as both are in the middle.
+- No key for it: it is not opened often.
+
+- [x] 1. GUI: `app/settings_window.rs` with the window, `settings_open`
+      in `App`, the button; the three out of `device_controls`. README,
+      CHANGELOG and AGENTS.md tell it. Looked at under Xvfb with
+      `--virtual`.
