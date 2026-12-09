@@ -113,14 +113,37 @@ longer live.
     rusty6022 --log FILE    write the log to FILE
     rusty6022 --fallback-adapter
                             render without the GPU
-    rusty6022 --mcp         enable the MCP server, see below
+    rusty6022 --mcp         enable the MCP server for this run, see below
+    rusty6022 --no-mcp      disable the MCP server for this run
+    rusty6022 --mcp-port PORT
+                            run the MCP server on another port
+    rusty6022 --help        print the options
+
+### Program settings
+
+`⚙` in the toolbar, left of `?`, opens the `Settings` window. It holds
+what belongs to the program and the hardware, not to a capture:
+
+- `Modified for AC coupling`: adds a `Coupling` choice to each channel, see
+  [Test signal and AC coupling](#test-signal-and-ac-coupling).
+- `MCP server`: lets other programs control the scope, see
+  [Remote control (MCP)](#remote-control-mcp). While the server is running,
+  its address is shown below the checkbox; click it to copy it.
+- The program version, and `Copy info`.
+
+These settings are remembered, and presets do not change them. Press `Esc`
+or `⚙` again to close the window. The `Settings` window and the keyboard
+and mouse help are shown one at a time.
+
+The `Device` section of the panel keeps what is used with the scope at
+hand: `Test signal`, and `Calibrate zero` with `Forget`.
 
 ### Device info and bug reports
 
 Once connected, the `Device` section shows the scope model, firmware
-version and USB ID. `⚙` in the toolbar opens the program settings, including
-the version; `Copy info` there copies the versions and device details for
-a bug report.
+version and USB ID. `Copy info` in the `Settings` window copies the
+program and firmware versions, the operating system and the device details
+for a bug report.
 
 A fatal error is written, with the versions, to `error.log` in:
 
@@ -625,9 +648,11 @@ and read what it shows. The server is at
 which is the address to give a client, e.g.
 `claude mcp add --transport http rusty6022 http://127.0.0.1:6022/mcp`.
 While it is running, a green `MCP` appears at the right of the status bar;
-it turns red if the port could not be opened. The server is off by
-default, and the setting is remembered. `--mcp` and `--no-mcp` override it
-for one run, and `--mcp-port PORT` uses another port.
+it turns red if the port could not be opened, and the `Settings` window
+shows the error in place of the address. The server is off by default, and
+the setting is remembered. `--mcp` and `--no-mcp` override it for one run,
+during which the checkbox cannot be changed, and `--mcp-port PORT` uses
+another port.
 
 Tools:
 
@@ -635,6 +660,7 @@ Tools:
 | --- | --- |
 | `get_state` | The device, capture status and all settings |
 | `connect`, `disconnect` | Connect to the scope, or with `virtual` to the virtual device |
+| `calibrate_zero` | Measure the zero levels with the inputs at 0 V, as `Calibrate zero` does, or with `forget` discard them |
 | `acquire` | `run`, `stop`, `single` or `auto`; the last two return when done, with an error if interrupted |
 | `set` | Any setting: scales, positions, time base, trigger, math, virtual device signals, view |
 | `preset` | Presets: `list`, `load`, `save` or `delete` by `name` |
