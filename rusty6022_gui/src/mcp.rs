@@ -355,10 +355,17 @@ fn respond(request: &Request, shared: &Shared) -> (u16, Option<Value>) {
         return (405, None);
     }
     let Ok(message) = serde_json::from_slice::<Value>(&request.body) else {
-        return (400, Some(error(&Value::Null, -32700, "not JSON")));
+        return (
+            400,
+            Some(error(
+                &Value::Null,
+                -32700,
+                "The request body is not valid JSON.",
+            )),
+        );
     };
     let Some(message) = message.as_object() else {
-        let text = "one message to a request: batches are not taken";
+        let text = "Batches are not supported. Send one message per request.";
         return (400, Some(error(&Value::Null, -32600, text)));
     };
     // What needs no answer: an answer of the client, to nothing that was
@@ -411,7 +418,7 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, (i32
                 .as_array()
                 .is_some_and(|tools| tools.iter().any(|tool| tool["name"] == name));
             if !known {
-                return Err((-32602, format!("no tool `{name}`")));
+                return Err((-32602, format!("Unknown tool `{name}`.")));
             }
             let arguments = match params.get("arguments") {
                 None | Some(Value::Null) => json!({}),
@@ -419,7 +426,7 @@ fn dispatch(shared: &Shared, method: &str, params: &Value) -> Result<Value, (i32
             };
             Ok(call(shared, name, arguments))
         }
-        other => Err((-32601, format!("no method `{other}`"))),
+        other => Err((-32601, format!("Unknown method `{other}`."))),
     }
 }
 
@@ -451,8 +458,8 @@ fn call(shared: &Shared, name: &str, arguments: Value) -> Value {
         // A window that is not drawn takes nothing: one that is hidden,
         // on Wayland, is not.
         Err(RecvTimeoutError::Timeout) => Err(
-            "The window did not answer. It answers when it is drawn: see that it is not \
-             hidden or minimized."
+            "The window did not answer. It answers only while it is drawn: make sure it \
+             is not hidden or minimized."
                 .to_owned(),
         ),
         Err(RecvTimeoutError::Disconnected) => Err("The MCP server was turned off.".to_owned()),

@@ -2838,3 +2838,20 @@ The spectrum is of a display of its own, of the size of the window.
 
 Read against the pictures, `docs/pdm.md` and the README are as they
 were: nothing they tell has changed.
+
+## Plain English for --help, --version and MCP errors
+
+a581db1 left three groups of user-facing text in the old style. Wording
+only: options, JSON fields, error conditions and behaviour stay.
+
+- [x] 1. `USAGE` in `main.rs`: CLI style, each line checked against the
+      code (`--mcp-port` alone does not enable the server; `--log`
+      truncates the file). The three messages of `refuse` with it.
+- [x] 2. `versions()` in `app.rs`: `bundled firmware 0x…`. Nothing parses
+      it: CI, README and CONTRIBUTING.md only name `--version`.
+- [x] 3. Every error returned to an MCP client, in `remote.rs` and
+      `mcp.rs`, and those of the presets in `presets.rs` and `state.rs`
+      that the `preset` tool passes on: what is wrong, then what to call
+      or change. The fragments the tests match with them.
+- [x] 4. CHANGELOG line, the checks, `--help` and `--version` run and
+      read, an error or two read over `--mcp --virtual`.

@@ -43,7 +43,7 @@ impl App {
     /// Sets what the preset has. Not while Auto is setting them.
     pub(super) fn load_preset(&mut self, name: &str) -> Result<(), String> {
         if self.auto.running() {
-            return Err("Auto is finding settings: wait for it.".to_owned());
+            return Err("Auto is running. Wait for it to finish.".to_owned());
         }
         self.prefs = self.presets.files.load(name, &self.prefs)?;
         // The level is where the preset has it: it is not to go along
@@ -59,7 +59,7 @@ impl App {
     /// Keeps the settings as they are under the name.
     pub(super) fn save_preset(&mut self, name: &str) -> Result<(), String> {
         if self.auto.running() {
-            return Err("Auto is finding settings: wait for it.".to_owned());
+            return Err("Auto is running. Wait for it to finish.".to_owned());
         }
         self.presets.last = self.presets.files.save(name, &self.prefs)?;
         self.presets.names = self.presets.files.names();

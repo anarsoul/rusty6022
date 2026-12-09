@@ -77,7 +77,7 @@ pub const VERSION: &str = env!("VERSION");
 /// The program, the system, and the firmware the program brings.
 pub fn versions() -> String {
     format!(
-        "Rusty6022 {VERSION}\n{} {}\nfirmware it brings 0x{:04X}\n",
+        "Rusty6022 {VERSION}\n{} {}\nbundled firmware 0x{:04X}\n",
         std::env::consts::OS,
         std::env::consts::ARCH,
         rusty6022_lib::firmware::VERSION,

@@ -239,7 +239,9 @@ impl App {
                     None => false,
                 };
                 if self.link != Link::Disconnected {
-                    return Err("There is a device already: `disconnect` first.".to_owned());
+                    return Err(
+                        "A device is already connected. Call `disconnect` first.".to_owned()
+                    );
                 }
                 self.connect(virtual_device);
                 Ok(Reply::When(Wait::Linked))
@@ -255,7 +257,7 @@ impl App {
             "set" => {
                 if self.auto.running() {
                     return Err(
-                        "Auto is finding settings: wait for it, or `acquire` with mode `stop`."
+                        "Auto is running. Wait for it to finish, or call `acquire` with mode `stop`."
                             .to_owned(),
                     );
                 }
@@ -290,7 +292,7 @@ impl App {
                 let name = || {
                     map.get("name")
                         .and_then(Value::as_str)
-                        .ok_or("`name`, the name of the preset, is needed.".to_owned())
+                        .ok_or("name is required: the name of the preset.".to_owned())
                 };
                 match map.get("action").and_then(Value::as_str) {
                     Some("list") => {}
@@ -303,9 +305,7 @@ impl App {
                     Some("save") => self.save_preset(name()?)?,
                     Some("delete") => self.delete_preset(name()?)?,
                     _ => {
-                        return Err(
-                            "`action` is one of `list`, `load`, `save`, `delete`.".to_owned()
-                        );
+                        return Err("action must be one of: list, load, save, delete.".to_owned());
                     }
                 }
                 Ok(Reply::Now(text(&json!({"presets": self.preset_names()}))))
@@ -318,7 +318,7 @@ impl App {
             "calibrate_zero" => {
                 let map = object(arguments, "calibrate_zero", &["forget", "timeout_s"])?;
                 if !self.connected() {
-                    return Err("No device is connected: `connect` first.".to_owned());
+                    return Err("No device is connected. Call `connect` first.".to_owned());
                 }
                 if map
                     .get("forget")
@@ -327,38 +327,41 @@ impl App {
                     == Some(true)
                 {
                     if self.zeroing {
-                        return Err("Zeros are being found: forget them after that.".to_owned());
+                        return Err(
+                            "Zero calibration is in progress. Retry after it finishes.".to_owned()
+                        );
                     }
                     self.forget_zero();
                     return Ok(Reply::Now(text(&self.zeros_json())));
                 }
                 if !self.has_serial() {
                     return Err(
-                        "The device tells no serial number to keep its zeros by.".to_owned()
+                        "This device reports no serial number to store the zero calibration under."
+                            .to_owned(),
                     );
                 }
                 if self.prefs.settings.enabled_channels().is_empty() {
-                    return Err("No channel is enabled.".to_owned());
+                    return Err("No channel is enabled. Enable ch1 with `set`.".to_owned());
                 }
                 if !self.calibrate_zero() {
-                    return Err("Zeros are being found already.".to_owned());
+                    return Err("Zero calibration is already in progress.".to_owned());
                 }
                 Ok(Reply::When(Wait::Zeroed))
             }
             "get_measurements" => self.remote_measurements().map(Reply::Now),
             "get_samples" => self.remote_samples(arguments).map(Reply::Now),
             "get_spectrum" => self.remote_spectrum(arguments).map(Reply::Now),
-            other => Err(format!("no tool `{other}`")),
+            other => Err(format!("Unknown tool `{other}`.")),
         }
     }
 
     /// Whether captures are to come.
     fn capturing(&self) -> Result<(), String> {
         if !self.connected() {
-            return Err("No device is connected: `connect` first.".to_owned());
+            return Err("No device is connected. Call `connect` first.".to_owned());
         }
         if self.mode == AcquireMode::Stop {
-            return Err("Nothing is being captured: `acquire` first.".to_owned());
+            return Err("Capturing is stopped. Call `acquire` first.".to_owned());
         }
         Ok(())
     }
@@ -368,21 +371,22 @@ impl App {
         let mode = map
             .get("mode")
             .and_then(Value::as_str)
-            .ok_or("mode: one of run, stop, single, auto")?;
+            .ok_or("mode must be one of: run, stop, single, auto.")?;
         if mode == "stop" {
             self.end_auto();
             self.mode = AcquireMode::Stop;
             return Ok(Reply::Now(text(&self.state_json(false))));
         }
         if !self.connected() {
-            return Err("No device is connected: `connect` first.".to_owned());
+            return Err("No device is connected. Call `connect` first.".to_owned());
         }
         if self.prefs.settings.enabled_channels().is_empty() {
-            return Err("No channel is enabled.".to_owned());
+            return Err("No channel is enabled. Enable ch1 with `set`.".to_owned());
         }
         if self.auto.running() {
             return Err(
-                "Auto is finding settings: wait for it, or `acquire` with mode `stop`.".to_owned(),
+                "Auto is running. Wait for it to finish, or call `acquire` with mode `stop`."
+                    .to_owned(),
             );
         }
         match mode {
@@ -399,7 +403,7 @@ impl App {
                 Ok(Reply::When(Wait::Auto))
             }
             other => Err(format!(
-                "mode: `{other}` is none of run, stop, single, auto"
+                "mode: `{other}` is not valid. Use one of: run, stop, single, auto."
             )),
         }
     }
@@ -415,15 +419,15 @@ impl App {
                     Wait::Linked => "The device is not connected yet.",
                     Wait::Unlinked => "The device is not disconnected yet.",
                     Wait::Single(_) => {
-                        "No capture yet: the signal has not passed the trigger level. The \
-                         program still waits for it: `get_state` tells when it has stopped, \
-                         `acquire` with mode `stop` ends it."
+                        "No capture yet: the signal has not crossed the trigger level. The \
+                         program is still waiting for it. Call `get_state` to see whether \
+                         it has stopped, or `acquire` with mode `stop` to cancel."
                     }
-                    Wait::Auto => "Auto has not found settings yet, and goes on.",
-                    Wait::Zeroed => "The zeros are not found yet.",
+                    Wait::Auto => "Auto has not finished yet and is still running.",
+                    Wait::Zeroed => "Zero calibration has not finished yet.",
                     Wait::Capture(_) => {
-                        "No capture yet: with the trigger mode Normal there is none until \
-                         the signal passes the trigger level."
+                        "No capture yet. In trigger mode Normal, a capture is taken only \
+                         when the signal crosses the trigger level."
                     }
                 };
                 waiting.call.answer(Err(what.to_owned()));
@@ -444,7 +448,9 @@ impl App {
                 Link::Connected(_) => true,
                 Link::Disconnected => {
                     let fault = self.error.clone();
-                    return Some(Err(fault.unwrap_or_else(|| "Not connected.".to_owned())));
+                    return Some(Err(
+                        fault.unwrap_or_else(|| "The device is not connected.".to_owned())
+                    ));
                 }
             },
             Wait::Unlinked => self.link == Link::Disconnected,
@@ -463,15 +469,15 @@ impl App {
             Wait::Single(after) => {
                 // The capture first, as below.
                 if self.captures <= *after && self.mode == AcquireMode::Stop {
-                    return Some(Err(self.ended("Capturing has stopped and no capture came.")));
+                    return Some(Err(
+                        self.ended("Capturing stopped before a capture was taken.")
+                    ));
                 }
                 self.mode == AcquireMode::Stop
             }
             Wait::Auto => {
                 if self.auto.cut_short() {
-                    return Some(Err(
-                        self.ended("Auto was ended before it had found settings.")
-                    ));
+                    return Some(Err(self.ended("Auto was stopped before it found settings.")));
                 }
                 !self.auto.running()
             }
@@ -580,7 +586,7 @@ impl App {
     fn remote_measurements(&mut self) -> Result<Vec<Content>, String> {
         self.decode_shown();
         if self.traces.is_empty() {
-            return Err("Nothing was captured yet.".to_owned());
+            return Err("No capture yet. Call `acquire` first.".to_owned());
         }
         let math = self.math_trace();
         let mut traces = Map::new();
@@ -642,7 +648,7 @@ impl App {
         let path = path_of(map)?;
         self.decode_shown();
         if self.traces.is_empty() {
-            return Err("Nothing was captured yet.".to_owned());
+            return Err("No capture yet. Call `acquire` first.".to_owned());
         }
         let math = self.math_trace();
         let csv = export::csv(&self.traces, &self.prefs.settings, math.as_ref());
@@ -704,21 +710,21 @@ impl App {
         let path = path_of(map)?;
         self.decode_shown();
         if self.traces.is_empty() {
-            return Err("Nothing was captured yet.".to_owned());
+            return Err("No capture yet. Call `acquire` first.".to_owned());
         }
         let math = self.math_trace();
         let (name, trace, per_div, unit) = match map.get("source").map(Value::as_str) {
             Some(Some("math")) => {
                 let math = math
                     .as_ref()
-                    .ok_or("There is no math trace: it needs both channels and `math` set.")?;
+                    .ok_or("No math trace. Enable both channels and set `math`.")?;
                 ("math", &math.trace, math.per_div, math.unit)
             }
             Some(Some(name @ ("ch1" | "ch2"))) => {
                 let channel = if name == "ch1" { 1 } else { 2 };
                 let trace = self
                     .trace_of(channel)
-                    .ok_or_else(|| format!("Nothing was captured of {name}."))?;
+                    .ok_or_else(|| format!("No capture yet for {name}."))?;
                 (name, trace, self.volts_of(channel).per_div, "V")
             }
             // The first there is.
@@ -727,7 +733,7 @@ impl App {
                 let name = if trace.channel == 1 { "ch1" } else { "ch2" };
                 (name, trace, self.volts_of(trace.channel).per_div, "V")
             }
-            Some(_) => return Err(format!("source: one of {}", SOURCES.join(", "))),
+            Some(_) => return Err(format!("source must be one of: {}.", SOURCES.join(", "))),
         };
         // Of all that was captured, not of the screen alone, in the unit
         // of the trace at the probe: as the view has it.
@@ -775,9 +781,15 @@ impl App {
     fn remote_screenshot(&mut self, ctx: &egui::Context, call: Call) {
         let asked = object(&call.arguments, "screenshot", &["area", "path"]).and_then(|map| {
             let rect = match map.get("area").and_then(Value::as_str) {
-                None | Some("screen") => self.screen_rect.ok_or("The screen is not drawn yet.")?,
+                None | Some("screen") => self
+                    .screen_rect
+                    .ok_or("The screen has not been drawn yet. Retry.")?,
                 Some("window") => egui::Rect::EVERYTHING,
-                Some(other) => return Err(format!("area: `{other}` is none of screen, window")),
+                Some(other) => {
+                    return Err(format!(
+                        "area: `{other}` is not valid. Use `screen` or `window`."
+                    ));
+                }
             };
             Ok((rect, path_of(map)?))
         });
@@ -921,10 +933,10 @@ fn object<'a>(
 ) -> Result<&'a Map<String, Value>, String> {
     let map = value
         .as_object()
-        .ok_or_else(|| format!("{what}: an object, with any of {}", keys.join(", ")))?;
+        .ok_or_else(|| format!("{what} must be an object with any of: {}.", keys.join(", ")))?;
     match map.keys().find(|key| !keys.contains(&key.as_str())) {
         Some(key) => Err(format!(
-            "{what}: there is no `{key}`. There are {}",
+            "{what}: unknown key `{key}`. Valid keys: {}.",
             keys.join(", ")
         )),
         None => Ok(map),
@@ -934,14 +946,25 @@ fn object<'a>(
 fn boolean(value: &Value, what: &str) -> Result<bool, String> {
     value
         .as_bool()
-        .ok_or_else(|| format!("{what}: true or false"))
+        .ok_or_else(|| format!("{what} must be true or false."))
 }
 
 fn number(value: &Value, what: &str, range: std::ops::RangeInclusive<f64>) -> Result<f64, String> {
     value
         .as_f64()
         .filter(|number| range.contains(number))
-        .ok_or_else(|| format!("{what}: a number from {} to {}", range.start(), range.end()))
+        .ok_or_else(|| {
+            // Without an upper limit, f64::MAX is not one to print.
+            if *range.end() == f64::MAX {
+                format!("{what} must be a number, {} or greater.", range.start())
+            } else {
+                format!(
+                    "{what} must be a number from {} to {}.",
+                    range.start(),
+                    range.end()
+                )
+            }
+        })
 }
 
 /// The limits of THD+N there are, in Hz.
@@ -967,7 +990,7 @@ fn choice<T: Copy>(
                 .copied()
                 .find(|of| name(*of).eq_ignore_ascii_case(text))
         })
-        .ok_or_else(|| format!("{what}: one of {}", names(all, &name).join(", ")))
+        .ok_or_else(|| format!("{what} must be one of: {}.", names(all, &name).join(", ")))
 }
 
 /// The one of `all` that is `wanted`, as near as a number written by hand
@@ -983,7 +1006,10 @@ fn nearest<T: Copy>(
         .find(|value| (of(*value) - wanted).abs() <= wanted.abs() * 1e-3)
         .ok_or_else(|| {
             let all: Vec<String> = all.iter().map(|value| of(*value).to_string()).collect();
-            format!("{what}: {wanted} is none of {}", all.join(", "))
+            format!(
+                "{what}: {wanted} is not valid. Use one of: {}.",
+                all.join(", ")
+            )
         })
 }
 
@@ -997,7 +1023,7 @@ fn path_of(map: &Map<String, Value>) -> Result<Option<PathBuf>, String> {
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .map(Some)
-        .ok_or_else(|| "path: the whole path of a file, from the root".to_owned())
+        .ok_or_else(|| "path must be an absolute file path.".to_owned())
 }
 
 fn set_channel(settings: &mut Settings, idx: usize, value: &Value) -> Result<(), String> {
@@ -1097,7 +1123,12 @@ fn set_trigger(settings: &mut Settings, value: &Value) -> Result<(), String> {
             Some("ch1") => 1,
             Some("ch2") => 2,
             Some("math") => MATH_CHANNEL,
-            _ => return Err(format!("trigger.source: one of {}", SOURCES.join(", "))),
+            _ => {
+                return Err(format!(
+                    "trigger.source must be one of: {}.",
+                    SOURCES.join(", ")
+                ));
+            }
         };
     }
     if let Some(value) = map.get("slope") {
@@ -1125,8 +1156,8 @@ fn set_trigger(settings: &mut Settings, value: &Value) -> Result<(), String> {
             .filter(|level| (least - slack..=most + slack).contains(level))
             .ok_or_else(|| {
                 format!(
-                    "trigger.level_v, which is to be on the screen at the scale and position \
-                     of its source: a number from {least} to {most}"
+                    "trigger.level_v must be a number from {least} to {most}: the level \
+                     has to be on screen at the scale and position of its source."
                 )
             })?;
         settings.trigger_level_div = (zero + level as f32 / per_div).clamp(-limit, limit);
@@ -1141,8 +1172,8 @@ fn set_trigger(settings: &mut Settings, value: &Value) -> Result<(), String> {
         let used = source_name(settings.trigger_channel());
         if value.as_str() != Some(&used) {
             return Err(format!(
-                "trigger.source_used is told, not set, and is {used} with these settings: \
-                 set trigger.source, with its channel on or the math trace there"
+                "trigger.source_used is read-only (currently {used} with these settings). \
+                 Set trigger.source instead, with its channel enabled or `math` set."
             ));
         }
     }
@@ -1204,7 +1235,7 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
             .and_then(|rate| ADC_RATES.into_iter().find(|of| *of as f64 == rate));
         if !max && rate.is_none() {
             return Err(format!(
-                "adc_rate_hz: \"max\" or one of {}",
+                "adc_rate_hz must be \"max\" or one of: {}.",
                 ADC_RATES.map(|rate| rate.to_string()).join(", ")
             ));
         }
@@ -1219,7 +1250,7 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
             .as_f64()
             .and_then(|hz| cal_frequency_byte(hz.round() as u32))
             .map(|(_, hz)| hz)
-            .ok_or("cal_frequency_hz: from 32 to 100000")?;
+            .ok_or("cal_frequency_hz must be a number from 32 to 100000.")?;
     }
     if let Some(value) = map.get("ac_mod") {
         settings.ac_mod = boolean(value, "ac_mod")?;
@@ -1252,7 +1283,7 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
     if let Some(value) = map.get("measures") {
         let fault = || {
             format!(
-                "measures: a list of any of {}",
+                "measures must be a list of any of: {}.",
                 names(&Measure::ALL, Measure::name).join(", ")
             )
         };
@@ -1279,7 +1310,7 @@ pub(super) fn set(prefs: &mut State, arguments: &Value) -> Result<(), String> {
             None => {
                 let limits: Vec<String> = limits_hz().iter().map(u32::to_string).collect();
                 return Err(format!(
-                    "thd_n_limit_hz: \"none\" or one of {}",
+                    "thd_n_limit_hz must be \"none\" or one of: {}.",
                     limits.join(", ")
                 ));
             }
@@ -1902,42 +1933,45 @@ mod tests {
     #[test]
     fn what_can_not_be_set() {
         let faults = [
-            (json!([]), "set: an object"),
-            (json!({"timebase": 1e-3}), "there is no `timebase`"),
-            (json!({"time_per_div": 3e-3}), "is none of"),
+            (json!([]), "set must be an object"),
+            (json!({"timebase": 1e-3}), "unknown key `timebase`"),
+            (json!({"time_per_div": 3e-3}), "is not valid"),
             (
                 json!({"ch1": {"volts_per_div": 0.3}}),
-                "0.3 is none of 0.02, 0.05",
+                "0.3 is not valid. Use one of: 0.02, 0.05",
             ),
             (
                 json!({"ch1": {"probe": "x10", "volts_per_div": 0.1}}),
-                "none of 0.2, 0.5",
+                "one of: 0.2, 0.5",
             ),
             (json!({"ch1": {"position_div": 4.5}}), "from -4 to 4"),
-            (json!({"ch3": {}}), "there is no `ch3`"),
+            (json!({"ch3": {}}), "unknown key `ch3`"),
             (
                 json!({"ch2": {"signal": {"waveform": "saw"}}}),
-                "one of off, sine",
+                "one of: off, sine",
             ),
             (
                 json!({"trigger": {"mode": "never"}}),
-                "one of Auto, Normal, Single",
+                "one of: Auto, Normal, Single",
             ),
             (
                 json!({"trigger": {"source": "ch3"}}),
-                "one of ch1, ch2, math",
+                "one of: ch1, ch2, math",
             ),
             (
                 json!({"measures": ["vpp", "nonsense"]}),
-                "a list of any of vpp",
+                "a list of any of: vpp",
             ),
             (json!({"cal_frequency_hz": 7}), "from 32 to 100000"),
             (json!({"hi_res_order": 7}), "from 2 to 4"),
             (json!({"hi_res_flat": "yes"}), "true or false"),
-            (json!({"thd_n_limit_hz": 30000}), "\"none\" or one of 20000"),
+            (
+                json!({"thd_n_limit_hz": 30000}),
+                "\"none\" or one of: 20000",
+            ),
             (
                 json!({"adc_rate_hz": 7_000_000}),
-                "\"max\" or one of 24000000",
+                "\"max\" or one of: 24000000",
             ),
             (json!({"smooth": 1}), "true or false"),
         ];

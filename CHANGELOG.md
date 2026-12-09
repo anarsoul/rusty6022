@@ -134,6 +134,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The hover texts, the keys and mouse help, the hints of the status bar
   and the descriptions of the MCP tools are in plain technical English,
   with the usual terms: Nyquist, aliasing, leakage, LSB.
+- So are `--help`, `--version`, which says `bundled firmware`, and the
+  errors of the MCP server: each says what is wrong and what to call or
+  change.
 - The markers of the spectrum are on the highest peak and on twice its
   frequency, and stay with them, until one is dragged: before, they
   started at a quarter and at half of the span, where nothing is. `To

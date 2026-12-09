@@ -19,20 +19,19 @@ const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
                  [--log FILE] [--fallback-adapter]
                  [--mcp | --no-mcp] [--mcp-port PORT]
 
-  --connect           connect to the device at the start
-  --run               connect, and capture
-  --auto              connect, and find settings that show the signal
-  --virtual           to a device made in the program, of signals made in it
-  --log FILE          write the log to FILE, made anew
-  --fallback-adapter  draw without the GPU, with a software adapter, as
-                      is done when the GPU fails
-  --mcp               have the MCP server on for this run, at
-                      http://127.0.0.1:6022/mcp, whatever is set in Settings
-  --no-mcp            have it off for this run
-  --mcp-port PORT     have it on another port
-  --version           tell the versions of the program and the firmware it
-                      brings
-  --help              tell this";
+  --connect           connect to the device on startup
+  --run               connect and start capturing
+  --auto              connect and find settings that show the signal
+  --virtual           use a simulated device with built-in test signals
+  --log FILE          write the log to FILE (overwritten)
+  --fallback-adapter  render without the GPU, using a software adapter
+                      (done automatically when the GPU fails)
+  --mcp               enable the MCP server at http://127.0.0.1:6022/mcp
+                      for this run, regardless of Settings
+  --no-mcp            disable the MCP server for this run
+  --mcp-port PORT     use PORT for the MCP server instead of 6022
+  --version           print the program and bundled firmware versions
+  --help              print this help";
 
 /// A program of the Windows subsystem has no console: what it prints goes
 /// nowhere unless it takes that of the command line it was started from.
@@ -177,14 +176,14 @@ fn main() -> eframe::Result {
             "--virtual" => virtual_device = true,
             "--log" => match arguments.next() {
                 Some(path) => log = Some(path),
-                None => refuse("--log: of no file"),
+                None => refuse("--log needs a file name"),
             },
             "--fallback-adapter" => fallback = true,
             "--mcp" => remote.forced = Some(true),
             "--no-mcp" => remote.forced = Some(false),
             "--mcp-port" => match arguments.next().map(|port| port.parse()) {
                 Some(Ok(port)) => remote.port = port,
-                _ => refuse("--mcp-port: of no port"),
+                _ => refuse("--mcp-port needs a port number"),
             },
             "--help" | "-h" => {
                 attach_console();
@@ -196,7 +195,7 @@ fn main() -> eframe::Result {
                 print!("{}", app::versions());
                 return Ok(());
             }
-            other => refuse(&format!("{other}: not understood")),
+            other => refuse(&format!("unknown option: {other}")),
         }
     }
     if let Err(error) = init_log(log.as_deref()) {
