@@ -2804,3 +2804,37 @@ become one menu, `Export`, where they were: after `Presets`, before `⚙`.
 
 - [x] 1. GUI: the menu in the toolbar. README, CHANGELOG and
       CONTRIBUTING.md name it. Looked at under Xvfb with `--virtual`.
+
+## The screenshots, a fourth time
+
+The screenshots are of the program before the window of the settings,
+`⚙` in the toolbar, the menu `Export` in place of `CSV` and `PNG`, and
+`MCP` in the status bar. They are taken again of the device, of the same
+signals with the same settings as in "The screenshots, a third time" and
+in the same way: under Xvfb at 1280×740 with a `gui.conf` of their own
+that has the zeros of the user's, `--run --mcp`, `screenshot` with
+`"area": "window"`, `Average` with xdotool, `optipng`.
+
+- [x] 1. `time.png`: CH1 on the calibration output, 1 kHz, 500 mV/div,
+      200 µs/div, `Hi-res`, `Smooth`, time and voltage cursors on a
+      period.
+- [x] 2. The PDM at 10x: `pdm-bits.png`, `pdm-bits-graded.png` at
+      1 µs/div and `pdm-band.png`, `pdm-band-graded.png` at 2 ms/div,
+      1 V/div, `Sample`, `Retain` of a second; `pdm-hires.png` at
+      2 ms/div, `Hi-res` of order 3, no `Retain`.
+- [x] 3. The PDM at 1x: `pdm-bits-1x.png`, 1 V/div, 500 ns/div, `Hi-res`
+      of order 3 with `ADC` at `Max`, `Retain` of a second, graded,
+      `Smooth` off; `spectrum.png`, 1 V/div, 1 µs/div, `Sample`, 2048
+      points, the mean of 16, `Hann`, the frequencies not by their
+      logarithm.
+- [x] 4. `docs/pdm.md` and the README checked against the new pictures.
+
+`pdm-hires.png` and `spectrum.png` are again the ones of a series, of
+eight each, most like what the text tells. Display 99 was taken by an
+Xvfb of 640×480 left from before, and `xvfb-run -n 99` used that one
+without a word: the window is drawn at its own size all the same, but
+the pointer does not get below 480, and `Average` was out of its reach.
+The spectrum is of a display of its own, of the size of the window.
+
+Read against the pictures, `docs/pdm.md` and the README are as they
+were: nothing they tell has changed.
