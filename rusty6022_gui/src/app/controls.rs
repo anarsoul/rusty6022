@@ -4,7 +4,7 @@ use eframe::egui::{self, RichText};
 use rusty6022_lib::Scale;
 use rusty6022_lib::protocol::{CAL_FREQUENCIES, fastest_rate};
 
-use super::{App, Link, grid, section, stepper};
+use super::{App, grid, section, stepper};
 use crate::analysis::MathOp;
 use crate::format::{format_cal_frequency, format_math, format_scale, format_si, parse_volts};
 use crate::generator::{ADC_NOISE, FREQUENCIES, Waveform, format_frequency, parse_frequency};
@@ -14,7 +14,6 @@ use crate::settings::{
     TimeScale, TriggerMode, TriggerSlope, UNITS_PER_DIV, V_DIVS,
 };
 use crate::state::View;
-use rusty6022_lib::calibration::{GAINS, Zeros};
 use rusty6022_lib::decimate::CIC_ORDERS;
 
 const ACQUIRE_HINT: &str = "How each displayed point is made when the ADC samples faster than the time base needs (500 ns/div and slower).";
@@ -41,24 +40,6 @@ fn acquire_hint(acquisition: Acquisition) -> &'static str {
              displayed point still show. Min, Max and Vpp use the band."
         }
     }
-}
-
-/// The zeros that were found, a line for each channel and gain.
-fn zeros_told(zeros: &Zeros) -> String {
-    let mut lines = Vec::new();
-    for channel in 0..NUM_CHANNELS {
-        for (index, gain) in GAINS.into_iter().enumerate() {
-            let [below, at] = [false, true].map(|fast| zeros.at(fast, index, channel));
-            let line = match (below, at) {
-                (None, None) => continue,
-                (Some(below), None) => format!("{below}"),
-                (None, Some(at)) => format!("{at} at 30 MS/s"),
-                (Some(below), Some(at)) => format!("{below}, {at} at 30 MS/s"),
-            };
-            lines.push(format!("CH{} x{gain}: {line}", channel + 1));
-        }
-    }
-    lines.join("\n")
 }
 
 const ZOOM_HINT: &str = "Show a magnified part of the screen below it, at a faster time base. \
@@ -196,20 +177,11 @@ impl App {
         });
     }
 
-    /// What the device is, and what is set of it apart from a capture.
+    /// What is set of the device at hand apart from a capture. What it is,
+    /// and its zeros, are in the window of the settings.
     fn device_controls(&mut self, ui: &mut egui::Ui) {
-        let zeros = self.zeros().map(zeros_told);
-        let (zeroing, has_serial) = (self.zeroing, self.has_serial());
         let settings = &mut self.prefs.settings;
-        let connected = match &self.link {
-            Link::Connected(connected) => Some(connected),
-            _ => None,
-        };
-        let (mut calibrate, mut forget) = (false, false);
         section(ui, "Device", None, true, |ui| {
-            if let Some(connected) = connected {
-                ui.label(format!("{}, {}", connected.name, connected.details()));
-            }
             ui.horizontal(|ui| {
                 let hint = "Frequency of the ~2 V square wave on the calibration output.";
                 ui.label("Test signal").on_hover_text(hint);
@@ -221,45 +193,7 @@ impl App {
                     |hz| format_cal_frequency(*hz),
                 );
             });
-            ui.horizontal(|ui| {
-                let hint = "Measure the 0 V offset of each gain and use it instead of the factory \
-                     calibration in the EEPROM, which may be off. Short the inputs of the \
-                     enabled channels first (probe tip to its ground clip). Nothing is \
-                     written to the device.";
-                let found = match &zeros {
-                    Some(zeros) => {
-                        format!("{hint}\n\nMeasured zero levels, in ADC codes (LSB):\n{zeros}")
-                    }
-                    None if connected.is_some() && !has_serial => {
-                        format!(
-                            "{hint}\n\nNot available: this device reports no serial number to \
-                             store the result under."
-                        )
-                    }
-                    None => hint.to_owned(),
-                };
-                calibrate = ui
-                    .add_enabled(has_serial && !zeroing, egui::Button::new("Calibrate zero"))
-                    .on_hover_text(&found)
-                    .on_disabled_hover_text(&found)
-                    .clicked();
-                if zeros.is_some() {
-                    let hint = "Discard the measured offsets for this device and go back to the \
-                         factory calibration in its EEPROM.";
-                    forget = ui
-                        .add_enabled(!zeroing, egui::Button::new("Forget"))
-                        .on_hover_text(hint)
-                        .on_disabled_hover_text(hint)
-                        .clicked();
-                }
-            });
         });
-        if calibrate {
-            self.calibrate_zero();
-        }
-        if forget {
-            self.forget_zero();
-        }
     }
 
     fn channel_controls(&mut self, ui: &mut egui::Ui, idx: usize) {

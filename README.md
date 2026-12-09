@@ -124,8 +124,10 @@ longer live.
 `⚙` in the toolbar, left of `?`, opens the `Settings` window. It holds
 what belongs to the program and the hardware, not to a capture:
 
+- The connected scope: model, firmware version and USB ID.
 - `Modified for AC coupling`: adds a `Coupling` choice to each channel, see
   [Test signal and AC coupling](#test-signal-and-ac-coupling).
+- `Calibrate zero` and `Forget`, see [Zero calibration](#zero-calibration).
 - `MCP server`: lets other programs control the scope, see
   [Remote control (MCP)](#remote-control-mcp). While the server is running,
   its address is shown below the checkbox; click it to copy it.
@@ -135,13 +137,12 @@ These settings are remembered, and presets do not change them. Press `Esc`
 or `⚙` again to close the window. The `Settings` window and the keyboard
 and mouse help are shown one at a time.
 
-The `Device` section of the panel keeps what is used with the scope at
-hand: `Test signal`, and `Calibrate zero` with `Forget`.
+The `Device` section of the panel holds `Test signal` only.
 
 ### Device info and bug reports
 
-Once connected, the `Device` section shows the scope model, firmware
-version and USB ID. `Copy info` in the `Settings` window copies the
+Once connected, the `Settings` window shows the scope model, firmware
+version and USB ID. `Copy info` there copies the
 program and firmware versions, the operating system and the device details
 for a bug report.
 
@@ -172,7 +173,7 @@ why; if it merely renders wrong, the program cannot detect that.
 
 ### Zero calibration
 
-`Calibrate zero` under `Device` measures the ADC output at 0 V for each
+`Calibrate zero` in the `Settings` window measures the ADC output at 0 V for each
 gain, both below 30 MS/s and at 30 MS/s, and uses that instead of the
 factory values. The EEPROM holds the factory values, but only in whole
 LSB, and they can be further off: 3 LSB at 30 MS/s on the unit tested, a

@@ -3,10 +3,34 @@
 
 use eframe::egui::{self, RichText};
 
+use rusty6022_lib::calibration::{GAINS, Zeros};
+
 use super::{App, ERROR_COLOR, Link, VERSION, info};
+use crate::settings::NUM_CHANNELS;
+
+/// The zeros that were found, a line for each channel and gain.
+fn zeros_told(zeros: &Zeros) -> String {
+    let mut lines = Vec::new();
+    for channel in 0..NUM_CHANNELS {
+        for (index, gain) in GAINS.into_iter().enumerate() {
+            let [below, at] = [false, true].map(|fast| zeros.at(fast, index, channel));
+            let line = match (below, at) {
+                (None, None) => continue,
+                (Some(below), None) => format!("{below}"),
+                (None, Some(at)) => format!("{at} at 30 MS/s"),
+                (Some(below), Some(at)) => format!("{below}, {at} at 30 MS/s"),
+            };
+            lines.push(format!("CH{} x{gain}: {line}", channel + 1));
+        }
+    }
+    lines.join("\n")
+}
 
 impl App {
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
+        let zeros = self.zeros().map(zeros_told);
+        let (zeroing, has_serial) = (self.zeroing, self.has_serial());
+        let (mut calibrate, mut forget) = (false, false);
         let ac_mod = &mut self.prefs.settings.ac_mod;
         let (mcp, remote) = (&mut self.prefs.mcp, &self.remote);
         let connected = match &self.link {
@@ -29,12 +53,56 @@ impl App {
                     .spacing([16.0, 8.0])
                     .show(ui, |ui| {
                         of(ui, "Device");
+                        match connected {
+                            Some(connected) => ui.label(connected.describe()),
+                            None => ui.weak("Not connected"),
+                        };
+                        ui.end_row();
+                        ui.label("");
                         ui.checkbox(ac_mod, "Modified for AC coupling")
                             .on_hover_text(
                                 "A stock device is DC coupled only. With the AC coupling hardware \
                                  mod (capacitors and relays) installed, this adds a Coupling \
                                  choice to each channel. Without the mod it has no effect.",
                             );
+                        ui.end_row();
+                        ui.label("");
+                        ui.horizontal(|ui| {
+                            let hint = "Measure the 0 V offset of each gain and use it instead \
+                                 of the factory calibration in the EEPROM, which may be off. \
+                                 Short the inputs of the enabled channels first (probe tip to \
+                                 its ground clip). Nothing is written to the device.";
+                            let found = match &zeros {
+                                Some(zeros) => format!(
+                                    "{hint}\n\nMeasured zero levels, in ADC codes (LSB):\n{zeros}"
+                                ),
+                                None if connected.is_none() => {
+                                    format!("{hint}\n\nNot available: no device is connected.")
+                                }
+                                None if !has_serial => format!(
+                                    "{hint}\n\nNot available: this device reports no serial \
+                                     number to store the result under."
+                                ),
+                                None => hint.to_owned(),
+                            };
+                            calibrate = ui
+                                .add_enabled(
+                                    has_serial && !zeroing,
+                                    egui::Button::new("Calibrate zero"),
+                                )
+                                .on_hover_text(&found)
+                                .on_disabled_hover_text(&found)
+                                .clicked();
+                            if zeros.is_some() {
+                                let hint = "Discard the measured offsets for this device and go \
+                                     back to the factory calibration in its EEPROM.";
+                                forget = ui
+                                    .add_enabled(!zeroing, egui::Button::new("Forget"))
+                                    .on_hover_text(hint)
+                                    .on_disabled_hover_text(hint)
+                                    .clicked();
+                            }
+                        });
                         ui.end_row();
 
                         of(ui, "Control");
@@ -94,5 +162,11 @@ impl App {
                         ui.end_row();
                     });
             });
+        if calibrate {
+            self.calibrate_zero();
+        }
+        if forget {
+            self.forget_zero();
+        }
     }
 }

@@ -88,7 +88,7 @@ pub fn versions() -> String {
 /// connected.
 fn info(device: Option<&Connected>) -> String {
     let device = match device {
-        Some(device) => format!("{}, {}", device.name, device.details()),
+        Some(device) => device.describe(),
         None => "no device connected".to_owned(),
     };
     format!("{}{device}\n", versions())

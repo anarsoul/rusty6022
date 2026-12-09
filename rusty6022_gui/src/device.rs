@@ -237,12 +237,18 @@ impl Connected {
     /// `firmware 0x0210, USB 04B5:6022`.
     pub fn details(&self) -> String {
         if self.is_virtual() {
-            return "made in the program".to_owned();
+            return "simulated device".to_owned();
         }
         format!(
             "firmware 0x{:04X}, USB {:04X}:{:04X}",
             self.firmware, self.usb_id.0, self.usb_id.1
         )
+    }
+
+    /// All of it in a line: `Hantek DSO-6022BE, firmware 0x0210, USB
+    /// 04B5:6022`.
+    pub fn describe(&self) -> String {
+        format!("{}, {}", self.name, self.details())
     }
 }
 

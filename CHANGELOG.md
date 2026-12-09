@@ -81,16 +81,18 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   band for `THD+N` that ends at 20, 22 or 80 kHz in place of half the
   sample rate, for figures that compare from one time base to another.
   `THD` is not of it, and a signal above it has no `THD+N`.
-- `Calibrate zero` under `Device`, and `calibrate_zero` of the MCP server:
+- `Calibrate zero`, and `calibrate_zero` of the MCP server:
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,
   which may be off by steps. Nothing is written to the device.
 
 ### Changed
 
-- The version of the program with `Copy info`, and `Modified for AC
-  coupling`, are in a window of the settings, opened by `⚙` in the
-  toolbar, left of `?`, and no longer under `Device`.
+- The version of the program with `Copy info`, `Modified for AC
+  coupling`, what the connected device is, and `Calibrate zero` with
+  `Forget` are in a window of the settings, opened by `⚙` in the
+  toolbar, left of `?`, and no longer under `Device`, which has `Test
+  signal` alone.
 - `Hi-res` and `Peak detect` have the device sample at 24 MS/s with one
   channel and 15 MS/s with two, at every time base down to 200 ms per
   division, where it was 10 MS/s and less at the slow ones. With two
