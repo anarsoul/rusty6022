@@ -27,7 +27,7 @@ const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
   --fallback-adapter  draw without the GPU, with a software adapter, as
                       is done when the GPU fails
   --mcp               have the MCP server on for this run, at
-                      http://127.0.0.1:6022/mcp, whatever is set under Device
+                      http://127.0.0.1:6022/mcp, whatever is set in Settings
   --no-mcp            have it off for this run
   --mcp-port PORT     have it on another port
   --version           tell the versions of the program and the firmware it
