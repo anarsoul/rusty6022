@@ -590,6 +590,7 @@ version 0x0210, byte for byte as in `PyHT6022/Firmware/HEX` at its tag
 
 What is known of the device and its protocol is in
 [docs/hantek6022_protocol.md](docs/hantek6022_protocol.md). For those who
-work on the code, and their agents: [AGENTS.md](AGENTS.md).
+work on the code, and their agents: [AGENTS.md](AGENTS.md). What is asked
+of a report or a change: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Use at your own risk.

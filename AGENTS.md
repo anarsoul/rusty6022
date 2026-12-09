@@ -105,6 +105,10 @@ the same.
 `README.md` tells what the GUI does as its user sees it. Keep it true when
 the behaviour changes.
 
+`CONTRIBUTING.md` tells those who send a report or a change what is asked
+of it. The checks and the conventions are told there as well, shorter:
+change them here and there together.
+
 ## The device
 
 What it does that is not obvious; the protocol document has the rest.

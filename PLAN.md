@@ -2743,3 +2743,23 @@ Small, and tried without a device, a commit each with its test:
       makes gathered data stale, numbers for the requests to acquire,
       the coordination out of `App`. Worth it once a third such bug
       comes; 1 to 3 above are fixed where they are.
+
+## CONTRIBUTING.md
+
+For those who want to send a report or a change, and are no agent:
+AGENTS.md has the layout and the device for those who work on the code,
+CONTRIBUTING.md what is asked of what is sent. What both need, the checks
+and the conventions, stays in AGENTS.md and is told short here, with a
+link, not twice in full.
+
+- [x] 1. `CONTRIBUTING.md`: reports and what they should have (the
+      version, the system, the device, the log); devices nobody tried;
+      working without a device; the checks before a change is sent; what
+      a change brings with it (tests, README, CHANGELOG, whether it was
+      tried on hardware); commits; the firmware and the EEPROM; the
+      licence; changes made with an agent, which are welcome and are
+      to be told as such: in the pull request, by a `Co-Authored-By`
+      in the commit, and in a report.
+- [x] 2. README and AGENTS.md point at it.
+
+Nothing for the CHANGELOG: the program is as it was.
