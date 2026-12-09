@@ -491,6 +491,9 @@ struct Stream {
     /// them.
     sampling: Sampling,
     channels: usize,
+    /// Which of them are made into samples. One that was left out for a
+    /// while has samples of before it, and none of the while.
+    enabled: [bool; 2],
     acquisition: Acquisition,
     order: u8,
     flat: bool,
@@ -518,6 +521,7 @@ impl Stream {
         Self {
             sampling: config.sampling,
             channels,
+            enabled: config.enabled,
             acquisition: config.acquisition,
             order: config.order,
             flat: config.flat,
@@ -542,6 +546,7 @@ impl Stream {
     fn fits(&self, config: &Config) -> bool {
         self.sampling == config.sampling
             && self.channels == config.channels()
+            && self.enabled == config.enabled
             && self.acquisition == config.acquisition
             && self.order == config.order
             && self.flat == config.flat
@@ -1740,6 +1745,55 @@ mod tests {
             .collect();
         assert!(counts.len() >= 10, "{counts:?}");
         assert!(counts.is_sorted(), "{counts:?}");
+    }
+
+    #[test]
+    fn other_channels_begin_the_roll_anew() {
+        // With channel 2 on the device samples both, channel 1 shown or
+        // not. Left out for a while and shown again, channel 1 is not to
+        // have its samples of before next to the new ones: both are of
+        // the same time, and as many.
+        let handle = virtual_scope();
+        let mut settings = Settings {
+            time_scale: TimeScale::at_least(0.1),
+            ..Settings::default()
+        };
+        settings.channels[1].enabled = true;
+        let both = settings.config();
+        let mut before = 0;
+        for ch1 in [true, false, true] {
+            settings.channels[0].enabled = ch1;
+            let config = settings.config();
+            handle.acquire(Acquire {
+                mode: AcquireMode::Run,
+                config: config.clone(),
+            });
+            let of_it = |events: &[Event]| {
+                frames(events)
+                    .into_iter()
+                    .filter(|frame| frame.config == config)
+                    .map(|frame| {
+                        let counts: Vec<usize> = frame
+                            .channels
+                            .iter()
+                            .map(|(_, volts)| volts.len())
+                            .collect();
+                        counts
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let events = events(&handle, |events| of_it(events).len() < 3);
+            let counts = of_it(&events);
+            assert_eq!(counts.len(), 3, "CH1 {ch1}");
+            for counts in &counts {
+                assert_eq!(counts.len(), 1 + ch1 as usize);
+                assert_eq!(counts[0], counts[counts.len() - 1], "CH1 {ch1}: {counts:?}");
+            }
+            // Anew: fewer than there were at last.
+            assert!(before == 0 || counts[0][0] < before, "CH1 {ch1}");
+            before = counts[2][0];
+        }
+        assert_eq!(both, settings.config());
     }
 
     #[test]

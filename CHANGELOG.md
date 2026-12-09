@@ -152,6 +152,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   says it is running and shows nothing new.
 - A read the system does not give back when it is taken back no longer
   keeps the program from going on, or from ending.
+- With CH2 on, CH1 turned off and on again while the samples roll had
+  its samples of before right next to the new ones, until a screen had
+  passed.
 
 ## [0.1.0] - 2026-12-05
 

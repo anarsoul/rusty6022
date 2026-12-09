@@ -2685,3 +2685,61 @@ is at the end of the row, of `Of`, which is there only with more than
 one trace, and of the row of `Window` as the second below the spectrum,
 which is below those of the markers. `docs/pdm.md` tells that the bits at
 1x have `ADC` at `Max`, and what the sound of `Hi-res` is made of.
+
+## What a review of the architecture found
+
+`REVIEW.md`, of another session, has four findings. Read against the
+code, all four are as it tells; none loses samples or harms the device.
+
+1. Samples that roll, CH2 on, CH1 off and on again: real. `Stream::fits`
+   knows how many channels the device samples and not which are shown,
+   and with CH2 on that number stays 2. `push` leaves CH1 out meanwhile,
+   its filter and its samples stay as they were, and the new ones go
+   right after the old. The traces end at the right edge, so CH1 has a
+   seam with samples of another time left of it, until a screen has
+   passed.
+2. Zeros changed while the samples roll: real, and small. Only `Forget`
+   of the zeros gets there: the zeros the worker finds itself begin the
+   screen anew. The step is of a few steps of the ADC and lasts a screen.
+   The histogram and the retained traces keep captures of the zeros
+   before in the same way.
+3. `acquire` with `single` answered as done after a stop: real. A stop
+   from the window or another call, or an error that stops capturing,
+   answers with the state and no error, though no capture came. `auto`
+   alike. `Wait::Capture` has it right already.
+4. `Place` without the bus: real as read, and far: two scopes on two
+   host controllers at the same ports, one with the firmware and one
+   without. `find` takes the first scope there is anyway: with two of
+   them nothing chooses.
+
+### Before 0.2.0
+
+Small, and tried without a device, a commit each with its test:
+
+- [x] 1. GUI: `Stream` keeps `enabled` and `fits` compares it: with
+      other channels shown the screen that rolls begins anew, as with
+      any other config. A test with the virtual device: CH1 off and on
+      with CH2 on, both traces of one length after it.
+- [ ] 2. GUI: `Command::Zeros` begins the screen that rolls anew when
+      the calibration is another after it. In the window, zeros that
+      changed, forgotten or found, clear the histogram and the retained
+      traces. A test of the worker: no step in a constant signal.
+- [ ] 3. GUI: `Wait::Single` keeps the count of captures as
+      `Wait::Capture` does: stopped with a capture since is the answer,
+      stopped without one an error, with what failed if something did.
+      `Auto` tells whether it was ended before it was through, and
+      `Wait::Auto` answers with an error then. A test in `auto.rs`; tried
+      over `--mcp` with `--virtual`: a `single` that waits for a trigger
+      and an `auto`, each stopped by another call, answer with the error,
+      and both as before when left alone. README and CHANGELOG tell it.
+
+### Backlog, after 0.2.0
+
+- [ ] 4. Lib: `Place` with `bus_id`. A line, but in the way the device
+      comes back after the firmware, on three systems, and whether the
+      bus is told the same before and after is to be tried on each with
+      a device. Not in a release candidate for a case nobody has.
+- [ ] 5. What the review tells of the architecture: one place for what
+      makes gathered data stale, numbers for the requests to acquire,
+      the coordination out of `App`. Worth it once a third such bug
+      comes; 1 to 3 above are fixed where they are.
