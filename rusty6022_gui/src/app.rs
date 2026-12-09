@@ -710,7 +710,7 @@ impl App {
                 Link::Disconnected => {
                     if ui
                         .button("Connect")
-                        .on_hover_text("To the device on USB.")
+                        .on_hover_text("Connect to the scope over USB.")
                         .clicked()
                     {
                         self.connect(false);
@@ -718,8 +718,8 @@ impl App {
                     if ui
                         .button("Virtual")
                         .on_hover_text(
-                            "To a device made in the program, of signals made in it, chosen \
-                             under Signal.",
+                            "Connect to a simulated scope, with test signals you choose \
+                             under Signal. No hardware needed.",
                         )
                         .clicked()
                     {
@@ -756,14 +756,14 @@ impl App {
                             .selected(running)
                             .min_size(egui::vec2(64.0, 0.0)),
                     )
-                    .on_hover_text("Space")
+                    .on_hover_text("Start or stop continuous capture. Key: Space")
                     .clicked()
                 {
                     self.toggle_run();
                 }
                 if ui
                     .button("Single")
-                    .on_hover_text("One capture, then stop, while running too. S")
+                    .on_hover_text("Take one capture and stop, also while running. Key: S")
                     .clicked()
                 {
                     self.single();
@@ -771,8 +771,8 @@ impl App {
                 if ui
                     .button("Auto")
                     .on_hover_text(
-                        "Finds scales, positions, a time base and a trigger level that \
-                         show the signal. A",
+                        "Automatically set scales, positions, time base and trigger level \
+                         to show the signal. Key: A",
                     )
                     .clicked()
                 {
@@ -786,11 +786,11 @@ impl App {
 
             ui.separator();
             ui.selectable_value(&mut self.prefs.view, View::Time, "Time")
-                .on_hover_text("Volts over time.");
+                .on_hover_text("Voltage vs. time.");
             ui.selectable_value(&mut self.prefs.view, View::Xy, "XY")
-                .on_hover_text("Channel 2 over channel 1.");
+                .on_hover_text("Channel 2 (Y) vs. channel 1 (X).");
             ui.selectable_value(&mut self.prefs.view, View::Spectrum, "Spectrum")
-                .on_hover_text("The levels of the frequencies in the capture.");
+                .on_hover_text("Frequency spectrum (FFT) of the capture.");
 
             // What keeps and gives back, away from what captures: from the
             // right, so in reverse.
@@ -798,7 +798,7 @@ impl App {
                 // Both windows are in the middle: one of them at a time.
                 if ui
                     .add(egui::Button::new("?").selected(self.help))
-                    .on_hover_text("The keys, and what the mouse does. ? or F1")
+                    .on_hover_text("Keyboard and mouse shortcuts. Key: ? or F1")
                     .clicked()
                 {
                     self.help = !self.help;
@@ -806,10 +806,7 @@ impl App {
                 }
                 if ui
                     .add(egui::Button::new("⚙").selected(self.settings_open))
-                    .on_hover_text(
-                        "Settings of the program: the AC modification, the MCP server, and \
-                         its version.",
-                    )
+                    .on_hover_text("Program settings: AC coupling mod, MCP server, version info.")
                     .clicked()
                 {
                     self.settings_open = !self.settings_open;
@@ -820,8 +817,8 @@ impl App {
                         if ui
                             .add(egui::Button::new("CSV…").shortcut_text("Ctrl+S"))
                             .on_hover_text(
-                                "Saves the samples on the screen: the time from the trigger \
-                                 point and the volts of each channel.",
+                                "Save the samples on screen: time relative to the trigger \
+                                 and the voltage of each channel.",
                             )
                             .clicked()
                         {
@@ -829,14 +826,14 @@ impl App {
                         }
                         if ui
                             .add(egui::Button::new("PNG…").shortcut_text("Ctrl+P"))
-                            .on_hover_text("Saves a picture of the screen.")
+                            .on_hover_text("Save an image of the scope screen.")
                             .clicked()
                         {
                             self.export_png(ui.ctx());
                         }
                     })
                     .response
-                    .on_hover_text("Saves what the screen shows, as samples or as a picture.");
+                    .on_hover_text("Save the capture as CSV data or a PNG image.");
                 });
                 ui.add_enabled_ui(!self.auto.running(), |ui| self.presets_menu(ui));
             });
@@ -1059,11 +1056,13 @@ impl App {
                     // it can is to be seen.
                     if let Some(url) = self.remote.url() {
                         ui.label(RichText::new("MCP").strong().color(OK_COLOR))
-                            .on_hover_text(format!("The MCP server is on, at {url}."));
+                            .on_hover_text(format!("The MCP server is running at {url}."));
                         ui.separator();
                     } else if let Some(error) = self.remote.error() {
                         ui.label(RichText::new("MCP").strong().color(ERROR_COLOR))
-                            .on_hover_text(format!("The MCP server is on but not there: {error}"));
+                            .on_hover_text(format!(
+                                "The MCP server is enabled but failed to start: {error}"
+                            ));
                         ui.separator();
                     }
                     if self.mode == AcquireMode::Run {
@@ -1083,7 +1082,10 @@ impl App {
     /// What state the program is in and what to do about it.
     fn state_hint(&self, ui: &mut egui::Ui) {
         if !self.connected() {
-            ui.weak("Connect a Hantek 6022BE or 6022BL over USB and press Connect");
+            ui.weak(
+                "Plug in a Hantek 6022BE or 6022BL and press Connect, or press Virtual to try \
+                 without one.",
+            );
             return;
         }
         if self.mode == AcquireMode::Stop {
@@ -1091,11 +1093,11 @@ impl App {
             ui.weak("Press Run to capture.");
         } else if self.prefs.settings.roll() {
             ui.weak(
-                "Running. At this time base the samples are shown as they come, without a \
-                 trigger.",
+                "Running in roll mode: at this time base samples scroll in as they arrive, \
+                 without a trigger.",
             );
         } else if self.waiting {
-            ui.weak("Running. Waiting for the signal to pass the trigger level.");
+            ui.weak("Running. Waiting for a trigger.");
         } else {
             ui.weak("Running.");
         }
@@ -1536,9 +1538,9 @@ impl App {
         let rect = egui::Rect::from_min_max(egui::pos2(start, top), end.max);
         ui.interact(rect, ui.scope_id().with("graded"), egui::Sense::hover())
             .on_hover_text(
-                "How many of the retained traces passed a place of the screen, from one \
-                 to the most that passed any. Each step of colour is as many times more: \
-                 what is rare shows next to what is not.",
+                "How many retained traces passed through each pixel, from one up to the \
+                 maximum. The colour scale is logarithmic, so rare events stay visible next \
+                 to frequent ones.",
             );
     }
 
@@ -1559,10 +1561,10 @@ impl App {
         // Whether the samples came through the filter of Hi-res.
         let filtered = frame.config.acquisition == Acquisition::HiRes && decimate::filters(times);
         let stopband = format!(
-            "The filter of Hi-res holds down all above {rate} by {:.0} dB or more, and what \
-             is between {nyquist} and {rate} by less, {:.0} dB at {nyquist}: that shows as \
-             something slower. What is above {raw_nyquist}, half the rate of the device, \
-             does so before the filter.",
+            "The Hi-res filter attenuates everything above {rate} by at least {:.0} dB. \
+             Between {nyquist} and {rate} it attenuates less ({:.0} dB at {nyquist}), so \
+             what gets through there aliases to a lower frequency. Content above \
+             {raw_nyquist}, the device's Nyquist frequency, aliases before the filter.",
             decimate::cic_stopband_db(order),
             -20.0 * decimate::cic_response(order, times, 0.5 / times as f64).log10(),
         );
@@ -1574,20 +1576,20 @@ impl App {
         let droop = self.droop.filter(enabled).map(|droop| {
             let hz = format_si(droop.hz, "Hz");
             let of = match frame.config.acquisition {
-                Acquisition::PeakDetect => "The mean of Peak detect",
-                _ if filtered && frame.config.flat => "The filter of Hi-res, with Flat after it,",
-                _ if filtered => "The filter of Hi-res",
-                _ => "The mean of Hi-res",
+                Acquisition::PeakDetect => "The Peak detect averaging",
+                _ if filtered && frame.config.flat => "The Hi-res filter, even with Flat,",
+                _ if filtered => "The Hi-res filter",
+                _ => "The Hi-res averaging",
             };
             let flat = if frame.config.acquisition == Acquisition::HiRes && !frame.config.flat {
-                " Flat, next to Filter, gives back what is taken off up to a quarter of the rate."
+                " Enable Flat (next to Filter) to compensate up to a quarter of the sample rate."
             } else {
                 ""
             };
             let told = format!(
-                "{of} takes off some of what is next to half the {rate} of this time base: \
-                 {:.1} dB of the {hz} of CH{}. Amplitudes read low by that much. A faster \
-                 time base samples faster.{flat}",
+                "{of} rolls off near Nyquist (half of {rate}, this time base's rate): \
+                 CH{1} at {hz} is attenuated by {0:.1} dB, so its amplitude reads that much \
+                 low. A faster time base samples faster.{flat}",
                 droop.db, droop.channel
             );
             (droop, told)
@@ -1615,20 +1617,21 @@ impl App {
                 format!("{} clipped", names.join(", ")),
                 ERROR_COLOR,
                 format!(
-                    "The signal is beyond what the input takes at this scale: {}. What is \
-                     shown and measured is cut off there. A larger scale takes more.",
+                    "The signal exceeds the input range at this scale ({}). The trace and \
+                     the measurements are clipped. Choose a larger V/div.",
                     limits.join(", ")
                 ),
             )
         } else if self.aliased_lately > 0 {
             let aliased = format!(
-                "The samples of a capture had little to do with each other: it looks like a \
-                 signal at or above {nyquist}, half of the {rate} of this time base, which \
-                 shows as something slower. A faster time base samples faster.{}",
+                "Consecutive samples are barely correlated: the signal probably has content \
+                 at or above {nyquist}, the Nyquist frequency of this time base ({rate}), \
+                 which shows up as a false, lower frequency. A faster time base samples \
+                 faster.{}",
                 if filtered {
                     format!("\n\n{stopband}")
                 } else {
-                    " Hi-res keeps out most of what is too fast.".to_owned()
+                    " Hi-res filters out most of it.".to_owned()
                 }
             );
             // A sine below half the rate looks so too, from a sixth of it
@@ -1640,7 +1643,7 @@ impl App {
                         droop.channel, droop.db
                     ),
                     WARN_COLOR,
-                    format!("{aliased}\n\nIf it is not: {told}"),
+                    format!("{aliased}\n\nIf it is not aliasing: {told}"),
                 ),
                 None => (
                     format!("Aliasing likely: Fs/2 {nyquist}"),
@@ -1661,36 +1664,36 @@ impl App {
             )
         } else {
             let made = match (times, frame.config.acquisition) {
-                (1, _) => "Each is one sample of the device.".to_owned(),
+                (1, _) => "Every ADC sample is shown.".to_owned(),
                 (_, Acquisition::Sample) => {
-                    format!("Each is one of {times} samples the device took at {raw_rate}.")
+                    format!("One of every {times} ADC samples (at {raw_rate}) is kept.")
                 }
                 (_, Acquisition::HiRes) if filtered => format!(
-                    "Each is made of the samples the device took at {raw_rate}, {times} to \
-                     one, by a filter of order {order}: worth about {:.0} bits where what \
-                     is in the way is noise.{}",
+                    "The ADC runs at {raw_rate}; an order-{order} CIC filter decimates its \
+                     samples {times}:1, giving about {:.0} bits of resolution when the \
+                     signal is noise-limited.{}",
                     decimate::hi_res_bits(times),
                     if frame.config.flat {
-                        " Flat after it gives back what it takes off up to a quarter of the \
+                        " Flat compensates the filter's droop up to a quarter of the sample \
                          rate."
                     } else {
                         ""
                     }
                 ),
                 (_, Acquisition::HiRes) => {
-                    format!("Each is the mean of {times} samples the device took at {raw_rate}.")
+                    format!("Each point averages {times} ADC samples taken at {raw_rate}.")
                 }
                 (_, Acquisition::PeakDetect) => format!(
-                    "Each is the mean of {times} samples the device took at {raw_rate}, \
-                     with the least and the most of them as a band behind it."
+                    "Each point averages {times} ADC samples taken at {raw_rate}; the band \
+                     behind it spans their minimum and maximum."
                 ),
             };
             let beyond = if filtered {
                 stopband
             } else {
                 format!(
-                    "The inputs let through up to about {}, and nothing filters before the \
-                     ADC: what the signal has above {nyquist} would show as something slower.",
+                    "The analog bandwidth is about {}, with no anti-aliasing filter before \
+                     the ADC: content above {nyquist} would alias to a lower frequency.",
                     format_si(BANDWIDTH_HZ, "Hz")
                 )
             };
@@ -2085,8 +2088,9 @@ impl App {
     /// is of the drawing, or in the spectrum what it is computed of.
     fn shown_row(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.checkbox(&mut self.prefs.measures_on, "")
-                .on_hover_text("Shows the measurements, or leaves their room to the screen. M");
+            ui.checkbox(&mut self.prefs.measures_on, "").on_hover_text(
+                "Show or hide the measurements; hidden, they give their room to the screen. Key: M",
+            );
             self.measure_menu(ui);
             ui.separator();
 
@@ -2096,8 +2100,8 @@ impl App {
             }
 
             ui.checkbox(&mut self.prefs.smooth, "Smooth").on_hover_text(
-                "At the fastest time bases the samples are far apart. This draws the \
-                 curve sin(x)/x interpolation puts through them, not straight lines.",
+                "At the fastest time bases samples are far apart. Draw a sin(x)/x \
+                 interpolated curve through them instead of straight lines.",
             );
             if self.prefs.view != View::Time {
                 return;
@@ -2114,17 +2118,17 @@ impl App {
                 })
                 .response
                 .on_hover_text(
-                    "Keeps the traces of the captures before on the screen, for this long \
-                     or for good, brighter where they pass often: an eye, and what happens \
-                     once in many captures.",
+                    "Persistence: keep previous traces on screen for this long (or \
+                     forever), brighter where they overlap more often. Good for eye \
+                     diagrams and catching rare glitches.",
                 );
             if self.prefs.retain != Retain::Off
                 && ui
                     .checkbox(&mut self.prefs.retain_graded, "Graded")
                     .on_hover_text(
-                        "Shows the retained traces in colours for how often they pass a \
-                         place, violet where one did to red where most do, in place of the \
-                         colours of the channels.",
+                        "Colour the retained traces by how often they hit each point, from \
+                         violet (rare) to red (most frequent), instead of the channel \
+                         colours.",
                     )
                     .changed()
             {
@@ -2133,15 +2137,15 @@ impl App {
             ui.separator();
             ui.checkbox(&mut self.prefs.histogram_on, "Histogram")
                 .on_hover_text(
-                    "How often each trace is at each level, as bars right of the screen, \
-                     gathered over the captures until Clear: of what is between the time \
-                     cursors if they are on. H",
+                    "Distribution of voltage levels for each trace, shown as bars to the \
+                     right of the screen and accumulated until Clear. Limited to the span \
+                     between the time cursors when they are on. Key: H",
                 );
             if self.prefs.histogram_on {
                 ui.checkbox(&mut self.prefs.histogram_log, "Log")
                     .on_hover_text(
-                        "Bars by the logarithm of how often, five decades of it: the \
-                         rare levels next to the common ones.",
+                        "Logarithmic bar length over five decades, so rare levels stay \
+                         visible next to common ones.",
                     );
             }
             let clears = self.prefs.retain != Retain::Off || self.gathers();
@@ -2149,10 +2153,7 @@ impl App {
                 ui.separator();
                 if ui
                     .button("Clear")
-                    .on_hover_text(
-                        "Starts the retained traces and the histogram anew, of the \
-                         captures from now on.",
-                    )
+                    .on_hover_text("Reset the retained traces and the histogram.")
                     .clicked()
                 {
                     self.clear_retained();
@@ -2213,9 +2214,8 @@ impl App {
             })
             .response
             .on_hover_text(
-                "Shows the mean of the spectra of the last captures. What is in one \
-                 capture and not in the next evens out: noise, and the harmonics an \
-                 edge makes that falls between two samples.",
+                "Average the spectra of the last N captures. This smooths out noise \
+                 and the spurious harmonics from edges that fall between samples.",
             );
     }
 
@@ -2229,10 +2229,9 @@ impl App {
             if spectrum {
                 ui.checkbox(&mut self.prefs.cursors_time_on, name("Markers"))
                     .on_hover_text(
-                        "Two markers to drag along the spectrum, on the highest peak and \
-                         twice its frequency until then. Each reads the frequency and the \
-                         level of the highest point within a few points of it: it holds \
-                         onto a peak it is near.",
+                        "Two draggable markers, initially on the highest peak and at twice \
+                         its frequency. Each reads the frequency and level of the highest \
+                         point within a few pixels of it, so it holds onto a nearby peak.",
                     );
                 if self.prefs.cursors_time_on {
                     self.marker_readout(ui);
@@ -2240,7 +2239,7 @@ impl App {
             } else {
                 ui.checkbox(&mut self.prefs.cursors_time_on, name("Time cursors"))
                     .on_hover_text(
-                        "Two cursors to drag on the screen. Times are from the trigger point.",
+                        "Two draggable vertical cursors. Times are relative to the trigger.",
                     );
             }
             if self.prefs.cursors_time_on && !spectrum {
@@ -2266,7 +2265,9 @@ impl App {
         ui.horizontal(|ui| {
             if spectrum {
                 ui.checkbox(&mut self.prefs.cursors_level_on, name("Level cursors"))
-                    .on_hover_text("Two cursors to drag on the spectrum, read in its unit.");
+                    .on_hover_text(
+                        "Two draggable horizontal cursors, read in the spectrum's unit.",
+                    );
                 let marks = &self.spectrum.marks;
                 if self.prefs.cursors_level_on
                     && let Some([y1, y2]) = marks.levels
@@ -2280,7 +2281,7 @@ impl App {
             } else {
                 ui.checkbox(&mut self.prefs.cursors_level_on, name("Voltage cursors"))
                     .on_hover_text(
-                        "Two cursors to drag on the screen, read in the scale of each channel.",
+                        "Two draggable horizontal cursors, read in each channel's scale.",
                     );
             }
             if self.prefs.cursors_level_on && !spectrum {
@@ -2391,46 +2392,46 @@ const KEYS: [(&str, &str); 13] = [
     ("S", "Single"),
     ("A", "Auto"),
     ("← →", "Slower or faster time base"),
-    (
-        "↑ ↓",
-        "Smaller or larger scale of the channel the trigger is of",
-    ),
-    ("1 2", "Channel on or off"),
-    ("T", "Trigger level at half of the signal"),
-    ("Z", "Zoom on or off"),
-    ("H", "Histogram on or off"),
-    ("M", "Measurements shown or folded"),
+    ("↑ ↓", "Smaller or larger V/div of the trigger channel"),
+    ("1 2", "Toggle channel 1 or 2"),
+    ("T", "Trigger level to 50 %"),
+    ("Z", "Toggle zoom"),
+    ("H", "Toggle histogram"),
+    ("M", "Show or hide measurements"),
     ("Ctrl+S", "Save as CSV"),
     ("Ctrl+P", "Save as PNG"),
-    ("? F1", "This window"),
+    ("? F1", "This help"),
 ];
 
 /// What the mouse does on the screen.
 const MOUSE: [(&str, &str); 7] = [
     (
         "Wheel",
-        "Time base; of the zoom over it; span of the spectrum",
+        "Time base; zoom time base over the zoom; span over the spectrum",
     ),
-    ("Shift+Wheel", "Scale of the channel the trigger is of"),
+    ("Shift+Wheel", "Scale (V/div) of the trigger channel"),
     ("Wheel on a channel marker", "Scale of that channel"),
     (
         "Drag a marker",
         "Channel position, trigger level, trigger point",
     ),
-    ("Double click a marker", "Centres it"),
-    ("Drag a cursor", "Moves it, on the screen or on the zoom"),
+    ("Double-click a marker", "Centre it"),
+    (
+        "Drag a cursor",
+        "Move it, on the main screen or in the zoom",
+    ),
     (
         "Drag the zoomed part",
-        "Moves the zoom; a double click centres it",
+        "Move the zoom window; double-click to centre it",
     ),
 ];
 
 /// What 0 dB of a unit is.
 fn db_unit_hint(unit: DbUnit) -> &'static str {
     match unit {
-        DbUnit::Dbv => "0 dBV is 1 V RMS.",
-        DbUnit::Dbu => "0 dBu is a milliwatt in 600 Ω: 775 mV RMS.",
-        DbUnit::Dbm => "0 dBm is a milliwatt in 50 Ω: 224 mV RMS.",
+        DbUnit::Dbv => "0 dBV = 1 V RMS.",
+        DbUnit::Dbu => "0 dBu = 1 mW into 600 Ω = 775 mV RMS.",
+        DbUnit::Dbm => "0 dBm = 1 mW into 50 Ω = 224 mV RMS.",
     }
 }
 

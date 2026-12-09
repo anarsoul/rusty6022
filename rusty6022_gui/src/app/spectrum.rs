@@ -186,9 +186,9 @@ impl Axis {
 /// How far a marker of the spectrum reaches for a peak, in points.
 const MARKER_REACH: f64 = 4.0;
 
-pub(super) const SPECTRUM_POINTS_HINT: &str = "Of how many samples the pieces are that the spectrum is the mean of. Fewer make a calmer spectrum, more tell closer frequencies apart; 16384 is one spectrum of all of the capture.";
+pub(super) const SPECTRUM_POINTS_HINT: &str = "FFT length. The capture is split into segments of this many samples whose spectra are averaged: fewer gives a smoother spectrum, more gives finer frequency resolution. 16384 is one FFT of the whole capture.";
 
-const SPECTRUM_SPAN_HINT: &str = "Up to what frequency the spectrum is shown, from 0 Hz; Full is up to half the sample rate. It does not tell closer frequencies apart: Points does.";
+const SPECTRUM_SPAN_HINT: &str = "Highest frequency shown, starting from 0 Hz; Full goes up to Nyquist. This only zooms the view; Points sets the resolution.";
 
 /// Of how many captures the spectrum can be the mean.
 pub(super) const SPECTRUM_CAPTURES: [usize; 4] = [1, 4, 16, 64];
@@ -606,9 +606,9 @@ impl App {
                     }
                 });
             ui.separator();
-            let hint = "The level at the top of the graph. Auto has the largest sine the \
-                        screen takes below it. Drag the levels on the left of the graph to \
-                        move them; a double click there is Auto.";
+            let hint = "Reference level at the top of the graph. Auto puts it just above \
+                        the largest sine that fits the screen. Drag the scale on the left \
+                        of the graph to move it; double-click there for Auto.";
             ui.label("Top").on_hover_text(hint);
             let mut auto = self.prefs.spectrum_ref.is_none();
             if ui.checkbox(&mut auto, "Auto").on_hover_text(hint).changed() {
@@ -637,10 +637,7 @@ impl App {
                     }
                 })
                 .response
-                .on_hover_text(
-                    "What the levels of the spectrum of volts are of, and those the \
-                     measurements tell.",
-                );
+                .on_hover_text("dB reference for the spectrum and the Level measurement.");
         });
     }
 
@@ -707,8 +704,8 @@ impl App {
             .on_hover_text(SPECTRUM_SPAN_HINT);
         ui.checkbox(&mut self.prefs.spectrum_log, "Log")
             .on_hover_text(
-                "The frequencies by their logarithm, each decade as wide as the next: \
-                 for sound, and what else is told in octaves.",
+                "Logarithmic frequency axis, each decade equally wide: useful for audio \
+                 and anything measured in octaves.",
             );
     }
 
@@ -743,9 +740,8 @@ impl App {
                 egui::Button::new("To peak").selected(on_peak),
             )
             .on_hover_text(
-                "Down, M1 is on the highest peak and M2 on twice its frequency, its \
-                 second harmonic, and they follow them. Let go, or a marker dragged, \
-                 they stay where they are.",
+                "When on, M1 tracks the highest peak and M2 its second harmonic. \
+                 Turn off, or drag a marker, to keep them in place.",
             )
             .clicked()
         {

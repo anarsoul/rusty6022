@@ -201,6 +201,39 @@ the `Cargo.toml`s and `v0.1.0-rc1` to `git describe`, with the notes of
 - Protocol knowledge belongs in the library, not in the GUI.
 - Nothing in the GUI may block on USB: it goes through the worker.
 - Everything in the repository is in English.
+- User-facing text (tooltips, labels, status and error messages, the help
+  window, README) is plain technical English, as in the datasheet or manual
+  of a commercial scope. See "Writing user-facing text" below.
 - Commit subjects name the part first where there is one: `GUI: ...`,
   `Lib: ...`. One change, one commit, each building and passing its tests.
 - New dependencies need a reason.
+
+## Writing user-facing text
+
+Tooltips, labels, status bar hints, error messages, the keys and mouse
+window and the README are read by people using a scope, often not native
+English speakers. Write them the way a good scope manual would:
+
+- Lead with what the control does or what the user should do, then the
+  detail: "Take one capture and stop. Key: S", not "One capture, then
+  stop. S".
+- Use the standard terms of the field instead of describing them: Nyquist,
+  aliasing, FFT length, bin, leakage, persistence, peak-to-peak, RMS, LSB,
+  droop, rise time (10–90 %), V/div, trigger, roll mode. Spell them the
+  same way everywhere.
+- Use normal English grammar: articles, possessives ("the channel's
+  scale", not "the scale of the channel the trigger is of"), and verbs.
+  Prefer the imperative for actions ("Reset the histogram") and short noun
+  phrases for values ("Highest sample on screen"). No contractions:
+  "does not", "cannot", not "doesn't", "can't".
+- One idea per sentence; keep tooltips to one to three sentences. Put
+  numbers and units in: "up to 7 % overshoot", "below -90 dB".
+- Say when something is unavailable and what to do about it: "Math needs
+  both channels enabled", "Choose a larger V/div".
+- Shortcuts go at the end of a tooltip as `Key: X`.
+- Name controls exactly as the UI labels them, in backticks in Markdown.
+- Keep it accurate: rewording must not change what is claimed. When in
+  doubt about a number or behaviour, check the code.
+
+Code comments and these agent notes are not bound by this, but the same
+plain style is welcome there too.

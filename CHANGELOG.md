@@ -131,6 +131,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is and what to choose, where it was half a screen for `Acquire`, `ADC`
   and `Calibrate zero`: the rest is in README. `Acquire` tells each of
   its three where it is chosen.
+- The hover texts, the keys and mouse help, the hints of the status bar
+  and the descriptions of the MCP tools are in plain technical English,
+  with the usual terms: Nyquist, aliasing, leakage, LSB.
 - The markers of the spectrum are on the highest peak and on twice its
   frequency, and stay with them, until one is dragged: before, they
   started at a quarter and at half of the span, where nothing is. `To

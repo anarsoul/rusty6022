@@ -93,7 +93,7 @@ impl App {
                 }
             }
             if names.is_empty() {
-                ui.weak("None kept yet");
+                ui.weak("No presets saved yet.");
             }
             ui.separator();
             if ui.button("Save as…").clicked() {
@@ -115,10 +115,8 @@ impl App {
         if menu.response.clicked() {
             self.presets.names = self.presets.files.names();
         }
-        menu.response.on_hover_text(
-            "The settings kept under a name: what the controls show and how the capture \
-             is shown.",
-        );
+        menu.response
+            .on_hover_text("Named sets of settings: the controls and the display options.");
     }
 
     /// The window of `Save as…`.
@@ -153,10 +151,10 @@ impl App {
                         ui.colored_label(super::ERROR_COLOR, error);
                     }
                     _ if replaces => {
-                        ui.weak("There is one of this name: it is replaced.");
+                        ui.weak("A preset with this name exists and will be replaced.");
                     }
                     _ => {
-                        ui.weak("The settings as they are now, under this name.");
+                        ui.weak("Save the current settings under this name.");
                     }
                 }
                 ui.horizontal(|ui| {

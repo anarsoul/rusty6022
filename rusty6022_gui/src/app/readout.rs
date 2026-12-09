@@ -22,9 +22,9 @@ const WIDEST_VOLTS_POSITIVE: &str = "888 mV";
 const WIDEST_CLIPPED: &str = "> 888 mV";
 
 /// Told at the name of a row whose channel clips.
-const CLIPPED_HINT: &str = "The signal is beyond what the input takes at this scale, and what \
-     is measured is of what is left of it: Vpp is that much at least, and the levels, the \
-     edges and the distortion are not those of the signal. A larger scale takes more.";
+const CLIPPED_HINT: &str = "The signal exceeds the input range at this scale, so measurements \
+     use the clipped trace: Vpp is a lower bound, and levels, edges and distortion are \
+     wrong. Choose a larger V/div.";
 
 /// Whether a measurement is of the levels of the signal, which one that
 /// clips has not: the times from one pass of the middle to the next hold.
@@ -160,14 +160,14 @@ pub(super) fn flat_values(values: &[Option<f64>]) -> (Option<f64>, Option<bool>,
 /// What the hover of THD tells: what it is of.
 fn thd_told(values: &[Option<f64>]) -> String {
     let mut told = format!(
-        "Of the harmonics 2 to {}, each set right by what the filter of Hi-res \
-         or the mean takes off of it.",
+        "Harmonics 2 to {}, each corrected for the attenuation of the Hi-res \
+         filter or averaging.",
         analysis::HARMONICS_LAST
     );
     if let (_, _, Some(left @ 1..)) = flat_values(values) {
         told += &format!(
-            " {left} of them are not counted: at half the rate or above, or held \
-             down too much to set right. A faster time base has them."
+            " {left} of them are excluded: at or above Nyquist, or attenuated \
+             too much to correct. A faster time base includes them."
         );
     }
     told
@@ -185,18 +185,18 @@ fn thd_n_told(values: &[Option<f64>], half_rate: f64) -> Option<String> {
     let (ends, lower) = if high >= half_rate * 0.999 {
         (
             ", half the sample rate",
-            " A slower time base ends it lower, and so does a limit under Measure.",
+            " A slower time base, or a limit under Measure, lowers the upper end.",
         )
     } else {
         (
             ", the limit under Measure",
-            " Harmonics above it are in THD and not in this, which may so be the less \
-             of the two.",
+            " Harmonics above the limit count in THD but not here, so THD+N may \
+             read lower than THD.",
         )
     };
     Some(format!(
-        "Of all from {} to {}{ends}: the noise there is more of the wider the band. \
-         Two of them compare only over the same band; audio analyzers have 20 Hz to \
+        "Measured from {} to {}{ends}. A wider band includes more noise, so \
+         only compare readings over the same band; audio analyzers use 20 Hz to \
          20 kHz.{lower}",
         format_si(low, "Hz"),
         format_si(high, "Hz"),
@@ -233,11 +233,11 @@ fn widest(measure: Measure) -> &'static str {
 }
 
 /// What THD and THD+N need to be measured.
-const DISTORTION_NEEDS: &str = "Needs at least six whole periods of the signal on the screen.";
+const DISTORTION_NEEDS: &str = "Needs at least six full periods on screen.";
 
 /// Why there is a THD and no THD+N.
-const ABOVE_LIMIT: &str = "The fundamental is above `THD+N up to` under Measure: what is \
-                           below it is no part of a sine that is not there.";
+const ABOVE_LIMIT: &str = "The fundamental is above the \"THD+N up to\" limit set under \
+                           Measure, so THD+N is not measured.";
 
 impl App {
     /// Adds the measurements of a capture that is new, or of the last one
@@ -483,7 +483,7 @@ impl App {
             return;
         }
         if table.blocks.is_empty() {
-            ui.weak("Nothing to measure is chosen: see Measure.");
+            ui.weak("No measurements selected. Choose them under Measure.");
             return;
         }
         let font = egui::TextStyle::Body.resolve(ui.style());
@@ -589,17 +589,18 @@ impl App {
                             | Measure::Period
                             | Measure::Duty
                             | Measure::HighWidth
-                            | Measure::LowWidth => Value::Period.of(values).is_none().then_some(
-                                "Needs at least one whole period of the signal on the screen.",
-                            ),
+                            | Measure::LowWidth => Value::Period
+                                .of(values)
+                                .is_none()
+                                .then_some("Needs at least one full period on screen."),
                             Measure::Rise => Value::Rise
                                 .of(values)
                                 .is_none()
-                                .then_some("Needs a rising edge on the screen, from base to top."),
+                                .then_some("Needs a complete rising edge on screen."),
                             Measure::Fall => Value::Fall
                                 .of(values)
                                 .is_none()
-                                .then_some("Needs a falling edge on the screen, from top to base."),
+                                .then_some("Needs a complete falling edge on screen."),
                             Measure::Thd | Measure::ThdN if Value::Thd.of(values).is_none() => {
                                 Some(DISTORTION_NEEDS)
                             }
@@ -706,21 +707,21 @@ impl App {
             }
             ui.separator();
             ui.label("THD+N up to").on_hover_text(
-                "Where the band of THD+N ends, in place of half the sample rate: two of \
-                 them compare only over the same band. A signal above it has no THD+N.",
+                "Upper band limit for THD+N instead of Nyquist, so readings are \
+                 comparable across time bases. Signals above it get no THD+N.",
             );
             for limit in ThdNLimit::ALL {
                 ui.radio_value(&mut self.prefs.thd_n_limit, limit, limit.label())
                     .on_hover_text(match limit {
-                        ThdNLimit::None => "All the samples have.",
-                        ThdNLimit::Khz20 => "What is heard, as audio analyzers have it.",
-                        ThdNLimit::Khz22 => "What a CD has.",
-                        ThdNLimit::Khz80 => "As amplifiers are measured.",
+                        ThdNLimit::None => "Up to Nyquist.",
+                        ThdNLimit::Khz20 => "Audio band, as audio analyzers use.",
+                        ThdNLimit::Khz22 => "CD bandwidth.",
+                        ThdNLimit::Khz80 => "Common for amplifier specs.",
                     });
             }
         })
         .response
-        .on_hover_text("What is measured of each trace.");
+        .on_hover_text("Choose which measurements are shown.");
     }
 }
 

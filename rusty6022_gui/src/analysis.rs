@@ -217,24 +217,24 @@ impl Window {
     pub fn hint(self) -> &'static str {
         match self {
             Self::Rectangular => {
-                "No window: the narrowest peak, but what does not fit the piece a whole \
-                 number of times spreads far. For what fits it exactly."
+                "No window: the narrowest peak, but strong leakage unless a whole number of \
+                 periods fits the FFT length. Use only for such signals."
             }
             Self::Hann => {
-                "A narrow peak and little spread: the one for most signals. A sine between \
-                 two frequencies of the spectrum shows up to 1.4 dB too low."
+                "Narrow peak, low leakage: a good default. A sine between two bins reads up \
+                 to 1.4 dB low."
             }
             Self::Hamming => {
-                "Like Hann, the near side lobes lower and the far ones higher: for a \
-                 frequency next to a strong one."
+                "Like Hann, with lower near side lobes but higher far ones: for a weak \
+                 tone close to a strong one."
             }
             Self::BlackmanHarris => {
-                "Spreads next to nothing, below -90 dB, at the price of a wider peak: for \
-                 a weak frequency far from a strong one."
+                "Side lobes below -90 dB at the cost of a wider peak: for a weak tone far \
+                 from a strong one."
             }
             Self::FlatTop => {
-                "Shows a sine at its level wherever it falls, within 0.02 dB, with the \
-                 widest peak: for the levels of sines."
+                "Reads a sine's amplitude within 0.02 dB wherever it falls, with the \
+                 widest peak: for accurate amplitude measurements."
             }
         }
     }

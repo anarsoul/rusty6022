@@ -36,12 +36,12 @@ use crate::state::{State, View};
 
 /// What a client is told of the server when it connects.
 const INSTRUCTIONS: &str = "Controls Rusty6022, an oscilloscope program for the Hantek \
-     DSO-6022BE/BL: two channels, 8 bits, up to 30 MS/s. What a tool does is seen in the \
-     window as if the user had done it. In order: `connect` (with `virtual` for a device \
-     made in the program, when there is no hardware), `set` the channels, the time base and \
-     the trigger, or `acquire` with mode `auto` to have them found, then `acquire` with \
-     mode `single`, or `run` and `wait_for_capture`, and `get_measurements`, `get_samples` \
-     or `screenshot`. `get_state` tells all the settings and how capturing goes.";
+     DSO-6022BE/BL: two channels, 8 bits, up to 30 MS/s. Every tool call shows in the window \
+     as if the user had done it. Typical order: `connect` (with `virtual` for a simulated \
+     scope when there is no hardware); `set` the channels, the time base and the trigger, \
+     or `acquire` with mode `auto` to find them; then `acquire` with mode `single`, or \
+     `run` and `wait_for_capture`; then `get_measurements`, `get_samples` or `screenshot`. \
+     `get_state` returns all settings and the capture status.";
 
 /// How long a tool waits for what it asked for, in seconds, unless told
 /// with `timeout_s`, and the most it can be told: less than the server
@@ -1299,16 +1299,16 @@ fn tools() -> Value {
     let timeout = json!({
         "type": "number",
         "description": format!(
-            "Seconds to wait before answering that it has not happened yet, \
-             {TIMEOUT_S} unless told, {TIMEOUT_MOST_S} at most."
+            "Seconds to wait before answering that it has not happened yet. Default \
+             {TIMEOUT_S}, maximum {TIMEOUT_MOST_S}."
         ),
     });
     let path = |of: &str| {
         json!({
             "type": "string",
             "description": format!(
-                "The whole path of a file to write {of} to, on the computer the program \
-                 runs on, in place of giving it in the answer. It is written over."
+                "Full path of a file to write {of} to, on the computer running the program, \
+                 instead of returning it in the answer. An existing file is overwritten."
             ),
         })
     };
@@ -1318,46 +1318,49 @@ fn tools() -> Value {
     };
     let signal = json!({
         "type": "object",
-        "description": "What the channel gets from the virtual device. Nothing to a real one.",
+        "description": "Signal the virtual device feeds to this channel. No effect on a real \
+                        device.",
         "properties": {
             "waveform": {
                 "type": "string",
                 "enum": names(&Waveform::ALL, Waveform::name),
-                "description": "`cal` is the square of the calibration output, `pdm` a \
-                                recorded stream of bits.",
+                "description": "`cal` is the square wave of the calibration output, `pdm` a \
+                                recorded PDM bitstream.",
             },
             "frequency_hz": {"type": "number"},
-            "amplitude_v": {"type": "number", "description": "From the lowest to the highest."},
+            "amplitude_v": {"type": "number", "description": "Peak-to-peak."},
             "offset_v": {"type": "number"},
-            "thd_percent": {"type": "number", "description": "Of a sine: harmonics 2 and 3."},
-            "noise_steps": {"type": "number", "description": "RMS, in steps of the ADC."},
+            "thd_percent": {
+                "type": "number",
+                "description": "For a sine: adds 2nd and 3rd harmonics.",
+            },
+            "noise_steps": {"type": "number", "description": "ADC noise, RMS, in LSB."},
         },
         "additionalProperties": false,
     });
     let channel = |number: usize| {
         json!({
             "type": "object",
-            "description": format!("Channel {number}. There is no channel 2 alone: with \
+            "description": format!("Channel {number}. Channel 2 cannot be sampled alone: with \
                                     channel 1 off the device still samples both."),
             "properties": {
                 "enabled": {"type": "boolean"},
                 "volts_per_div": {
                     "type": "number",
-                    "description": "Volts per division as the screen tells them, with the \
-                                    probe in them: with x1 one of 0.02, 0.05, 0.1, 0.2, 0.5, \
-                                    1, 2, 5; with x10 ten times those. The screen is 8 \
-                                    divisions high.",
+                    "description": "V/div as shown on screen, including the probe factor: \
+                                    with x1 one of 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5; with \
+                                    x10 ten times those. The screen is 8 divisions high.",
                 },
                 "position_div": {
                     "type": "number",
-                    "description": "Where zero volts is, in divisions from the centre of the \
-                                    screen, -4 to 4.",
+                    "description": "Position of 0 V, in divisions from the screen centre, \
+                                    -4 to 4.",
                 },
                 "probe": {"type": "string", "enum": names(&Probe::ALL, Probe::label)},
                 "coupling": {
                     "type": "string",
                     "enum": names(&Coupling::ALL, Coupling::label),
-                    "description": "Only with `ac_mod`: a device as sold is DC only.",
+                    "description": "Needs `ac_mod`: a stock device is DC coupled only.",
                 },
                 "signal": signal,
             },
@@ -1366,40 +1369,41 @@ fn tools() -> Value {
     };
     let trigger = json!({
         "type": "object",
-        "description": "None at 100 ms per division and slower: the samples roll through \
-                        the screen as they come.",
+        "description": "Not used at 100 ms per division and slower (roll mode): samples \
+                        scroll across the screen as they arrive.",
         "properties": {
             "source": {
                 "type": "string",
                 "enum": SOURCES,
-                "description": "`math` only while there is a math trace.",
+                "description": "`math` is available only while there is a math trace.",
             },
             "source_used": {
                 "type": "string",
                 "enum": SOURCES,
-                "description": "Told, not set: what the trigger is of, which is not the \
-                                source where the channel chosen is off, or there is no \
-                                math trace. `level_v` is of it. Another than it is is \
-                                refused.",
+                "description": "Read-only: the source the trigger actually uses. It differs \
+                                from `source` when the selected channel is off or there is \
+                                no math trace. `level_v` refers to it. Setting it to any \
+                                other value is refused.",
             },
             "slope": {"type": "string", "enum": names(&TriggerSlope::ALL, Label::label)},
             "mode": {
                 "type": "string",
                 "enum": names(&TriggerMode::ALL, TriggerMode::label),
-                "description": "Auto shows a capture without a trigger if there is none; \
-                                Normal waits for one; Single is Normal that stops with the \
-                                first.",
+                "description": "Auto shows an untriggered capture when there is no trigger; \
+                                Normal waits for a trigger; Single is Normal that stops \
+                                after the first capture.",
             },
             "level_v": {
                 "type": "number",
-                "description": "The level in volts of the source used, at the probe. It has \
-                                to be on the screen at the scale and position of it.",
+                "description": "Trigger level in volts of the source in use, at the probe \
+                                tip. It must be on screen at that source's scale and \
+                                position.",
             },
             "level_div": {
                 "type": "number",
-                "description": "The level as a place on the screen, in divisions from its \
-                                centre, -4 to 4. `level_v` is the same told otherwise, and \
-                                counts if both are given.",
+                "description": "Trigger level as a screen position, in divisions from the \
+                                centre, -4 to 4. `level_v` expresses the same level and \
+                                takes precedence if both are given.",
             },
         },
         "additionalProperties": false,
@@ -1413,65 +1417,71 @@ fn tools() -> Value {
                                      rate follows from it"),
             "time_position_div": {
                 "type": "number",
-                "description": "Where the trigger point is, in divisions from the centre of \
-                                the screen, -5 to 5.",
+                "description": "Position of the trigger point, in divisions from the screen \
+                                centre, -5 to 5.",
             },
             "trigger": trigger,
             "acquisition": {
                 "type": "string",
                 "enum": names(&Acquisition::ALL, Label::label),
-                "description": "What a sample is made of where the device samples faster \
-                                than the time base needs: the first, a filter over all, or \
-                                their mean with the least and the most as a band.",
+                "description": "How each displayed sample is made when the ADC samples \
+                                faster than the time base needs: the first ADC sample, a \
+                                filter over all of them, or their average with a min-max \
+                                band.",
             },
             "hi_res_order": {"type": "integer", "enum": CIC_ORDERS.collect::<Vec<u8>>()},
             "hi_res_flat": {
                 "type": "boolean",
-                "description": "Hi-res gives back what its filter takes off below a quarter \
-                                of the sample rate, true as it comes: a sine reads its \
-                                amplitude to within 0.1 dB there, where order 3 takes 1.7 dB \
-                                off at a fifth of the rate without it. It costs a third of a \
-                                bit of noise, and edges overshoot by up to 7 %.",
+                "description": "Compensate the droop of the Hi-res filter up to a quarter \
+                                of the sample rate. Default true. A sine then reads its \
+                                amplitude within 0.1 dB there; without it, order 3 \
+                                attenuates 1.7 dB at a fifth of the rate. Costs about a \
+                                third of a bit of noise, and edges overshoot by up to 7 %.",
             },
             "adc_rate_hz": {
                 "anyOf": [
                     {"type": "string", "enum": ["max"]},
                     {"type": "integer", "enum": ADC_RATES},
                 ],
-                "description": "The most the device samples at with Hi-res and Peak detect, \
-                                24000000 as it comes; `max` is as fast as it can, 30 MS/s \
-                                with one channel and 15 MS/s with two, and at 30 MS/s the \
-                                ADC is less linear: harmonics of a sine that are not there \
-                                at 24 MS/s. It samples at the fastest rate no more \
-                                than this that the sample rate is a whole number of: \
-                                `adc_sample_rate_hz` of `get_state` tells which. What the \
-                                signal has next to a multiple of that rate shows as \
-                                something slow: for the sound in a stream of bits, a rate \
-                                that is the rate of the bits by a whole number has the \
+                "description": "Maximum ADC rate for Hi-res and Peak detect. Default \
+                                24000000. `max` is the fastest possible: 30 MS/s with one \
+                                channel, 15 MS/s with two. At 30 MS/s the ADC is less \
+                                linear: a sine shows harmonics that are absent at 24 MS/s. \
+                                The device uses the fastest rate up to this limit that is \
+                                an integer multiple of the sample rate; \
+                                `adc_sample_rate_hz` in `get_state` reports it. Signal \
+                                content near a multiple of the ADC rate aliases to low \
+                                frequencies: for audio in a PDM bitstream, an ADC rate \
+                                that is an integer multiple of the bit rate gives the \
                                 least noise (24000000 or 16000000 for 4 or 8 Mbit/s).",
             },
             "math": {
                 "type": "string",
                 "enum": names(&MathOp::ALL, MathOp::name),
-                "description": "A trace computed of both channels. It needs both enabled.",
+                "description": "A trace computed from both channels. Needs both channels \
+                                enabled.",
             },
             "cal_frequency_hz": {
                 "type": "number",
-                "description": "Of the square of about 2 V on the calibration output of the \
-                                device, 32 to 100000, made the nearest it can do.",
+                "description": "Frequency of the ~2 V square wave on the calibration \
+                                output, 32 to 100000, rounded to the nearest the device can \
+                                generate.",
             },
             "ac_mod": {
                 "type": "boolean",
-                "description": "The device has the modification for AC coupling. It can not \
-                                tell.",
+                "description": "Whether the device has the AC coupling hardware mod. The \
+                                device cannot detect it.",
             },
             "view": {"type": "string", "enum": names(&View::ALL, View::name)},
             "zoom": {
                 "type": "object",
-                "description": "A part of the screen shown larger below it.",
+                "description": "A magnified part of the screen, shown below it.",
                 "properties": {
                     "on": {"type": "boolean"},
-                    "time_per_div": per_div("of the zoom: faster than the screen, and no faster than leaves it 50 samples of it"),
+                    "time_per_div": per_div(
+                        "of the zoom: faster than that of the screen, and slow enough to \
+                         leave the zoom at least 50 samples"
+                    ),
                     "position_div": {"type": "number"},
                 },
                 "additionalProperties": false,
@@ -1479,26 +1489,26 @@ fn tools() -> Value {
             "measures": {
                 "type": "array",
                 "items": {"type": "string", "enum": names(&Measure::ALL, Measure::name)},
-                "description": "What the table under the screen shows. `get_measurements` \
-                                gives all whatever this is.",
+                "description": "Measurements shown in the table below the screen. \
+                                `get_measurements` returns all of them regardless.",
             },
             "thd_n_limit_hz": {
                 "anyOf": [
                     {"type": "string", "enum": ["none"]},
                     {"type": "integer", "enum": limits_hz()},
                 ],
-                "description": "Up to where thd_n is of what the samples have: `none`, as \
-                                it comes, is half the sample rate, another band at every \
-                                time base. With 20000, the band of audio analyzers, a sine \
-                                reads the same at every time base with Hi-res whose rate \
-                                is 40 kS/s or more. `thd_n_band_hz` of `get_measurements` \
-                                tells the band. thd counts its harmonics to half the sample \
-                                rate whatever this is, so thd_n may be the less of the two; \
-                                a signal above the limit has no thd_n.",
+                "description": "Upper band limit for thd_n. `none`, the default, is \
+                                Nyquist (half the sample rate), so the band differs at \
+                                every time base. With 20000, the band audio analyzers use, \
+                                a sine reads the same at every time base with Hi-res at a \
+                                sample rate of 40 kS/s or more. `thd_n_band_hz` in \
+                                `get_measurements` reports the band. thd counts harmonics \
+                                up to Nyquist regardless of this limit, so thd_n may read \
+                                lower than thd; a signal above the limit has no thd_n.",
             },
             "smooth": {
                 "type": "boolean",
-                "description": "Draws the curve of sin(x)/x through the samples.",
+                "description": "Draw a sin(x)/x interpolated curve through the samples.",
             },
         },
         "additionalProperties": false,
@@ -1507,20 +1517,21 @@ fn tools() -> Value {
     json!([
         {
             "name": "get_state",
-            "description": "Tells the device that is connected, how capturing goes, and all \
-                the settings, as `set` takes them. `acquisition.state` is what the screen \
-                says: OFFLINE, STOP, TRIG (captures with a trigger), AUTO (captures shown \
-                without one, there being none), WAIT (waiting for one), ROLL (samples shown \
-                as they come, at slow time bases). `clipped` names the channels whose signal \
-                is beyond what the scale takes: their measurements are wrong.",
+            "description": "Returns the connected device, the capture status and all \
+                settings, in the form `set` takes. `acquisition.state` is what the screen \
+                header shows: OFFLINE, STOP, TRIG (triggered captures), AUTO (untriggered \
+                captures, shown because there is no trigger), WAIT (waiting for a trigger), \
+                ROLL (roll mode at slow time bases: samples shown as they arrive). `clipped` \
+                lists the channels whose signal exceeds the input range at their scale: \
+                their measurements are wrong.",
             "inputSchema": nothing,
             "annotations": read_only,
         },
         {
             "name": "connect",
-            "description": "Connects to the device on USB, uploading its firmware if it has \
-                none, or with `virtual` to a device made in the program, of signals set with \
-                `set`. Answers once it is connected.",
+            "description": "Connects to the device over USB, uploading its firmware if it \
+                has none, or with `virtual` to a simulated device whose signals are set \
+                with `set`. Returns once connected.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"virtual": {"type": "boolean"}, "timeout_s": timeout},
@@ -1534,17 +1545,16 @@ fn tools() -> Value {
         },
         {
             "name": "calibrate_zero",
-            "description": "Finds what the device samples at 0 V, of the channels that are \
-                enabled, at each of its gains, below 30 MS/s and at 30 MS/s, and has the \
-                levels from that in place of the calibration in the device, which may be \
-                off by a tenth of a division, at 30 MS/s most of all. The inputs of those \
-                channels have to be at 0 V: ask the user to short them, the tip of the \
-                probe to its own ground clip, before calling this, and do not call it \
-                without. It takes a second, is refused if an input is not at 0 V, and \
-                answers with the zeros, in steps of the ADC. They are kept by the program \
-                for this device; nothing is written to the device. `device.zero_calibrated` \
-                of `get_state` tells whether there are any. With `forget` those of the \
-                device are forgotten.",
+            "description": "Measures the 0 V offset of the enabled channels at each gain, \
+                below 30 MS/s and at 30 MS/s, and uses it instead of the factory \
+                calibration in the device, which may be off by a tenth of a division, \
+                mostly at 30 MS/s. The inputs of those channels must be at 0 V: ask the \
+                user to short them (probe tip to its own ground clip) before calling this, \
+                and do not call it otherwise. It takes about a second, is refused if an \
+                input is not at 0 V, and returns the zero levels in LSB of the ADC. The \
+                program stores them for this device; nothing is written to the device. \
+                `device.zero_calibrated` in `get_state` reports whether any are stored. \
+                With `forget`, the stored zero levels of the device are discarded.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"forget": {"type": "boolean"}, "timeout_s": timeout},
@@ -1554,11 +1564,11 @@ fn tools() -> Value {
         {
             "name": "acquire",
             "description": "Starts or stops capturing. `run` captures until stopped. \
-                `single` makes one capture and stops: it answers once that is there, and \
-                needs a trigger unless the trigger mode is Auto. `auto` finds scales, \
-                positions, a time base and a trigger level that show the signal, answers \
-                when it has, and goes on capturing. `stop` stops any of them: a `single` \
-                or `auto` that waits then, or when capturing fails, answers with an error.",
+                `single` takes one capture and stops: it returns once the capture is there, \
+                and needs a trigger unless the trigger mode is Auto. `auto` finds scales, \
+                positions, a time base and a trigger level that show the signal, returns \
+                when done, and keeps capturing. `stop` stops any of them: a pending \
+                `single` or `auto` then returns an error, as it does when capturing fails.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1571,22 +1581,23 @@ fn tools() -> Value {
         },
         {
             "name": "set",
-            "description": "Sets any of the settings; what is left out stays. All of a call \
-                or none of it. Answers with the settings as they are then. What was captured \
-                before is shown at the new scales and positions, but a new time base, \
-                trigger or acquisition needs a new capture: `wait_for_capture`, or `acquire`.",
+            "description": "Changes any of the settings; settings left out keep their \
+                value. A call is applied completely or not at all. Returns the resulting \
+                settings. The previous capture is redrawn at the new scales and positions, \
+                but a new time base, trigger or acquisition needs a new capture: use \
+                `wait_for_capture` or `acquire`.",
             "inputSchema": settings,
         },
         {
             "name": "preset",
-            "description": "The presets: settings kept under a name, what `set` takes and \
-                what the window shows of a capture besides, the measurements, the cursors, \
-                the histogram and the spectrum. `list` tells their names. `save` keeps the \
-                settings as they are under `name`, in place of one of that name. `load` \
-                sets what the preset has and answers with the settings as `set` does: a \
-                new capture is needed then. `delete` deletes one. All but `load` answer \
-                with the names. The AC modification and the signals of the virtual device \
-                are not of a preset.",
+            "description": "Manages presets: named sets of settings, covering what `set` \
+                takes plus the display options: measurements, cursors, histogram and \
+                spectrum. `list` returns their names. `save` stores the current settings \
+                under `name`, replacing a preset of that name. `load` applies the preset \
+                and returns the settings as `set` does; a new capture is needed afterwards. \
+                `delete` removes one. All actions except `load` return the names. The AC \
+                coupling mod setting and the virtual device signals are not part of a \
+                preset.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1599,8 +1610,8 @@ fn tools() -> Value {
         },
         {
             "name": "wait_for_capture",
-            "description": "While capturing: answers once a capture made with the settings \
-                as they are now has come. For after `set`, before `get_measurements`.",
+            "description": "While capturing: returns once a capture taken with the current \
+                settings has arrived. Use it after `set` and before `get_measurements`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"timeout_s": timeout},
@@ -1610,36 +1621,35 @@ fn tools() -> Value {
         },
         {
             "name": "get_measurements",
-            "description": "Measures the last capture: of each channel vpp, mean, min, max, \
-                rms, ac_rms in volts at the probe; level in dBV; freq in Hz; period, \
-                high_width, low_width, rise, fall in seconds; duty, thd, thd_n as ratios. \
-                Of the math trace its levels alone, in `unit`. What can not be measured is \
-                null: freq and the like need a whole period on the screen, thd six of \
-                them, rise and fall an edge from base to top. An edge shorter than two of \
-                `sample_interval_s` is too short to tell. All of them are of what is on \
-                the screen: set the time base to show a few periods. `thd_n_band_hz`, \
-                [low, high], is the band thd_n is of: all the noise the samples have, \
-                up to half the sample rate, so it is the more the faster the time base, \
-                or up to `thd_n_limit_hz` of `set`. Two figures of thd_n compare only \
-                over the same band; audio analyzers usually quote 20 Hz to 20 kHz, \
-                which the limit of 20000 has, or a time base with 40 to 50 kS/s comes \
-                near. Both are null with thd there where the fundamental is above the \
-                limit.",
+            "description": "Measures the last capture. For each channel: vpp, mean, min, \
+                max, rms, ac_rms in volts at the probe tip; level in dBV; freq in Hz; \
+                period, high_width, low_width, rise, fall in seconds; duty, thd, thd_n as \
+                ratios. For the math trace: only its levels, in `unit`. A value that cannot \
+                be measured is null: freq and related values need a full period on screen, \
+                thd six periods, rise and fall a complete edge from base to top. An edge \
+                shorter than two `sample_interval_s` is too short to measure. All values \
+                are measured on what is on screen: set the time base to show a few periods. \
+                `thd_n_band_hz`, [low, high], is the band of thd_n: all the noise in the \
+                samples up to Nyquist (half the sample rate), so it grows with a faster \
+                time base, or up to `thd_n_limit_hz` of `set`. Only compare thd_n readings \
+                over the same band; audio analyzers usually quote 20 Hz to 20 kHz, which a \
+                limit of 20000 gives and a time base with 40 to 50 kS/s approximates. Both \
+                are null, while thd has a value, when the fundamental is above the limit.",
             "inputSchema": nothing,
             "annotations": read_only,
         },
         {
             "name": "get_samples",
-            "description": "Gives the samples on the screen as CSV: seconds from the trigger \
-                point, then the volts of each channel and of the math trace. There are up to \
-                10000 rows: no more than `max_points` are given, every so many of them, \
-                or all are written to a file with `path`.",
+            "description": "Returns the samples on screen as CSV: seconds relative to the \
+                trigger point, then the voltage of each channel and of the math trace. \
+                There are up to 10000 rows: at most `max_points` are returned, evenly \
+                decimated, or all are written to a file with `path`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "max_points": {
                         "type": "integer",
-                        "description": format!("{POINTS} unless told, {POINTS_MOST} at most."),
+                        "description": format!("Default {POINTS}, maximum {POINTS_MOST}."),
                     },
                     "path": path("the CSV"),
                 },
@@ -1649,43 +1659,43 @@ fn tools() -> Value {
         },
         {
             "name": "get_spectrum",
-            "description": "Gives the spectrum of a trace of the last capture: its highest \
-                peaks, each with its frequency and its level in dBV, of the RMS value of a \
-                sine there, at the probe; and with `path` every level from 0 Hz up as CSV in \
-                a file. It reaches up to half the sample rate, and tells frequencies apart \
-                that are `step_hz` apart: a slower time base tells closer ones apart, a \
-                faster one reaches higher. What the signal has above half the sample rate \
-                shows as something lower. Made of the capture as it is asked for here, \
-                whatever the window shows.",
+            "description": "Returns the spectrum of one trace of the last capture: its \
+                highest peaks, each with its frequency and its level in dBV (RMS of a sine \
+                at that frequency, at the probe tip); with `path`, every bin from 0 Hz up \
+                is also written as CSV to a file. The spectrum reaches up to Nyquist (half \
+                the sample rate) with a resolution of `step_hz`: a slower time base gives \
+                finer resolution, a faster one reaches higher. Signal content above Nyquist \
+                aliases to a lower frequency. The spectrum is computed from the capture \
+                with the arguments given here, whatever the window shows.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "source": {
                         "type": "string",
                         "enum": SOURCES,
-                        "description": "The first channel that is on unless told.",
+                        "description": "Default: the first enabled channel.",
                     },
                     "points": {
                         "type": "integer",
                         "enum": SPECTRUM_POINTS,
-                        "description": "The capture, of up to 20000 samples, is cut into \
-                            pieces of so many, and the spectrum is the mean of theirs: fewer \
-                            make it calmer, more tell closer frequencies apart. As the \
-                            window has it set unless told.",
+                        "description": "FFT length. The capture, of up to 20000 samples, is \
+                            split into segments of this many samples whose spectra are \
+                            averaged: fewer gives a smoother spectrum, more gives finer \
+                            frequency resolution. Default: as set in the window.",
                     },
                     "window": {
                         "type": "string",
                         "enum": names(&Window::ALL, Window::name),
-                        "description": "What the samples are weighted with. As the window \
-                            has it set unless told.",
+                        "description": "Window function applied to the samples. Default: \
+                            as set in the window.",
                     },
                     "max_frequency_hz": {
                         "type": "number",
-                        "description": "Peaks and levels up to here only.",
+                        "description": "Report peaks and levels only up to this frequency.",
                     },
                     "peaks": {
                         "type": "integer",
-                        "description": format!("How many, {PEAKS} unless told."),
+                        "description": format!("Number of peaks to report. Default {PEAKS}."),
                     },
                     "path": path("the CSV of the levels"),
                 },
@@ -1695,9 +1705,9 @@ fn tools() -> Value {
         },
         {
             "name": "screenshot",
-            "description": "Gives a picture of the screen of the scope as it is drawn, a \
-                PNG, or of the whole window with `area`: with the controls, the measurements \
-                and, in the spectrum view, the spectrum.",
+            "description": "Returns a PNG image of the scope screen as it is drawn, or with \
+                `area` of the whole window: including the controls, the measurements and, \
+                in the spectrum view, the spectrum.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

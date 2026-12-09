@@ -83,6 +83,10 @@ the same on every push, with the warnings of clippy as errors:
   [hanteker](https://github.com/hkoosha/hanteker). What is the same there
   is best kept the same.
 - Everything in the repository is in English.
+- Text the user sees (tooltips, messages, the README) is plain technical
+  English, as in a scope manual: standard terms, normal grammar, short
+  sentences. [AGENTS.md](AGENTS.md#writing-user-facing-text) has the
+  details.
 
 ## Commits
 

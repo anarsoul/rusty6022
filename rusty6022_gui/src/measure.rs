@@ -423,43 +423,41 @@ impl Measure {
 
     pub fn hint(self) -> &'static str {
         match self {
-            Self::Vpp => "From the least to the most of the samples on the screen.",
-            Self::Mean => "The mean of the samples on the screen: the DC part.",
-            Self::Min => "The least of the samples on the screen.",
-            Self::Max => "The most of the samples on the screen.",
+            Self::Vpp => "Peak-to-peak: maximum minus minimum of the samples on screen.",
+            Self::Mean => "Average of the samples on screen (the DC component).",
+            Self::Min => "Lowest sample on screen.",
+            Self::Max => "Highest sample on screen.",
             Self::Rms => {
-                "Root mean square, of the whole periods on the screen if there are any: \
-                 what heats a resistor as much as the signal does."
+                "Root mean square, over whole periods on screen if there are any. The DC \
+                 voltage that would heat a resistor equally."
             }
             Self::AcRms => {
-                "Root mean square with the mean taken off: of what the signal changes by, \
-                 as a multimeter set to AC has it."
+                "RMS with the DC component removed, as a multimeter in AC mode \
+                 reads it."
             }
-            Self::Level => "AC RMS in decibels, of the unit chosen below.",
-            Self::Freq => "Of the mean period.",
+            Self::Level => "AC RMS in decibels, in the unit chosen below.",
+            Self::Freq => "1 / mean period.",
             Self::Period => {
-                "The mean of the periods on the screen, from one rising pass of the middle \
-                 between the least and the most to the next."
+                "Average period on screen, measured between rising crossings of the \
+                 midpoint between minimum and maximum."
             }
-            Self::Duty => "How much of a period the signal is above that middle.",
-            Self::HighWidth => "How long the signal is above that middle in a period.",
-            Self::LowWidth => "How long the signal is below that middle in a period.",
+            Self::Duty => "Fraction of a period the signal spends above the midpoint.",
+            Self::HighWidth => "Time per period the signal spends above the midpoint.",
+            Self::LowWidth => "Time per period the signal spends below the midpoint.",
             Self::Rise => {
-                "How long a rising edge takes from 10 % to 90 % of the way from the base to \
-                 the top, the levels the signal is at most often: the mean of the edges on \
-                 the screen. An edge of less than two samples is told as less than them."
+                "Average 10–90 % rise time of the edges on screen, between the base and \
+                 top levels (the most common low and high levels). Edges shorter than two \
+                 samples are shown as < two samples."
             }
-            Self::Fall => "The same of a falling edge, from 90 % to 10 %.",
+            Self::Fall => "Average 90–10 % fall time, like Rise.",
             Self::Thd => {
-                "Total harmonic distortion: the RMS value of the harmonics, the 2nd to the \
-                 10th below half the sample rate, of that of the fundamental, the frequency \
-                 of the period. Of a sine; of a square 42.9 %."
+                "Total harmonic distortion: RMS of harmonics 2–10 (below Nyquist) relative \
+                 to the fundamental. Meant for sines; a square wave reads 42.9 %."
             }
             Self::ThdN => {
-                "THD and noise: the RMS value of all but the fundamental, harmonics, noise \
-                 and the rest, of that of the fundamental. The steps of an ADC of eight \
-                 bits and its noise add about 0.6 % to a sine over the screen; Hi-res keeps \
-                 some of it out."
+                "THD plus noise: RMS of everything except the fundamental, relative to \
+                 the fundamental. 8-bit quantization and ADC noise add about 0.6 % for a \
+                 full-screen sine; Hi-res reduces this."
             }
         }
     }

@@ -79,14 +79,12 @@ impl Waveform {
     pub fn hint(self) -> &'static str {
         match self {
             Self::Off => "0 V.",
-            Self::Sine => "With harmonics 2 and 3 if THD asks for them.",
-            Self::Square => "With the edges of the input of the device, of about 20 MHz.",
-            Self::Calibration => {
-                "That of the calibration output, of 2 V, at the frequency of Test signal."
-            }
+            Self::Sine => "Optionally with 2nd and 3rd harmonics, set by THD.",
+            Self::Square => "Edges limited to the ~20 MHz bandwidth of the real input.",
+            Self::Calibration => "Like the 2 V calibration output, at the Test signal frequency.",
             Self::Pdm => {
-                "Half a second of a sound as PDM at 4 Mbit/s, recorded from the device at \
-                 30 MS/s, over and over."
+                "A looped half-second of audio as 4 Mbit/s PDM, recorded from the real \
+                 device at 30 MS/s."
             }
         }
     }

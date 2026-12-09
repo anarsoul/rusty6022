@@ -31,10 +31,9 @@ impl App {
                         of(ui, "Device");
                         ui.checkbox(ac_mod, "Modified for AC coupling")
                             .on_hover_text(
-                                "A device as it is sold is DC coupled only. One that has the \
-                                 capacitors and relays of the AC modification put in can be \
-                                 switched: this lets the coupling of the channels be chosen. \
-                                 On a device without them it does nothing.",
+                                "A stock device is DC coupled only. With the AC coupling hardware \
+                                 mod (capacitors and relays) installed, this adds a Coupling \
+                                 choice to each channel. Without the mod it has no effect.",
                             );
                         ui.end_row();
 
@@ -46,12 +45,14 @@ impl App {
                             if ui
                                 .checkbox(&mut on, "MCP server")
                                 .on_hover_text(
-                                    "Lets other programs of this computer, an agent most \
-                                     of all, control this one and read what it shows. Any \
-                                     program of this computer can, without a password; \
-                                     none of another.",
+                                    "Let other programs on this computer, such as an AI \
+                                     agent, control the scope and read its data. Any local \
+                                     program can connect, without a password; other \
+                                     computers cannot.",
                                 )
-                                .on_disabled_hover_text("Set with --mcp or --no-mcp for this run.")
+                                .on_disabled_hover_text(
+                                    "Set by --mcp or --no-mcp on the command line for this run.",
+                                )
                                 .changed()
                             {
                                 *mcp = on;
@@ -64,7 +65,7 @@ impl App {
                             ui.label("");
                             if ui
                                 .link(&url)
-                                .on_hover_text("What a client is given to connect. Click to copy.")
+                                .on_hover_text("The address for MCP clients. Click to copy.")
                                 .clicked()
                             {
                                 ui.ctx().copy_text(url);
@@ -82,8 +83,8 @@ impl App {
                             if ui
                                 .button("Copy info")
                                 .on_hover_text(
-                                    "Copies the versions of the program and the firmware, \
-                                     the system and the device, for a bug report.",
+                                    "Copy program, firmware, OS and device versions for a \
+                                     bug report.",
                                 )
                                 .clicked()
                             {

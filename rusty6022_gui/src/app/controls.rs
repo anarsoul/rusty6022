@@ -17,28 +17,28 @@ use crate::state::View;
 use rusty6022_lib::calibration::{GAINS, Zeros};
 use rusty6022_lib::decimate::CIC_ORDERS;
 
-const ACQUIRE_HINT: &str = "What a sample is made of where the device samples faster than the time base needs: from 500 ns per division on.";
+const ACQUIRE_HINT: &str = "How each displayed point is made when the ADC samples faster than the time base needs (500 ns/div and slower).";
 
-const FILTER_HINT: &str = "The order of the filter of Hi-res, and of the trigger of Peak detect. Each order holds what is too fast down by 13 dB more, and takes 4 dB more off what is just below half the rate.";
+const FILTER_HINT: &str = "Order of the Hi-res CIC filter (also used for the Peak detect trigger). Each order adds 13 dB of alias rejection and about 4 dB of droop just below Nyquist.";
 
-const FLAT_HINT: &str = "Gives back what the filter of Hi-res takes off below a quarter of the rate: amplitudes read right there. It costs a third of a bit of noise, and an edge overshoots by up to 7 %.";
+const FLAT_HINT: &str = "Compensate the Hi-res filter droop up to a quarter of the sample rate, so amplitudes read correctly. Costs about 1/3 bit of noise; edges overshoot by up to 7 %.";
 
-const ADC_HINT: &str = "The most the device samples at with Hi-res and Peak detect, 24 MS/s as it comes. Max is 30 MS/s with one channel: the ADC is less linear there.";
+const ADC_HINT: &str = "Maximum ADC rate for Hi-res and Peak detect (default 24 MS/s). The Max setting is 30 MS/s with one channel, where the ADC is less linear.";
 
 /// What a sample is made of with each `Acquire`.
 fn acquire_hint(acquisition: Acquisition) -> &'static str {
     match acquisition {
         Acquisition::Sample => {
-            "The first of them alone. Noise and spikes show, and what is too fast shows as \
-             something slower."
+            "Keep only the first ADC sample of each group. Noise and spikes stay visible; \
+             fast signals may alias."
         }
         Acquisition::HiRes => {
-            "All of them, through a filter: less noise, more than the eight bits of the \
-             ADC, and what is too fast for the rate kept out."
+            "Filter all ADC samples: less noise, more than 8 bits of resolution, and fast \
+             signals rejected instead of aliased."
         }
         Acquisition::PeakDetect => {
-            "Their mean, and behind it a band from the least to the most of them: a spike \
-             too short for the time base shows. Min, Max and Vpp are of the band."
+            "Show the average with a min–max band behind it, so spikes shorter than one \
+             displayed point still show. Min, Max and Vpp use the band."
         }
     }
 }
@@ -61,11 +61,11 @@ fn zeros_told(zeros: &Zeros) -> String {
     lines.join("\n")
 }
 
-const ZOOM_HINT: &str = "Shows a part of the screen larger, below it, at a faster time base. \
-     What it shows is marked on the screen: drag it there, double click to centre it. Key Z.";
+const ZOOM_HINT: &str = "Show a magnified part of the screen below it, at a faster time base. \
+     The zoomed region is marked on the screen: drag it, or double-click to centre it. Key: Z";
 
-const ZOOM_NONE_HINT: &str = "No time base faster than that of the screen leaves the zoom \
-     50 samples of it: it is not shown.";
+const ZOOM_NONE_HINT: &str = "Not available: at any faster time base the zoom would have fewer \
+     than 50 samples.";
 
 impl App {
     pub(super) fn controls(&mut self, ui: &mut egui::Ui) {
@@ -101,14 +101,14 @@ impl App {
                         })
                         .response
                         .on_hover_text(
-                            "A trace computed from both channels, in volts. It is drawn \
-                             around the centre of the screen.",
+                            "A trace computed from both channels, in volts, centred \
+                             vertically on the screen.",
                         );
                     ui.end_row();
                 });
             })
             .response
-            .on_disabled_hover_text("The math trace is of both channels: enable them.");
+            .on_disabled_hover_text("Math needs both channels enabled.");
             if !both && settings.math != MathOp::Off {
                 ui.weak("Not shown: it needs both channels.");
             }
@@ -149,8 +149,7 @@ impl App {
                                 .custom_parser(parse_frequency),
                         );
                         ui.end_row();
-                        ui.label("Amplitude")
-                            .on_hover_text("From the lowest to the highest.");
+                        ui.label("Amplitude").on_hover_text("Peak-to-peak.");
                         ui.add(
                             egui::DragValue::new(&mut signal.amplitude)
                                 .range(0.0..=100.0)
@@ -169,8 +168,8 @@ impl App {
                     }
                     if signal.waveform == Waveform::Sine {
                         ui.label("THD").on_hover_text(
-                            "The harmonics 2 and 3, as much of each, that make a THD of so \
-                             many percent.",
+                            "Adds equal 2nd and 3rd harmonics to give this total harmonic \
+                             distortion.",
                         );
                         ui.add(
                             egui::DragValue::new(&mut signal.thd)
@@ -182,7 +181,7 @@ impl App {
                     }
                     if signal.waveform != Waveform::Off {
                         ui.label("Noise").on_hover_text(format!(
-                            "Of the ADC, RMS, in its steps: about {ADC_NOISE} on the device."
+                            "ADC noise, RMS, in LSB. The real device has about {ADC_NOISE}."
                         ));
                         ui.add(
                             egui::DragValue::new(&mut signal.noise)
@@ -212,8 +211,7 @@ impl App {
                 ui.label(format!("{}, {}", connected.name, connected.details()));
             }
             ui.horizontal(|ui| {
-                let hint = "The frequency of the square on the calibration output of the \
-                     device, of about 2 V.";
+                let hint = "Frequency of the ~2 V square wave on the calibration output.";
                 ui.label("Test signal").on_hover_text(hint);
                 stepper(
                     ui,
@@ -224,14 +222,19 @@ impl App {
                 );
             });
             ui.horizontal(|ui| {
-                let hint = "Finds what the device samples at 0 V, for the levels to be from \
-                     that in place of the calibration in its EEPROM, which may be off. Short \
-                     the inputs of the channels that are on first. Nothing is written to the \
-                     device.";
+                let hint = "Measure the 0 V offset of each gain and use it instead of the factory \
+                     calibration in the EEPROM, which may be off. Short the inputs of the \
+                     enabled channels first (probe tip to its ground clip). Nothing is \
+                     written to the device.";
                 let found = match &zeros {
-                    Some(zeros) => format!("{hint}\n\nFound, in steps of the ADC:\n{zeros}"),
+                    Some(zeros) => {
+                        format!("{hint}\n\nMeasured zero levels, in ADC codes (LSB):\n{zeros}")
+                    }
                     None if connected.is_some() && !has_serial => {
-                        format!("{hint}\n\nThis device tells no serial number to keep them by.")
+                        format!(
+                            "{hint}\n\nNot available: this device reports no serial number to \
+                             store the result under."
+                        )
                     }
                     None => hint.to_owned(),
                 };
@@ -241,8 +244,8 @@ impl App {
                     .on_disabled_hover_text(&found)
                     .clicked();
                 if zeros.is_some() {
-                    let hint = "Forgets the zeros that were found for this device: the levels \
-                         are from those of its EEPROM again.";
+                    let hint = "Discard the measured offsets for this device and go back to the \
+                         factory calibration in its EEPROM.";
                     forget = ui
                         .add_enabled(!zeroing, egui::Button::new("Forget"))
                         .on_hover_text(hint)
@@ -420,7 +423,7 @@ impl App {
                     ui.add_enabled_ui(settings.acquisition == Acquisition::HiRes, |ui| {
                         ui.checkbox(&mut settings.hi_res_flat, "Flat")
                             .on_hover_text(FLAT_HINT)
-                            .on_disabled_hover_text("Of Hi-res alone.");
+                            .on_disabled_hover_text("Only for Hi-res.");
                     });
                 });
                 ui.end_row();
@@ -467,7 +470,7 @@ impl App {
             })
             .response
             .on_disabled_hover_text(
-                "At this time base the samples are shown as they come, without a trigger.",
+                "No trigger in roll mode: at this time base samples scroll in as they arrive.",
             );
         });
         if half {
@@ -497,7 +500,7 @@ fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings, can_half: bool) -> b
             })
             .response
             .on_disabled_hover_text(
-                "There is no math trace: it needs both channels and `Math` set.",
+                "No math trace: enable both channels and choose one under Math.",
             );
             // The source chosen is kept for when it is there again; until
             // then the trigger, and the level, are of another.
@@ -509,8 +512,8 @@ fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings, can_half: bool) -> b
                 };
                 ui.label(RichText::new(format!("→ {name}")).color(color))
                     .on_hover_text(format!(
-                        "What is chosen is not there: the trigger, and its level, are of \
-                         {name} until it is."
+                        "The selected source is not available, so the trigger and its \
+                         level use {name} until it is."
                     ));
             }
         });
@@ -547,13 +550,14 @@ fn trigger_grid(ui: &mut egui::Ui, settings: &mut Settings, can_half: bool) -> b
                 }),
             )
             .on_hover_text(
-                "Of what the trigger is of, as far as the screen reaches at its scale and \
-                 position. Type it in, or drag the marker at the right of the screen.",
+                "Trigger level, within the visible range of the source. Type a value \
+                 (e.g. 0.5, 500 mV) or drag the marker at the right edge of the screen.",
             );
             half = ui
                 .add_enabled(can_half, egui::Button::new("50 %"))
                 .on_hover_text(
-                    "Halfway between the least and the most of the signal on the screen. T",
+                    "Set the level halfway between the minimum and maximum of the signal \
+                     on screen. Key: T",
                 )
                 .clicked();
         });
