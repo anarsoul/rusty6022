@@ -1,56 +1,62 @@
 # Rusty6022
 
-A scope for the Hantek DSO-6022BE and DSO-6022BL (and the Voltcraft DSO-2020)
-USB oscilloscopes, in Rust, for the open firmware of
-[Ho-Ro](https://github.com/Ho-Ro/Hantek6022API).
+An oscilloscope program for the Hantek DSO-6022BE and DSO-6022BL (and the
+Voltcraft DSO-2020) USB scopes, written in Rust. It runs the open firmware
+by [Ho-Ro](https://github.com/Ho-Ro/Hantek6022API).
 
-![A 1 kHz square from the calibration output, with cursors](rusty6022_gui/screenshots/time.png)
+![A 1 kHz square wave from the calibration output, with cursors](rusty6022_gui/screenshots/time.png)
 
-- `rusty6022_gui`: the scope, made with [egui](https://github.com/emilk/egui).
-  The program is called `rusty6022`.
-- `rusty6022_lib`: the device over USB, its firmware, its calibration.
+The workspace has two crates:
 
-## Getting it
+- `rusty6022_gui`: the scope program, built with
+  [egui](https://github.com/emilk/egui). The executable is called `rusty6022`.
+- `rusty6022_lib`: USB access to the device, its firmware and its calibration.
 
-[Releases](https://github.com/anarsoul/rusty6022/releases) have the program
-built for each system:
+## Installation
 
-| File | For |
+[Releases](https://github.com/anarsoul/rusty6022/releases) have prebuilt
+binaries:
+
+| File | Platform |
 | --- | --- |
-| `rusty6022-<version>-x86_64-linux.tar.gz` | Linux on x86_64, with glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later |
-| `rusty6022-<version>-x86_64-windows.exe` | Windows on x86_64 |
-| `rusty6022-<version>-aarch64-macos.zip` | macOS 11 or newer on Apple silicon: `Rusty6022.app` |
-| `rusty6022-<version>-x86_64-macos.zip` | macOS 11 or newer on Intel: `Rusty6022.app` |
+| `rusty6022-<version>-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later) |
+| `rusty6022-<version>-x86_64-windows.exe` | Windows x86_64 |
+| `rusty6022-<version>-aarch64-macos.zip` | macOS 11+ on Apple silicon (`Rusty6022.app`) |
+| `rusty6022-<version>-x86_64-macos.zip` | macOS 11+ on Intel (`Rusty6022.app`) |
 
-What changed is in [CHANGELOG.md](CHANGELOG.md). Every push builds the same
-as artifacts of the run under `Actions`: for those logged in to GitHub, for
-90 days.
+See [CHANGELOG.md](CHANGELOG.md) for what changed. Every push also builds
+these binaries as artifacts of its run under `Actions`, available for
+90 days to anyone logged in to GitHub.
 
-To build it, with Rust 1.88 or newer and no library of the system (USB is
-[nusb](https://crates.io/crates/nusb), in Rust):
+### Building from source
+
+You need Rust 1.88 or newer. No system libraries are required: USB access
+uses [nusb](https://crates.io/crates/nusb), a pure-Rust library.
 
     cargo run --release -p rusty6022_gui
 
-For Windows it can be built on Linux, with the target of rustup and the
-GCC of MinGW-w64, whose `windres` puts the icon into the program file:
+To cross-compile for Windows on Linux, add the rustup target and install
+MinGW-w64 GCC (its `windres` embeds the icon in the executable):
 
     rustup target add x86_64-pc-windows-gnu
     cargo build --release -p rusty6022_gui --target x86_64-pc-windows-gnu
 
-The device has no firmware of its own: the program uploads it after every
-plug-in, and the device leaves the bus and comes back as another. The
-system has to let the program have both:
+### USB access
 
-| Device | Without the firmware | With it |
+The scope has no firmware in flash. The program uploads it every time the
+scope is plugged in; the scope then drops off the bus and re-enumerates
+with a different USB ID. Your system has to let the program open both IDs:
+
+| Device | Without firmware | With firmware |
 | --- | --- | --- |
 | Hantek DSO-6022BE | `04B4:6022` | `04B5:6022` |
 | Hantek DSO-6022BL | `04B4:602A` | `04B5:602A` |
 | Voltcraft DSO-2020 | `04B4:2020` | `04B5:6022` |
 
-### Linux
+#### Linux
 
-Only root has the device unless a udev rule says otherwise: the one of
-OpenHantek6022, or this in `/etc/udev/rules.d/60-hantek6022.rules`:
+By default only root can open the device. Install the udev rules from
+OpenHantek6022, or put this in `/etc/udev/rules.d/60-hantek6022.rules`:
 
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="6022", TAG+="uaccess"
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b4", ATTR{idProduct}=="602a", TAG+="uaccess"
@@ -58,514 +64,601 @@ OpenHantek6022, or this in `/etc/udev/rules.d/60-hantek6022.rules`:
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b5", ATTR{idProduct}=="6022", TAG+="uaccess"
     SUBSYSTEM=="usb", ATTR{idVendor}=="04b5", ATTR{idProduct}=="602a", TAG+="uaccess"
 
-### Windows
+#### Windows
 
-Both IDs need the WinUSB driver. That of OpenHantek6022 is it already;
-otherwise [Zadig](https://zadig.akeo.ie) installs it, in two steps:
+Both USB IDs need the WinUSB driver. If OpenHantek6022's driver is
+installed, nothing more is needed. Otherwise install it with
+[Zadig](https://zadig.akeo.ie) in two steps:
 
-1. With the scope plugged in, install WinUSB for its ID without the
-   firmware: `04B4:6022` for a DSO-6022BE.
-2. Start rusty6022 and press `Connect`: the firmware is uploaded and the
-   device comes back as `04B5:6022`. Install WinUSB for that too, with
-   `Options` → `List All Devices` if Zadig does not show it.
+1. With the scope plugged in, install WinUSB for the ID without firmware,
+   e.g. `04B4:6022` for a DSO-6022BE.
+2. Start rusty6022 and press `Connect`. The firmware is uploaded and the
+   scope comes back as `04B5:6022`. Install WinUSB for that ID too; if
+   Zadig does not list it, enable `Options` → `List All Devices`.
 
-If the program uploads the firmware and then loses the scope, the second
-step is missing.
+If the program uploads the firmware and then loses the scope, step 2 is
+missing.
 
-### macOS
+#### macOS
 
-Put `Rusty6022.app` from the zip into `Applications`. It is not signed by a
-developer Apple knows, so a downloaded one has to be let out of quarantine:
+Move `Rusty6022.app` from the zip to `Applications`. The program is not
+signed with an Apple developer certificate, so remove the quarantine flag
+from a downloaded copy:
 
     xattr -dr com.apple.quarantine Rusty6022.app
 
-The options, such as `--version`, are of the program in it:
+To pass command-line options such as `--version`, run the executable
+inside the bundle:
 
     Rusty6022.app/Contents/MacOS/rusty6022 --version
 
-## Using it
+## Getting started
 
-`Connect` opens the first device found and uploads the firmware, which takes
-a second or two; the images are part of the program, see
-[the licence](#licence). The calibration in the EEPROM of the device is read
-and used; nothing is ever written to it. With no device, after
-`Disconnect` or when it is gone, the last capture stays on the screen, its
-traces dim: it is not of anything that still comes in.
+`Connect` opens the first scope found and uploads the firmware, which
+takes a second or two; the firmware images are built into the program (see
+[Licence](#licence)). The factory calibration is read from the scope's
+EEPROM and used. Nothing is ever written to the EEPROM.
 
-    rusty6022 --connect     connect at the start
-    rusty6022 --run         connect, and capture
-    rusty6022 --auto        connect, and find settings that show the signal
-    rusty6022 --virtual     to the virtual device, with any of the above
-    rusty6022 --version     tell the versions of the program and its firmware
+When there is no scope, after `Disconnect`, or if the scope is unplugged,
+the last capture stays on screen with dimmed traces, to show it is no
+longer live.
+
+### Command line
+
+    rusty6022 --connect     connect on startup
+    rusty6022 --run         connect and start capturing
+    rusty6022 --auto        connect and run Auto to find the signal
+    rusty6022 --virtual     use the virtual device (combine with the above)
+    rusty6022 --version     print the program and firmware versions
     rusty6022 --log FILE    write the log to FILE
     rusty6022 --fallback-adapter
-                            draw without the GPU
-    rusty6022 --mcp         have the MCP server on, see below
+                            render without the GPU
+    rusty6022 --mcp         enable the MCP server, see below
 
-`Device` shows, once connected, the device, its firmware and its USB ID.
-`⚙` in the toolbar opens the settings of the program, with its version;
-`Copy info` there copies the version and the device, for a bug report.
-An error that stops the program is written, with the versions, to
-`error.log` in `%LOCALAPPDATA%\rusty6022` on Windows, where it is also
-shown in a message box, `~/Library/Logs/rusty6022` on macOS and
-`~/.local/state/rusty6022` elsewhere: attach it to a bug report. A fault
-of the part that has the device is written there too; the window stays,
-says it is not connected and where the log is, and the program is to be
-started again.
+### Device info and bug reports
 
-`Calibrate zero` under `Device` finds what the device samples at 0 V, at
-each of its gains, below 30 MS/s and at it, and the levels are from that. The
-device has the same in its EEPROM, as the factory wrote it, in whole
-steps of the ADC, and that may be off by more: three steps at 30 MS/s on
-the one tried, a tenth of a division. Short the inputs of the channels
-that are on first, the tip of the probe to its own ground clip; an input
-that is not at 0 V is refused. What is found is kept by the program for
-the device with that serial number, and `Forget` drops it; the EEPROM is
-not written. A device that tells no serial number has none to keep them
-by, and no `Calibrate zero`.
+Once connected, the `Device` section shows the scope model, firmware
+version and USB ID. `⚙` in the toolbar opens the program settings, including
+the version; `Copy info` there copies the versions and device details for
+a bug report.
 
-`--log FILE` writes what the program logs to the file, made anew with
-every start, in place of the standard error, which on Windows goes
-nowhere: among it the GPU adapter that draws the window, its name,
-backend, type and driver. `RUST_LOG` sets how much is logged, as
-`RUST_LOG=debug`; without it the file gets `info` and above, the
-standard error warnings and above. Where the
-window is drawn wrong or not at all, `--fallback-adapter` draws it
-without the GPU, with a software adapter such as WARP of Windows or
-llvmpipe of Mesa, if the system has one: slower, and telling whether the
-GPU or its driver is at fault. macOS has none. Where the GPU fails as
-the window is made, the program takes the software adapter by itself, and
-the log tells why; where it draws wrong, it can not know.
+A fatal error is written, with the versions, to `error.log` in:
 
-`Virtual` connects to a device made in the program, without one on USB. It
-takes the same settings and gives samples of eight bits, as the device
-does, at the rate it is set to, so everything the program does with
-samples is done with them too. `Signal` chooses what each channel gets:
+- Windows: `%LOCALAPPDATA%\rusty6022` (also shown in a message box)
+- macOS: `~/Library/Logs/rusty6022`
+- elsewhere: `~/.local/state/rusty6022`
 
-- `Sine`, with harmonics 2 and 3 of a THD set in percent;
-- `Square`, with the edges of an input of about 20 MHz;
-- `Calibration`, the square of the calibration output, 2 V at the
-  frequency of `Test signal`;
-- `PDM`, half a second of the sound of [docs/pdm.md](docs/pdm.md),
-  recorded from the device at 30 MS/s, over and over;
-- `Off`, 0 V;
+Please attach it to bug reports. A crash of the USB worker is logged
+there too: the window stays open, shows that it is disconnected and where
+the log is, and the program needs to be restarted.
 
-and how much noise of the ADC there is, about 0.28 of a step on the
-device. The signals are remembered.
+### Logging and rendering problems
 
-`Run` captures. `Single`, and `Run` with the trigger mode `Single`, take one
-capture and stop; `Single` while running too. `Auto` finds scales, positions, a time base and a trigger
-level that show the signal, trying the gains and three time bases in a
-second or so.
+`--log FILE` writes the log to FILE, overwritten on each start, instead of
+standard error (which goes nowhere on Windows). Among other things it
+records the GPU adapter that renders the window: name, backend, type and
+driver. `RUST_LOG` sets the level, e.g. `RUST_LOG=debug`; by default the
+file gets `info` and above, standard error `warn` and above.
 
-Keys, while nothing is being typed in:
+If the window is drawn incorrectly or not at all, `--fallback-adapter`
+renders with a software adapter such as WARP on Windows or llvmpipe in Mesa,
+if available. It is slower, but tells you whether the GPU or its driver is
+at fault. macOS has no software adapter. If the GPU fails when the window is
+created, the program switches to the software adapter by itself and logs
+why; if it merely renders wrong, the program cannot detect that.
 
-| Key | |
+### Zero calibration
+
+`Calibrate zero` under `Device` measures the ADC output at 0 V for each
+gain, both below 30 MS/s and at 30 MS/s, and uses that instead of the
+factory values. The EEPROM holds the factory values, but only in whole
+LSB, and they can be further off: 3 LSB at 30 MS/s on the unit tested, a
+tenth of a division.
+
+Short the inputs of the enabled channels first, probe tip to its own ground
+clip; an input that is not at 0 V is rejected. The result is stored by the
+program under the scope's serial number, and `Forget` discards it. The
+EEPROM is not written. A scope that reports no serial number cannot store a
+result, so `Calibrate zero` is unavailable for it.
+
+### Virtual device
+
+`Virtual` connects to a simulated scope instead of a USB one. It accepts
+the same settings and produces 8-bit samples at the configured rate, just
+like the hardware, so everything the program does with samples can be tried
+with it. `Signal` sets the waveform of each channel:
+
+- `Sine`, optionally with 2nd and 3rd harmonics, set by THD in percent;
+- `Square`, with edges limited to the ~20 MHz input bandwidth;
+- `Calibration`, like the 2 V calibration output, at the `Test signal`
+  frequency;
+- `PDM`, a looped half-second of audio from [docs/pdm.md](docs/pdm.md),
+  recorded from the real scope at 30 MS/s;
+- `Off`, 0 V.
+
+`Noise` adds ADC noise; the real scope has about 0.28 LSB RMS. The signal
+settings are remembered.
+
+### Capturing
+
+`Run` starts continuous capture. `Single`, or `Run` with trigger mode
+`Single`, takes one capture and stops; `Single` also works while running.
+`Auto` tries the gains and three time bases for about a second and picks
+scales, positions, time base and trigger level that show the signal.
+
+### Keyboard shortcuts
+
+These work whenever no text field has focus:
+
+| Key | Action |
 | --- | --- |
-| `Space` | Run or Stop |
+| `Space` | Run / Stop |
 | `S` | Single |
 | `A` | Auto |
-| `←` `→` | Slower or faster time base |
-| `↑` `↓` | Smaller or larger scale of the channel the trigger is of, channel 1 for the math trace |
-| `1` `2` | Channel on or off |
-| `T` | Trigger level at half of the signal |
-| `Z` | Zoom on or off |
-| `H` | Histogram on or off |
-| `M` | Measurements shown or folded |
+| `←` `→` | Slower / faster time base |
+| `↑` `↓` | Smaller / larger V/div of the trigger channel (channel 1 for the math trace) |
+| `1` `2` | Toggle channel 1 or 2 |
+| `T` | Trigger level to 50 % |
+| `Z` | Toggle zoom |
+| `H` | Toggle histogram |
+| `M` | Show or hide measurements |
 | `Ctrl+S` | Save as CSV |
 | `Ctrl+P` | Save as PNG |
-| `?` `F1` | A window with the keys and what the mouse does |
+| `?` `F1` | Show keyboard and mouse help |
 
-The wheel of the mouse over the screen is the time base, up for a faster
-one; over the zoom, that of the zoom; over the spectrum, its span, up for
-a narrower one. With Shift it is the scale of the channel the trigger is
-of, up for a larger trace, and over the marker of a channel at the left
-edge the scale of that channel, without Shift.
+### Mouse
 
-The settings, the window size, the cursors, the zoom, `Smooth`, `Retain`,
-`Histogram` and the folder of the last file saved are remembered in
-`rusty6022/gui.conf` of the folder of the settings of programs: `~/.config`
-on Linux. The device itself remembers nothing.
+The mouse wheel over the screen changes the time base (up is faster).
+Over the zoom it changes the zoom time base; over the spectrum, the span
+(up is narrower). With Shift, it changes the V/div of the trigger channel
+(up makes the trace larger). Over a channel marker on the left edge, it
+changes that channel's V/div, without Shift.
 
-`Presets` in the toolbar keeps the settings under a name, with `Save as…`,
-and sets them again when the name is chosen; `Delete` deletes one. A
-preset has what the controls show and how a capture is shown: the scales,
-the probes, the time base, the trigger, the math trace, the view, the
-measurements, the zoom, the cursors, `Smooth`, `Retain`, the histogram and
-the spectrum. It has not what is of the program or of what is plugged in:
-the window, the MCP server, the zeros, `Modified for AC coupling` and the
-signals of the virtual device. Each is a file `NAME.conf` in
-`rusty6022/presets` next to `gui.conf`, of lines as that has them, to copy
-and to give away; one that has only some of the lines sets only those.
+### Saved settings and presets
 
-### What the device does, and what is made of it here
+Settings, window size, cursors, zoom, `Smooth`, `Retain`, `Histogram` and
+the last export folder are saved in `rusty6022/gui.conf` in the system
+config directory (`~/.config` on Linux). The scope itself stores nothing.
 
-The device is an ADC of eight bits on USB: it sends samples, and has neither
-memory nor trigger. Its four gains take ±5 V, ±2.5 V, ±1 V and ±0.5 V at the
-input; the eight scales of 20 mV to 5 V per division are these, shown larger
-or smaller. A signal beyond the gain is clipped, and the header of the
-screen says so; what is measured of the levels of such a channel is red,
-and `Vpp` is `>` what is left of it.
+`Presets` in the toolbar saves the current settings under a name with
+`Save as…` and restores them when you pick that name; `Delete` removes
+one. A preset includes the controls and the display options: scales,
+probes, time base, trigger, math, view, measurements, zoom, cursors,
+`Smooth`, `Retain`, histogram and spectrum. It does not include what
+belongs to the program or the hardware: the window, the MCP server, the zero
+calibration, `Modified for AC coupling` and the virtual device signals.
 
-A trace can be beyond the top or the bottom of the screen without that,
-1 V at 100 mV per division: it is cut at the edge, and an arrow of its
-colour at the edge points to where it went, at each place it leaves.
+Each preset is a file `NAME.conf` in `rusty6022/presets` next to
+`gui.conf`, in the same format, so you can copy and share it. A preset
+with only some of the lines sets only those settings.
 
-The device can not tell which probe is on a channel: `Probe` of each channel
-says it, x1 (as it comes), x10, x100 or x1000. Everything is then in volts
-at the tip of the probe: the scale, the cursors, the measurements, the math
-trace, the spectrum and the CSV.
+## How the scope works
 
-A capture is a block of 20000 samples, twice the most the screen shows; the
-device starts anew for each. The trigger is where the signal passes the
-level in the chosen direction after having been a little beyond it on the
-other side, so that noise around the level does not count. It is found to a
-part of a sample, which keeps still a trace of few samples. The header says
-`TRIG` when there was one, `AUTO` when the trigger mode `Auto` shows a
-capture without, after a tenth of a second of none, and `WAIT` while
-`Normal` and `Single` wait for one.
+### The hardware
 
-Positions, scales, the trigger point and the time base are of this program
-alone: a capture on the screen can be moved, scaled and stretched
-afterwards, also when stopped. The markers on the edges of the screen can
-be dragged, and a double click centres them: channel positions on the left,
-the trigger level on the right, the trigger point on top. One that is
-pointed at or dragged tells what it is at: a channel its position, in
-divisions and in volts, the trigger its level. The trigger level
-is a voltage: it goes along when its channel is moved or scaled. `Level`
-under `Trigger` tells it and takes it typed in, as `0.5`, `500 mV` or
-`-1.2 V`; `50 %` next to it, and the key `T`, put it halfway between the
-least and the most of the signal on the screen.
+The scope is an 8-bit ADC on USB. It streams samples and has neither
+memory nor a hardware trigger. Its four gains cover ±5 V, ±2.5 V, ±1 V
+and ±0.5 V at the input; the eight scales from 20 mV/div to 5 V/div are
+these gains, zoomed in or out. A signal beyond the gain's range clips: the
+screen header says so, the level measurements of that channel turn red,
+and `Vpp` is shown as `>` the clipped value.
 
-The trigger source is a channel or, where there is one, the math trace:
-the level is then of the math trace, in its unit, around the centre of
-the screen. `Auto` puts the trigger on a channel. Where the source chosen
-is not there, a channel that is off or no math trace, the trigger is of
-the other channel, or of channel 1, and an arrow next to the sources tells
-which; the source chosen is kept for when it is there again.
+A trace can also leave the screen without clipping, e.g. 1 V at
+100 mV/div. It is cut at the edge, and an arrow in its colour marks each
+place where it goes off screen.
 
-The time bases are from 100 ns to 10 s per division. The device samples at
-30 MS/s at most with one channel and 15 MS/s with two, all that gets
-through USB without gaps; channel 2 alone is sampled as both. At the fastest
-time bases there are few samples, three to a division at 100 ns, each
-marked with a dot; with `Smooth` the curve between them is that of sin(x)/x
-interpolation.
+The scope cannot detect the probe. Set `Probe` for each channel to x1
+(default), x10, x100 or x1000; everything is then in volts at the probe
+tip: scales, cursors, measurements, math trace, spectrum and CSV.
 
-From 500 ns per division on the device samples faster than the time base
-needs. `Acquire` chooses what is made of that, and how fast the device
-samples. With `Sample` that is 10 MS/s down to 10 ms per division and
-slower below, up to 200 samples for one. With `Hi-res` and `Peak detect`
-it is as fast as `ADC`, below, has it, as it comes 24 MS/s with one
-channel and 15 MS/s with two, at every time base down to 200 ms per
-division, up to 4800 samples for one, 6000 with `Max`, and the header
-tells both rates: `24.00 MSa/s → 500.0 kSa/s`. The rate of the device is
-that of the samples by a whole number, so it is 15 MS/s for the 5 MS/s of
-200 µs per division, as in the picture above, with two channels 12 MS/s
-at 500 µs per division, and the 10 MS/s of the samples at 100 µs. Nothing
-filters before the ADC: what the signal has above half the rate the device
-samples at shows as something slower, and no filter takes it out again.
-The noise in the sound of a stream of bits was six times as much at
-50 ms per division as at 10 ms while the device sampled slower there.
-A block takes as long as before; making the samples of it takes a quarter
-of a core.
+### Captures and triggering
 
-`ADC` is the most the device samples at with `Hi-res` and `Peak detect`:
-24 MS/s as it comes, `Max`, or a rate from 24 MS/s down to 1 MS/s. It
-samples at the fastest rate no more than that which the rate of the
-samples is a whole number of, and never slower than with `Sample`; the
-header tells which. What the signal has next to a multiple of the rate
-the device samples at shows as something slow. A stream of bits has least of its noise next to the
-multiples of its own rate and most between them: for one of 4 or
-8 Mbit/s, 24 or 16 MS/s are such a multiple, 30 MS/s is not. And at
-30 MS/s the ADC is not as it is below: its zero is a step higher, for
-which the device has a calibration of its own, and on the one device
-tried that was three steps off, 12 mV at the input at 100 mV per
-division, which `Calibrate zero` sets right, and a sine in a stream of
-bits had harmonics there that it had not at 24 and 16 MS/s: the second
-7 to 12 dB more, and the third and the fifth. So `Max` is not what it
-comes with, and says `less linear` where it is 30 MS/s; with two
-channels it is 15 MS/s, and 24 MS/s is the same as `Max`.
+A capture is a block of 20000 samples, twice the most the screen shows.
+The scope restarts for each block. The trigger fires where the signal
+crosses the level in the chosen direction after having been slightly
+beyond it on the other side, so noise around the level does not cause
+false triggers. The trigger point is found with sub-sample precision,
+which keeps traces with few samples steady.
 
-- `Sample`: the first alone, as a scope does that only leaves samples out.
-  Noise and spikes show, and what is too fast shows as something slower.
-- `Hi-res`: all of them, through a filter. Less noise, and half a bit more
-  than the eight of the ADC for every doubling of the samples, which the
-  header tells: `Hi-res, ~13 bit`. What is too fast for the rate is kept
-  out: a stream of bits at some MHz shows as the sound in it.
-- `Peak detect`: their mean, with a band behind it from the least to the
-  most of them: a spike too short for the time base still shows. Min, Max
-  and Vpp are of the band, the CSV has the means.
+The header shows `TRIG` when triggered; `AUTO` when trigger mode `Auto`
+shows an untriggered capture after 0.1 s without a trigger; and `WAIT`
+while `Normal` and `Single` wait for one.
 
-The filter is a CIC filter of order `Filter`, 3 as it comes: the mean taken
-that many times over. Each order holds what is too fast down by 13 dB at
-worst, and nothing is left at the multiples of the sample rate. What is
-between half the rate and the rate is held down less, and still shows as
-something slower. With fewer than four samples for one it is the plain
-mean: at 10 MS/s and above, and with two channels at 5 MS/s.
+Positions, scales, the trigger point and the time base are applied in
+software, so a capture on screen can be moved, scaled and stretched
+afterwards, even when stopped. The markers on the screen edges can be
+dragged, and double-clicking one centres it: channel positions on the
+left, trigger level on the right, trigger point at the top. Hovering or
+dragging a marker shows its value: a channel's position in divisions and
+volts, the trigger's level.
 
-It takes off some of what is below half the rate too: of order 3, 0.4 dB
-at a tenth of the rate, 1.7 dB at a fifth, 2.7 dB at a quarter. `Flat`,
-on as it comes, gives that back after it with a short filter of its own:
-a sine reads its amplitude to within 0.1 dB up to a quarter of the rate.
-It costs a third of a bit of noise and more of what is next to half the
-rate, and an edge overshoots by up to 7 %.
+The trigger level is a voltage, so it follows when its channel is moved or
+rescaled. `Level` under `Trigger` shows it and accepts typed values such
+as `0.5`, `500 mV` or `-1.2 V`. `50 %` next to it, or the `T` key, sets
+it halfway between the minimum and maximum of the signal on screen.
 
-Where the signal is faster than that, the header says by how much it
-reads low, of the fundamental: `CH1 600.0 Hz reads 0.6 dB low` at 200 ms
-per division without `Flat`. From a sixth of the rate on a sine looks
-aliased too, and it is said after that: `Aliasing likely: Fs/2 2.500 kHz
-· CH1 -0.3 dB` of 1.5 kHz with `Flat`. The same is of the mean of `Peak
-detect`, which has no `Flat`: its band is as it is. A faster time base
-samples faster.
+The trigger source is a channel or, if enabled, the math trace; the level
+is then in the math trace's unit, around the screen centre. `Auto` always
+puts the trigger on a channel. If the chosen source is not available (its
+channel is off, or there is no math trace), the trigger uses the other
+channel or channel 1, and an arrow next to the sources shows which. The
+chosen source is restored once it is available again.
 
-The trigger is found in the samples as they are shown, with `Peak detect`
-in those `Hi-res` would show: not in a stream of bits, which passes any
-level all the time. The header tells the rate; pointing at it tells what a
-sample is made of and what the filter keeps out.
+### Time bases and sample rates
 
-From 100 ms per division on a block would take seconds: the samples roll
-through the screen from the right as they come, without a trigger, and the
-header says `ROLL`.
+Time bases range from 100 ns/div to 10 s/div. The scope samples at up to
+30 MS/s with one channel and 15 MS/s with two, the most USB can carry
+without gaps. Channel 2 on its own is sampled as if both were on. At the
+fastest time bases there are few samples (three per division at
+100 ns/div), each marked with a dot. With `Smooth`, the curve between
+them uses sin(x)/x interpolation.
 
-The inputs let through about 20 MHz, with no filter before the ADC: more
-than half of any rate it samples at. A signal above half of the rate shows
-as something slower. The header says `Aliasing likely` in place of the rate
-when the samples of a capture have little to do with each other, as such a
-signal makes them.
+From 500 ns/div and slower, the scope samples faster than the time base
+needs. `Acquire` chooses how those extra samples are used, and how fast
+the scope samples:
 
-`Test signal` under `Device` sets the frequency of the square on the
-calibration output, 32 Hz to 100 kHz.
+- With `Sample`, the scope samples at 10 MS/s down to 10 ms/div, and
+  slower below that, keeping one of up to 200 ADC samples per displayed
+  point.
+- With `Hi-res` and `Peak detect`, the scope samples as fast as the `ADC`
+  setting allows (by default 24 MS/s with one channel, 15 MS/s with two)
+  at every time base down to 200 ms/div, using up to 4800 ADC samples per
+  point, or 6000 with `Max`. The header shows both rates, e.g.
+  `24.00 MSa/s → 500.0 kSa/s`.
 
-A device as it is sold is DC coupled. One with the
-[AC modification](docs/hantek6022_protocol.md#8-acdc-coupling-hardware-modification)
-can be switched: tick `Modified for AC coupling` in the settings, `⚙` in
-the toolbar, and each channel gets a `Coupling`. The device can not tell whether it has it.
+The ADC rate is always an integer multiple of the display rate. So at
+200 µs/div (5 MS/s) the scope runs at 15 MS/s, as in the screenshot above;
+with two channels at 500 µs/div it runs at 12 MS/s; at 100 µs/div, 10 MS/s.
 
-### A stream of bits
+There is no anti-aliasing filter before the ADC: signal content above the
+ADC's Nyquist frequency, half the ADC rate, aliases to a false lower
+frequency, and no later filter can remove it. For example, the noise in an
+audio bitstream was six times higher at 50 ms/div than at 10 ms/div while
+the scope sampled slower there. Decimation does not slow down captures; it
+takes about a quarter of a CPU core.
 
-[docs/pdm.md](docs/pdm.md) shows what is made of PDM of a sound at
-4 Mbit/s, a bit of 250 ns: in time with `Sample`, `Retain`, `Graded`,
-`Smooth` and `Hi-res`, through a probe at 10x and at 1x, and its spectrum,
-with what each part of them shows.
+### The ADC setting
 
-### Looking at a capture
+`ADC` sets the maximum ADC rate for `Hi-res` and `Peak detect`: 24 MS/s
+by default, `Max`, or a rate from 24 MS/s down to 1 MS/s. The scope uses
+the fastest rate up to that limit that is an integer multiple of the
+display rate, and never samples slower than with `Sample`. The header
+shows which rate is used.
 
-Below the screen are measurements of the samples on it: a column for each
-measurement, a row for each trace, and the columns that do not fit the
-width of the window in a block of their own below. They change three times
-a second, to be read, each the mean of the captures shown since the last
-change, and at once when the settings change. `Measure` chooses which there
-are; pointing at the name of one tells what it is. As it comes a row has all
-but `Level`, the widths, the edges and the distortion; the math trace has
-only `Vpp`, `Mean`, `Min` and `Max`. The box before `Measure`, and the key
-`M`, fold them away: the screen has their room then.
+Signal content near a multiple of the ADC rate aliases to low
+frequencies. A bitstream has the least noise near multiples of its own bit
+rate and the most between them: for 4 or 8 Mbit/s, 24 and 16 MS/s are
+such multiples, 30 MS/s is not.
 
-- `Vpp`, `Mean`, `Min`, `Max`: of the samples on the screen.
-- `RMS`: the root mean square, over the whole periods on the screen if there
-  are any. `AC RMS`: with the mean taken off, what a multimeter set to AC
-  shows. `Level`: that in decibels, of a volt RMS (dBV), of a milliwatt in
-  600 Ω (dBu) or in 50 Ω (dBm), as chosen in `Measure`.
-- `Freq`, `Period`, `Duty`, `+Width`, `-Width`: from one rising pass of the
-  middle between the least and the most to the next; only if the screen
-  holds a whole period.
-- `Rise`, `Fall`: the mean time of the edges on the screen from 10 % to
-  90 % of the way between the base and the top, the levels the signal is at
-  most often, on the curve of `Smooth` where it is drawn. An edge of less
-  than two samples shows as `<` the time of two; one faster than about
-  20 ns, more than the inputs let through, shows slower than it is.
-- `THD`, `THD+N`: how far a sine is from a pure one, as a percent and in
-  dB of the fundamental, the frequency of the period: the RMS value of its
-  harmonics, the 2nd to the 10th below half the rate, and of all but the
-  fundamental, noise too. Each harmonic is taken at its very frequency, and
-  set right by what `Hi-res` holds down of it; one it holds down by more
-  than 6 dB is not counted, and pointing at `THD` tells how many are not.
-  Six whole periods on the screen at least. The steps of the ADC of eight
-  bits and its noise add about 0.6 % to a sine over the screen, which
-  `Hi-res` brings down. `THD+N` is of all the samples have up to half the
-  sample rate, so it changes with the time base, and two of them compare
-  only over the same band: pointing at `THD+N` tells it. For a figure of
-  the audio band, 20 Hz to 20 kHz, take a time base with 40 to 50 kS/s,
-  20 ms a division, with `Hi-res`, whose band the rate sets; or
-  `THD+N up to` in `Measure`, 20, 22 or 80 kHz in place of half the rate,
-  which keeps out all that is above it, and with `Hi-res` has the same
-  figure at every time base that is fast enough for it. `THD` counts its
-  harmonics to half the rate whatever the limit: with one, `THD+N` has
-  not those above it and may be the less of the two, and of a signal
-  above it there is none. Without `Hi-res`
-  the noise of the ADC above half the rate is in the samples as noise
-  below it, at every time base as much.
+The ADC also behaves differently at 30 MS/s. Its zero is 1 LSB higher,
+for which the scope has a separate calibration; on the unit tested that
+was 3 LSB off (12 mV at the input at 100 mV/div), which
+`Calibrate zero` fixes. A sine in a bitstream also showed harmonics there
+that it did not at 24 and 16 MS/s: the 2nd 7–12 dB higher, plus the 3rd
+and 5th. This is why `Max` is not the default, and it is labelled
+`less linear` when it means 30 MS/s. With two channels the limit is
+15 MS/s, so 24 MS/s and `Max` are the same.
 
-`Time cursors` and `Voltage cursors` put two cursors each on the screen, to
-drag. Times are from the trigger point, voltages in the scale of each
-channel.
+### Acquisition modes
 
-Without them, the status bar tells at its right what is under the pointer
-on the screen: the time from the trigger point, from the right edge of
-samples that roll, and the volts each trace would be at there, in its
-colour. Over the spectrum it is the frequency and the level, over `XY` the
-volts of both channels.
+- `Sample`: keeps only the first ADC sample of each group, like a scope
+  that simply skips samples. Noise and spikes stay visible; signals that
+  are too fast alias.
+- `Hi-res`: filters all ADC samples. Less noise, and half a bit of extra
+  resolution for every doubling of the sample count, shown in the header
+  as e.g. `Hi-res, ~13 bit`. Signals faster than the display rate are
+  mostly rejected instead of aliased: a bitstream at several MHz shows the
+  audio it encodes. See below for what still aliases.
+- `Peak detect`: shows the average, with a band behind it spanning the
+  minimum and maximum of the ADC samples, so spikes too short for the
+  time base still show. Min, Max and Vpp use the band; the CSV has the
+  averages.
 
-`Zoom`, under `Horizontal`, shows a part of the screen larger below it, at a
-faster time base of its own, down to the one that leaves it 50 samples of
-the screen; the screen keeps a third of the height. What it
-shows is marked on the screen, to drag there, and a double click centres it;
-when the time base of the screen changes it stays at the same time from the
-trigger point. At the slow time bases it has the samples of the block the
-screen does not show, at the fast ones the sin(x)/x curve of `Smooth`. The
-cursors are on both and can be dragged on either; the measurements, the
-retained traces and the CSV are of the screen, a PNG has both.
+### The Hi-res filter
 
-`Retain` keeps the traces of the captures before under the last one: for a
-second, for five, or with `∞` until `Clear`, at the end of its row, is
-pressed. They fade as they
-get old and are brighter where they pass often. With `Graded` they are in
-colours for how often they pass a place: violet where one did, over blue,
-green and yellow to red where most do. A change of the settings starts
-anew; only `∞` goes on keeping them while a view other than `Time` is
-shown.
+The filter is a CIC filter of order `Filter` (3 by default), i.e. a moving
+average applied that many times. Each order attenuates content above the
+display rate by at least 13 dB more, with complete nulls at multiples of
+that rate. Content between Nyquist (half the display rate) and the rate is
+attenuated less and can still alias. With fewer than four ADC samples per
+point the filter is a plain average: at 10 MS/s and above, and at 5 MS/s
+with two channels.
 
-`Histogram` shows how often each trace is at each level: which levels a
+The filter also attenuates some in-band content. At order 3: 0.4 dB at a
+tenth of the display rate, 1.7 dB at a fifth, 2.7 dB at a quarter. `Flat`
+(on by default) compensates this with a short extra filter: sine
+amplitudes then read within 0.1 dB up to a quarter of the rate. The cost
+is about a third of a bit of noise, more of the content near Nyquist
+getting through, and up to 7 % overshoot on edges.
+
+When the signal is faster than that, the header shows how much the
+fundamental reads low, e.g. `CH1 600.0 Hz reads 0.6 dB low` at 200 ms/div
+without `Flat`. From a sixth of the rate on, a sine also looks aliased, and
+the header says both, e.g. `Aliasing likely: Fs/2 2.500 kHz · CH1 -0.3 dB`
+for 1.5 kHz with `Flat`. The same applies to the average in `Peak detect`,
+which has no `Flat`; its band is unaffected. A faster time base samples
+faster.
+
+The trigger works on the displayed samples; in `Peak detect` mode it uses
+the samples `Hi-res` would show, not the raw bitstream, which crosses any
+level constantly. Hover over the rate in the header to see how each point
+is made and what the filter rejects.
+
+### Roll mode
+
+From 100 ms/div and slower, a capture would take seconds. Instead, samples
+scroll in from the right as they arrive, without a trigger, and the header
+shows `ROLL`.
+
+### Bandwidth and aliasing
+
+The analog bandwidth is about 20 MHz, with no filter before the ADC: more
+than the Nyquist frequency of any ADC rate. A signal above Nyquist aliases
+to a false lower frequency. When consecutive samples are barely correlated,
+as such a signal makes them, the header shows `Aliasing likely` instead of
+the rate.
+
+### Test signal and AC coupling
+
+`Test signal` under `Device` sets the frequency of the square wave on the
+calibration output, from 32 Hz to 100 kHz.
+
+A stock scope is DC coupled only. With the
+[AC coupling hardware mod](docs/hantek6022_protocol.md#8-acdc-coupling-hardware-modification)
+it can be switched: enable `Modified for AC coupling` in the settings (`⚙`
+in the toolbar), and each channel gets a `Coupling` choice. The program cannot
+detect whether the mod is installed.
+
+### Bitstreams
+
+[docs/pdm.md](docs/pdm.md) walks through a PDM audio signal at 4 Mbit/s
+(250 ns per bit): in the time domain with `Sample`, `Retain`, `Graded`,
+`Smooth` and `Hi-res`, through a probe at x10 and x1, and as a spectrum,
+explaining what each view shows.
+
+## Analyzing a capture
+
+### Measurements
+
+Measurements of the samples on screen are shown below it: a column per
+measurement and a row per trace. Columns that do not fit the window width
+wrap into a second block. Values update three times a second, each the
+average of the captures since the last update, and immediately when
+settings change.
+
+`Measure` chooses which measurements are shown; hover over a name for an
+explanation. By default everything is shown except `Level`, the widths,
+the edges and the distortion. The math trace only has `Vpp`, `Mean`,
+`Min` and `Max`. The checkbox before `Measure`, or the `M` key, hides the
+measurements and gives their space to the screen.
+
+- `Vpp`, `Mean`, `Min`, `Max`: of the samples on screen.
+- `RMS`: root mean square, over whole periods on screen if there are any.
+  `AC RMS`: RMS with the DC component removed, as a multimeter in AC mode
+  reads it. `Level`: AC RMS in decibels relative to 1 V RMS (dBV), 1 mW
+  into 600 Ω (dBu) or 1 mW into 50 Ω (dBm), as chosen in `Measure`.
+- `Freq`, `Period`, `Duty`, `+Width`, `-Width`: measured between rising
+  crossings of the midpoint between minimum and maximum. They need at
+  least one full period on screen.
+- `Rise`, `Fall`: average 10–90 % transition time of the edges on screen,
+  between the base and top levels (the most common low and high levels),
+  measured on the `Smooth` curve where it is drawn. An edge shorter than
+  two samples is shown as `<` two sample periods. Edges faster than about
+  20 ns, beyond the input bandwidth, read slower than they are.
+- `THD`, `THD+N`: how much a sine deviates from a pure one, as a percent
+  and in dB relative to the fundamental (the frequency of the period).
+  `THD` is the RMS of harmonics 2 to 10 below Nyquist; `THD+N` is
+  the RMS of everything except the fundamental, noise included. They need
+  at least six full periods on screen.
+
+  Each harmonic is measured at its exact frequency and corrected for the
+  `Hi-res` filter's attenuation. Harmonics attenuated by more than 6 dB are
+  excluded; hover over `THD` to see how many. 8-bit quantization and ADC
+  noise add about 0.6 % for a full-screen sine; `Hi-res` reduces that.
+
+  `THD+N` covers everything up to Nyquist, so it changes with
+  the time base, and readings are only comparable over the same band;
+  hover over `THD+N` to see it. For the audio band (20 Hz to 20 kHz), use
+  a time base giving 40–50 kS/s (20 ms/div) with `Hi-res`, whose band is
+  set by the rate. Or set `THD+N up to` in `Measure` to 20, 22 or 80 kHz
+  instead of Nyquist: content above the limit is excluded, and with
+  `Hi-res` the result is the same at every time base fast enough for it.
+  `THD` still counts harmonics up to Nyquist regardless of the
+  limit, so with a limit `THD+N` may read lower than `THD`; signals above
+  the limit get no `THD+N`. Without `Hi-res`, ADC noise above Nyquist
+  aliases into the band, equally at every time base.
+
+### Cursors and pointer readout
+
+`Time cursors` and `Voltage cursors` each add two draggable cursors.
+Times are relative to the trigger point; voltages are in each channel's
+scale.
+
+Without cursors, the right side of the status bar shows what is under the
+pointer: the time relative to the trigger point (or to the right edge in
+roll mode) and each trace's voltage there, in its colour. Over the
+spectrum it shows frequency and level; in `XY`, the voltages of both
+channels.
+
+### Zoom
+
+`Zoom`, under `Horizontal`, shows a magnified part of the screen below it,
+at its own faster time base, down to one that still leaves it 50 samples.
+The main screen keeps a third of the height. The zoomed region is marked
+on the main screen: drag it, or double-click to centre it. When the main
+time base changes, the zoom stays at the same time relative to the
+trigger. At slow time bases it uses the samples of the block that the
+main screen does not show; at fast ones, the sin(x)/x curve of `Smooth`.
+Cursors appear in both and can be dragged in either. Measurements,
+retained traces and CSV export use the main screen; a PNG includes both.
+
+### Persistence (Retain)
+
+`Retain` keeps previous traces under the latest one: for 1 s, 5 s, or with
+`∞` until you press `Clear` at the end of the row. They fade with age and
+are brighter where they overlap more often. With `Graded`, they are
+coloured by how often they pass through each point: violet for once,
+through blue, green and yellow, to red for the most frequent. Changing a
+setting starts over; only `∞` keeps accumulating while another view than
+`Time` is shown.
+
+### Histogram
+
+`Histogram` shows how often each trace sits at each level: which levels a
 signal has, how much they spread, and where between them the trigger is
-safe. It is a strip right of the screen, past the marker of the trigger
-level, which points into it. It is gathered over the captures until `Clear`
-is pressed or the settings change, of the samples on the screen or, with the
-time cursors on, between them. Below the screen, in a row of their own,
-are of how many captures it is, and the mean and the standard deviation of
-each trace. A level of the ADC has a
-bar as high as the steps are apart; levels closer than that, of `Hi-res` or
-of the math trace, are put together two points high. `Log`, on unless
-turned off, draws the bars by the logarithm of how often, over five
-decades: a level taken once in thousands of samples shows next to the
-common ones. Without it the one or two levels a signal settles at are as
-long as the strip and the rest is short. Samples that roll come again
-further left at the next screen: then it is of the last screen alone.
+reliable. It is drawn as a strip to the right of the screen, past the
+trigger level marker, which points into it. It accumulates over captures
+until `Clear` is pressed or the settings change, using the samples on
+screen or, with time cursors on, the samples between them. A row below
+the screen shows the number of captures and each trace's mean and
+standard deviation.
 
-`Time`, `XY` and `Spectrum` in the toolbar choose what the screen shows of
-a capture: `Time`, volts over time;
-`XY`, channel 2 over channel 1; `Spectrum`, the levels of the frequencies in
-one trace, up to half the sample rate, in dB of the RMS value of a sine at
-each. The highest peak is marked, and told in the top right corner of the
-graph as the measurements are: three times a second, as a mean. `Of`
-chooses the trace, of the channels that are on and the math trace, where
-there is more than one; the header of the graph tells which it is of.
+Each ADC code gets a bar as tall as 1 LSB on screen; levels
+closer than that (from `Hi-res` or the math trace) are merged into bars
+two logical pixels tall. `Log` (on by default) scales the bars
+logarithmically over five decades, so a level seen once in thousands of
+samples shows up next to common ones. Without it, the one or two levels a
+signal settles at fill the strip and the rest are tiny. In roll mode,
+samples reappear further left on the next screen, so the histogram only
+covers the latest screen.
 
-The spectrum of noise, or of what looks like it, as a stream of bits does,
-is noise itself: each level as likely half as twice what it should be,
-however many samples there are. So the block is cut into pieces of `Points`
-samples, each half over the one before, and the mean of their spectra is
-shown: 18 pieces of 2048 as it comes. Fewer points make a calmer spectrum,
-more tell closer frequencies apart; 16384 is one spectrum of the whole
-block. `Average` shows on top of that the mean of the spectra of the last
-4, 16 or 64 captures shown, when more come than the window draws. The
-spectrum is of the samples as `Acquire` made them; of samples that roll,
-fewer than a block, it is of all there are.
+### Views
 
-`Span` shows the spectrum from 0 Hz up to a frequency of its own, 10 Hz to
-10 MHz, in place of half the sample rate: 7.5 MHz from the fastest time base
-to 50 µs/div with both channels. It stays when the time base changes; where
-half the rate is less, all is shown. It does not tell closer frequencies
-apart, `Points` does. The peak told and marked is the highest in the span.
+`Time`, `XY` and `Spectrum` in the toolbar choose the view: voltage vs.
+time; channel 2 vs. channel 1; or the frequency spectrum of one trace, up
+to Nyquist (half the sample rate), in dB of the RMS value of a sine at
+each frequency.
 
-`Log`, after it, has the frequencies by their logarithm, each decade as
-wide as the next, where they are evenly from 0 Hz without it: for sound,
-which is all in the first hundredth of 0 to 500 kHz. The axis begins at
-the first frequency of the spectrum above 0 Hz, which has no place on it,
-and its lines are at 1 to 9 of each decade.
+### Spectrum
 
-A second row of the spectrum, below those of its markers, has its window
-and its levels:
+The highest peak is marked and shown in the top right corner of the
+graph, updated three times a second as an average, like the measurements.
+`Of` selects the trace when more than one is available (enabled channels
+and the math trace); the graph header shows which one is used.
 
-- `Window`: what the samples of a piece are weighted with. Each shows a sine
-  that fits the piece a whole number of times at its level; they differ in
-  how wide a peak is, how far a frequency spreads, and how much lower a sine
-  between two frequencies of the spectrum shows. The peak that is told is
-  set right for that, whatever the window.
-  - `Hann`, as it comes: a narrow peak and little spread, for most signals.
-    Up to 1.4 dB too low between two frequencies.
-  - `Flat top`: a sine at its level wherever it falls, within 0.02 dB, with
-    the widest peak. For the levels of sines.
-  - `Blackman-Harris`: spreads next to nothing, below -90 dB eight steps
-    off. For a weak frequency next to a strong one.
-  - `Hamming`: like Hann, the near spread lower and the far higher.
-  - `Rectangular`: no window, the narrowest peak, and what does not fit the
-    piece spreads far. For what fits it exactly.
-- `Scale`: 1, 2, 5, 10 or 20 dB to the division, 10 as it comes.
-- `Top`: the level at the top of the graph. `Auto` has the largest sine the
-  screen takes below it. The levels on the left of the graph can be dragged,
-  a division at a time; a double click there is `Auto` again.
-- `Unit`: dBV, dBu or dBm, as for `Level` of the measurements. The spectrum
-  of the product of the math trace is in dB of one V².
+The spectrum of noise, or of something noise-like such as a bitstream, is
+itself noisy: each level is as likely to be half as double the true value,
+however many samples there are. So the block is split into segments of
+`Points` samples, each overlapping the previous by half, and their spectra
+are averaged: 18 segments of 2048 by default. Fewer points give a smoother
+spectrum, more give finer frequency resolution; 16384 is one FFT of the
+whole block. `Average` additionally averages the spectra of the last 4, 16
+or 64 captures drawn; captures that arrive between redraws are not
+counted. The spectrum uses the samples as `Acquire` produced them; in
+roll mode, with fewer than a block, it uses all available samples.
 
-With the spectrum the rows of the cursors are its own. `Markers` puts two
-markers on it to drag along the frequencies. Each reads the frequency and
-the level of the highest point within a few points of it, set right as the
-peak is: it holds onto a peak it is put near. Next to them is how far
-apart they are, in Hz and in dB. While `To peak` is down, `M1` is on the
-highest peak and `M2` on twice its frequency, and they stay with them from
-capture to capture: `ΔL` is then the second harmonic against the
-fundamental. Let go, or a marker dragged, it is up and they stay where
-they were: a peak that moves takes them along, and they are then easier
-to catch. Pressed again, it puts them back on the peak. They change three
-times a second, as the peak does, and when not on the peak stay at their
-frequency when the span changes; one beyond it is at its end. `Level cursors` are two
-levels to drag, in the unit of the spectrum.
+`Span` limits the displayed range to 0 Hz up to a frequency from 10 Hz to
+10 MHz, instead of Nyquist (7.5 MHz from the fastest time base down to
+50 µs/div with both channels). It is kept when the time base changes; if
+Nyquist is lower, everything is shown. `Span` only zooms
+the view; `Points` sets the resolution. The marked peak is the highest one
+within the span.
 
-`Math`, in the panel after the channels, adds a trace of both channels, in
-volts: their sum, their difference or their product. It needs both
-channels: with one off it is kept as set, and says that it is not shown.
+`Log`, next to it, makes the frequency axis logarithmic, each decade
+equally wide, instead of linear from 0 Hz. Useful for audio, which
+otherwise occupies only the first hundredth of a 0–500 kHz axis. The axis
+starts at the first frequency above 0 Hz, which a log axis cannot show, and
+has grid lines at 1 to 9 of each decade.
 
-`Export` in the toolbar saves what the screen shows. `CSV…` saves the
-samples on the screen: the time from the trigger point in seconds, the
-volts of each channel, and the math trace if it is on. `PNG…` saves a
-picture of the screen.
+The second row of spectrum options sets the window and levels:
 
-### Control by another program
+- `Window`: the weighting applied to each segment. All windows show a sine
+  that fits the segment a whole number of times at its correct level; they
+  differ in peak width, leakage, and how much a sine between two bins
+  reads low. The reported peak is corrected for that, whatever the window.
+  - `Hann` (default): narrow peak, low leakage; good for most signals.
+    Reads up to 1.4 dB low between bins.
+  - `Flat top`: reads a sine's amplitude within 0.02 dB wherever it falls,
+    with the widest peak. Best for accurate amplitudes.
+  - `Blackman-Harris`: leakage below -90 dB eight bins away, at the cost
+    of a wider peak. Best for a weak tone far from a strong one.
+  - `Hamming`: like Hann, with lower near side lobes but higher far ones.
+    Best for a weak tone close to a strong one.
+  - `Rectangular`: no window. Narrowest peak, but strong leakage for
+    anything that does not fit the segment exactly. Only for such signals.
+- `Scale`: 1, 2, 5, 10 or 20 dB/div; 10 by default.
+- `Top`: the reference level at the top of the graph. `Auto` puts it just
+  above the largest sine that fits the screen. Drag the scale on the left
+  of the graph to move it one division at a time; double-click there to
+  return to `Auto`.
+- `Unit`: dBV, dBu or dBm, as for the `Level` measurement. The spectrum of
+  the math product is in dB relative to 1 V².
 
-`MCP server` in the settings, `⚙` in the toolbar, has the program listen
-for clients of the
-[Model Context Protocol](https://modelcontextprotocol.io): an agent, such
-as Claude Code, can then do what is done at the window, and read what it
-shows. It is at
+In the spectrum view, the cursor rows have their own options. `Markers`
+adds two markers that can be dragged along the frequency axis. Each shows
+the frequency and level of the highest point within a few pixels, corrected
+like the peak, so it snaps to a nearby peak. Next to them are the
+differences in Hz and dB.
+
+While `To peak` is on, `M1` tracks the highest peak and `M2` twice its
+frequency, from capture to capture, so `ΔL` is the second harmonic
+relative to the fundamental. Turning it off, or dragging a marker, keeps
+the markers in place; a peak that moves still carries them along, which
+makes them easier to grab. Turning it on again moves them back to the
+peak. Markers update three times a second, like the peak; when not on the
+peak they keep their frequency when the span changes, and one beyond the
+span sits at its end. `Level cursors` add two draggable horizontal
+cursors, in the spectrum's unit.
+
+### Math
+
+`Math`, in the panel after the channels, adds a trace computed from both
+channels, in volts: their sum, difference or product. It needs both
+channels; with one off, the setting is kept and the panel says the trace
+is not shown.
+
+### Export
+
+`Export` in the toolbar saves what is on screen. `CSV…` saves the samples
+on screen: time relative to the trigger point in seconds, each channel's
+voltage, and the math trace if enabled. `PNG…` saves a screenshot.
+
+## Remote control (MCP)
+
+`MCP server` in the settings (`⚙` in the toolbar) makes the program listen for
+[Model Context Protocol](https://modelcontextprotocol.io) clients. An AI
+agent such as Claude Code can then do anything you can do in the window,
+and read what it shows. The server is at
 
     http://127.0.0.1:6022/mcp
 
-which is what a client is given, as with
+which is the address to give a client, e.g.
 `claude mcp add --transport http rusty6022 http://127.0.0.1:6022/mcp`.
-While it is on, a green `MCP` at the right of the status bar tells so,
-red when the port could not be had. It is off as the program comes, and
-remembered. `--mcp` and `--no-mcp`
-have it on or off for one run whatever is remembered, and
-`--mcp-port PORT` on another port.
+While it is running, a green `MCP` appears at the right of the status bar;
+it turns red if the port could not be opened. The server is off by
+default, and the setting is remembered. `--mcp` and `--no-mcp` override it
+for one run, and `--mcp-port PORT` uses another port.
 
-The tools:
+Tools:
 
-| Tool | |
+| Tool | Description |
 | --- | --- |
-| `get_state` | The device, how capturing goes, and all the settings |
-| `connect`, `disconnect` | To the device, or with `virtual` to the virtual one |
-| `acquire` | `run`, `stop`, `single` or `auto`; the last two answer when done, with an error if they were stopped before |
-| `set` | Any of the settings: scales, positions, time base, trigger, math, the signals of the virtual device, the view |
-| `preset` | The presets: `list`, `load`, `save` or `delete` one by its `name` |
-| `wait_for_capture` | Answers once there is a capture made with the settings as they are |
-| `get_measurements` | All the measurements of each trace of the last capture, as numbers, by how much the samples read the fundamental low, and the band `THD+N` is of |
-| `get_samples` | The samples on the screen as CSV, thinned, or all into a file |
-| `get_spectrum` | The highest peaks of the spectrum of a trace, and all of it as CSV into a file |
-| `screenshot` | The screen or the window as a PNG, or into a file |
+| `get_state` | The device, capture status and all settings |
+| `connect`, `disconnect` | Connect to the scope, or with `virtual` to the virtual device |
+| `acquire` | `run`, `stop`, `single` or `auto`; the last two return when done, with an error if interrupted |
+| `set` | Any setting: scales, positions, time base, trigger, math, virtual device signals, view |
+| `preset` | Presets: `list`, `load`, `save` or `delete` by `name` |
+| `wait_for_capture` | Returns once there is a capture taken with the current settings |
+| `get_measurements` | All measurements of each trace of the last capture, as numbers, plus how much the fundamental reads low and the `THD+N` band |
+| `get_samples` | The samples on screen as CSV, decimated, or all of them to a file |
+| `get_spectrum` | The highest peaks of a trace's spectrum, and the full spectrum as CSV to a file |
+| `screenshot` | The screen or the window as PNG, inline or to a file |
 
-What a tool does shows in the window as if it had been done there. A
-window that is not drawn, hidden or minimized on some systems, does not
-answer.
+Actions taken through MCP show in the window as if done there. A window
+that is not being drawn (hidden, or minimized on some systems) does not
+respond.
 
-Any program of the computer can reach the server, without a password,
-and none of another computer: it listens on 127.0.0.1 alone. A page in a
-browser is refused. `get_samples`, `get_spectrum` and `screenshot` write
-the file they are told to, over what is there, as the user that runs the
-program.
+Any program on the computer can reach the server, without a password;
+other computers cannot, since it only listens on 127.0.0.1. Requests from
+web pages are rejected. `get_samples`, `get_spectrum` and `screenshot`
+write to the path they are given, overwriting any existing file, with the
+permissions of the user running the program.
 
 ## Icon
 
-A window on Wayland gets its icon from the desktop entry of the program. To
-have that, and the program in the menu, with `rusty6022` in the `PATH`:
+On Wayland, a window gets its icon from the program's desktop entry. To
+install it, and add the program to the menu, with `rusty6022` in your
+`PATH`:
 
     install -Dm644 rusty6022_gui/assets/rusty6022.desktop ~/.local/share/applications/rusty6022.desktop
     install -Dm644 rusty6022_gui/assets/icon.svg ~/.local/share/icons/hicolor/scalable/apps/rusty6022.svg
@@ -573,29 +666,28 @@ have that, and the program in the menu, with `rusty6022` in the `PATH`:
 ## Tested
 
 With a Hantek DSO-6022BE on Linux, Windows x86_64 and macOS on Apple
-silicon; on the last two with the programs the CI built. The build for
-macOS on Intel was tried only under Rosetta 2.
+silicon; the last two with the CI builds. The Intel macOS build was only
+tested under Rosetta 2.
 
-The 6022BL and the DSO-2020 get the firmware made for them and should work,
-but nobody tried; nor the AC coupling, which the device at hand does not
-have.
+The 6022BL and DSO-2020 get their own firmware and should work, but are
+untested, as is AC coupling, since the unit at hand does not have the mod.
 
 ## Licence
 
 GPL-3.0, see [LICENSE](LICENSE).
 
-The GUI is that of [hanteker](https://github.com/hkoosha/hanteker), the
-scope for the Hantek 2xx2 handhelds, made to fit this device.
+The GUI is based on [hanteker](https://github.com/hkoosha/hanteker), the
+program for the Hantek 2xx2 handheld scopes, adapted to this device.
 
-The firmware images in `rusty6022_lib/firmware` are those of
+The firmware images in `rusty6022_lib/firmware` are from
 [Hantek6022API](https://github.com/Ho-Ro/Hantek6022API) by Ho-Ro, firmware
-version 0x0210, byte for byte as in `PyHT6022/Firmware/HEX` at its tag
+version 0x0210, byte for byte as in `PyHT6022/Firmware/HEX` at tag
 [2.10.9](https://github.com/Ho-Ro/Hantek6022API/tree/2.10.9) (commit
-`fc1432c`). They are GPL as well, with their sources there.
+`fc1432c`). They are GPL as well; their sources are in that repository.
 
-What is known of the device and its protocol is in
-[docs/hantek6022_protocol.md](docs/hantek6022_protocol.md). For those who
-work on the code, and their agents: [AGENTS.md](AGENTS.md). What is asked
-of a report or a change: [CONTRIBUTING.md](CONTRIBUTING.md).
+The device and its protocol are documented in
+[docs/hantek6022_protocol.md](docs/hantek6022_protocol.md). For
+contributors and their agents: [AGENTS.md](AGENTS.md). Guidelines for bug
+reports and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Use at your own risk.
