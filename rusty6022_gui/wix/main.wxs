@@ -18,7 +18,10 @@
 <!--
   The installer for Windows, an MSI, which "cargo wix" makes of this with
   the WiX Toolset v3: the template of "cargo wix init", with a shortcut in
-  the Start menu added. Paths are from the folder of the package.
+  the Start menu added and the feature that put the program into PATH
+  taken out, and the dialog of the features with it: the program is one
+  of a window, started from the Start menu.
+  Paths are from the folder of the package.
 
   "cargo wix" sets Version, the three numbers of Cargo.toml, and
   CargoTargetBinDir, where the program was built.
@@ -83,16 +86,6 @@
                     </Component>
 
                     <Directory Id='Bin' Name='bin'>
-                        <Component Id='Path' Guid='27B9E1CF-8CEA-473B-A16B-4ECB836920A8' KeyPath='yes'>
-                            <Environment
-                                Id='PATH'
-                                Name='PATH'
-                                Value='[Bin]'
-                                Permanent='no'
-                                Part='last'
-                                Action='set'
-                                System='yes'/>
-                        </Component>
                         <Component Id='binary0' Guid='*'>
                             <File
                                 Id='exe0'
@@ -133,26 +126,11 @@
             Title='Application'
             Description='Installs the program, its Start menu shortcut and the license.'
             Level='1'
-            ConfigurableDirectory='APPLICATIONFOLDER'
             AllowAdvertise='no'
-            Display='expand'
             Absent='disallow'>
             <ComponentRef Id='License'/>
             <ComponentRef Id='binary0'/>
             <ComponentRef Id='StartMenu'/>
-
-            <!--
-              Not installed unless asked for, which the level above 1 does:
-              the program is started from the Start menu.
-            -->
-            <Feature
-                Id='Environment'
-                Title='PATH Environment Variable'
-                Description='Add the install location of the [ProductName] executable to the PATH system environment variable. This allows the [ProductName] executable to be called from any location.'
-                Level='1000'
-                Absent='allow'>
-                <ComponentRef Id='Path'/>
-            </Feature>
         </Feature>
 
         <SetProperty Id='ARPINSTALLLOCATION' Value='[APPLICATIONFOLDER]' After='CostFinalize'/>
@@ -162,8 +140,14 @@
         <Property Id='ARPPRODUCTICON' Value='ProductICO' />
         <Property Id='ARPHELPLINK' Value='https://github.com/anarsoul/rusty6022'/>
 
+        <!--
+          The dialogs: the license, the folder, no more. There is one
+          feature and nothing to choose of it. WIXUI_INSTALLDIR names the
+          folder that is asked for.
+        -->
+        <Property Id='WIXUI_INSTALLDIR' Value='APPLICATIONFOLDER'/>
         <UI>
-            <UIRef Id='WixUI_FeatureTree'/>
+            <UIRef Id='WixUI_InstallDir'/>
         </UI>
 
         <!-- The license the installer shows. -->

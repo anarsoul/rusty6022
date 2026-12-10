@@ -2978,8 +2978,7 @@ A review of the installer asked for four things. What is of each:
 - `cargo-wix` kept between the runs: not done, a minute of a run.
 - To be tried on Windows, with what the CI made:
   - [ ] Installed anew: the program in `Program Files\Rusty6022\bin`,
-        the shortcut starts it, `Apps` has the icon and the link, `PATH`
-        is as it was.
+        the shortcut starts it, `Apps` has the icon and the link.
   - [ ] The MSI of one run over that of another, or over rc3: one entry
         in `Apps`, and the program starts.
   - [ ] Taken away: the folder and the shortcut are gone, `gui.conf`,
@@ -2988,3 +2987,14 @@ A review of the installer asked for four things. What is of each:
         redistributable.
 
 - [x] 3. Installer: `AllowSameVersionUpgrades`.
+
+`PATH` for those who ask for it is taken out again: the program is one
+of a window, and who wants it in a terminal has the `.exe`. The
+component and its feature go from `main.wxs`; README and CHANGELOG tell
+of it no more. The folder stays `Program Files\Rusty6022\bin`. With one feature
+left there is nothing to choose in a tree of them: the dialogs are those
+of `WixUI_InstallDir`, the license and the folder.
+An rc3 installed with `PATH` loses it with the upgrade, which takes the
+older program away first.
+
+- [x] 4. Installer: no `PATH` feature.

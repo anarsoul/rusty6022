@@ -26,8 +26,7 @@ binaries:
 | `rusty6022-<version>-x86_64-macos.zip` | macOS 11+ on Intel (`Rusty6022.app`) |
 
 On Windows, the `.msi` installs the program for all users in
-`Program Files\Rusty6022` and adds a Start menu shortcut. Adding the
-program to `PATH` is optional. Uninstall it from `Apps` in the Windows
+`Program Files\Rusty6022` and adds a Start menu shortcut. Uninstall it from `Apps` in the Windows
 settings. The `.exe` is the program alone and runs from any folder.
 Neither file installs the WinUSB driver: see [Windows](#windows) below.
 Neither is signed, so Windows SmartScreen may warn about it: choose
