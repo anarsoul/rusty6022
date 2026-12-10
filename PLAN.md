@@ -2907,3 +2907,47 @@ What is done:
 
 Not tried on Windows here: the `.exe` of the CI run is to be looked at
 there, on an install without the redistributable.
+
+## An installer for Windows
+
+The `.exe` of a release is the program alone: nothing puts it into the
+Start menu, and nothing takes it away again. An MSI does both, and is
+made beside the `.exe`, which stays as it is for those who want no
+installer.
+
+`cargo-wix` makes it, with the WiX Toolset: v3.14.1, which the Windows
+runner of GitHub has. `cargo-wix` 0.3.9 takes that one unless told
+otherwise, and v4 and later are installed another way and ask a fee of
+those who earn with them. It is a tool of the CI, not a dependency of the
+program.
+
+What it is to do:
+
+- `rusty6022_gui/wix/main.wxs`, from the template of `cargo wix init`
+  with what is not needed taken out: the program in
+  `Program Files\Rusty6022\bin`, for all users, a shortcut in the Start
+  menu, which the template has none of, the icon and the link in
+  `Apps & features`, and `PATH` for those who ask for it, which is not the
+  default: the program is one of a window.
+- `wix/License.rtf`, the GPL as `cargo wix init` writes it: the installer
+  shows it and puts it next to the program.
+- The `UpgradeCode` stays what it is for good: by it a newer installer
+  knows the older program and takes its place.
+- The version of the MSI is that of `Cargo.toml`, three numbers, as that
+  of `Info.plist`: Windows Installer knows no `-rc1`. The name of the file
+  has what `git describe` says, as the `.exe`:
+  `rusty6022-<version>-x86_64-windows.msi`.
+- The CI, on Windows, after the `.exe` is copied: `cargo install
+  cargo-wix`, a version named, then `cargo wix --no-build` of what was
+  built already, into `dist`. Both files are in the one artifact, and both
+  are attached to a release without a change to that job.
+- The WinUSB driver is not installed by it: an `.inf` for it would have
+  to be signed. README tells of Zadig as before, and that the installer
+  is not signed either.
+
+- [x] 1. CI: `wix/main.wxs`, `wix/License.rtf`, the step of the workflow.
+      README, CHANGELOG and AGENTS.md tell it.
+
+Not tried: there is no WiX here. `main.wxs` is XML that parses, no more
+is known of it until a run of the CI made the MSI, and that is to be
+installed on Windows, and taken away again.

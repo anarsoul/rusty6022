@@ -54,7 +54,9 @@ the same.
   icon, as SVG and made from it as PNG, ICO and ICNS, the desktop entry for
   Linux, the `Info.plist` of the `.app` the CI makes for macOS, and in
   `pdm/` the bits and edges of the PDM of the virtual device, with
-  `make.py` that made them from a recording.
+  `make.py` that made them from a recording. `wix/`: what the installer
+  for Windows is made of, with `cargo wix`: `main.wxs`, whose
+  `UpgradeCode` never changes, and the GPL as RTF.
 - `device.rs`: the worker thread. It alone owns the USB device; the UI sends
   it `Command`s and gets `Event`s over channels, and never blocks on USB. It
   makes `Frame`s of what it reads: blocks with the trigger found in them, or
@@ -158,7 +160,8 @@ All of them are to pass, without warnings, before a change is done.
 
 `.github/workflows/ci.yml` runs the format check, clippy with warnings as
 errors and the tests on every push, and builds the program for Linux,
-Windows and macOS as artifacts. On a tag `v*` it makes a GitHub release of
+Windows and macOS as artifacts, for Windows an MSI too, of cargo-wix and
+the WiX Toolset v3 of the runner. On a tag `v*` it makes a GitHub release of
 them, once all of that passed, with the section of `CHANGELOG.md` for the
 version as its notes: without one there is no release. USB is nusb, all
 Rust: there is no libusb to install or build.

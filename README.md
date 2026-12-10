@@ -20,9 +20,18 @@ binaries:
 | File | Platform |
 | --- | --- |
 | `rusty6022-<version>-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later) |
-| `rusty6022-<version>-x86_64-windows.exe` | Windows x86_64 |
+| `rusty6022-<version>-x86_64-windows.msi` | Windows x86_64, installer |
+| `rusty6022-<version>-x86_64-windows.exe` | Windows x86_64, portable executable |
 | `rusty6022-<version>-aarch64-macos.zip` | macOS 11+ on Apple silicon (`Rusty6022.app`) |
 | `rusty6022-<version>-x86_64-macos.zip` | macOS 11+ on Intel (`Rusty6022.app`) |
+
+On Windows, the `.msi` installs the program for all users in
+`Program Files\Rusty6022` and adds a Start menu shortcut. Adding the
+program to `PATH` is optional. Uninstall it from `Apps` in the Windows
+settings. The `.exe` is the program alone and runs from any folder.
+Neither file installs the WinUSB driver: see [Windows](#windows) below.
+Neither is signed, so Windows SmartScreen may warn about it: choose
+`More info`, then `Run anyway`.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed. Every push also builds
 these binaries as artifacts of its run under `Actions`, available for

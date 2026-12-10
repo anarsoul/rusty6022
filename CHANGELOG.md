@@ -85,6 +85,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   what the device samples at 0 V, found with the inputs shorted and kept
   by the program for that device, in place of the offsets in its EEPROM,
   which may be off by steps. Nothing is written to the device.
+- An installer for Windows, `rusty6022-<version>-x86_64-windows.msi`,
+  beside the `.exe`: the program in `Program Files`, a shortcut in the
+  Start menu, and `PATH` for those who ask for it.
 
 ### Changed
 

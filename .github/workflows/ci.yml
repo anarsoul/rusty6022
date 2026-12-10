@@ -74,6 +74,11 @@ jobs:
       # the bundle is signed again as a whole, as one whose seal does not
       # match what is in it is refused on Apple silicon. Info.plist wants
       # three numbers for the version: that of Cargo.toml, not of the tag.
+      #
+      # On Windows there is an installer too, an MSI, which cargo-wix makes
+      # of rusty6022_gui/wix with the WiX Toolset v3 the runner has. It
+      # takes the program as it was built, and its version is that of
+      # Cargo.toml as well: Windows Installer knows no -rc1.
       - name: Package
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -86,6 +91,9 @@ jobs:
           release="target/${{ matrix.target }}/release"
           if [ "$RUNNER_OS" = Windows ]; then
             cp "$release/rusty6022.exe" "dist/$name.exe"
+            cargo install cargo-wix --version 0.3.9 --locked
+            cargo wix --package rusty6022_gui --target ${{ matrix.target }} \
+              --no-build --nocapture --output "dist/$name.msi"
           elif [ "$RUNNER_OS" = macOS ]; then
             assets=rusty6022_gui/assets
             app=bundle/Rusty6022.app
