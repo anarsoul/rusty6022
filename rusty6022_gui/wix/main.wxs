@@ -57,7 +57,15 @@
             SummaryCodepage='1252'
             />
 
+        <!--
+          Windows Installer compares three numbers, and a release
+          candidate, a build of the CI and the release are the same in
+          them: without AllowSameVersionUpgrades one of these would not
+          take the place of another, and both would be listed over the
+          same files. ICE61 warns of it, as expected.
+        -->
         <MajorUpgrade
+            AllowSameVersionUpgrades='yes'
             Schedule='afterInstallInitialize'
             DowngradeErrorMessage='A newer version of [ProductName] is already installed. Setup will now exit.'/>
 

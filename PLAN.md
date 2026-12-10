@@ -2958,3 +2958,33 @@ manifest it is given, and `--package` alone leaves that the one of the
 workspace.
 
 - [x] 2. CI: `rusty6022_gui/Cargo.toml` named to `cargo wix`.
+
+A review of the installer asked for four things. What is of each:
+
+- An installer over one of the same version: real. Windows Installer
+  compares three numbers, and rc3, every build of the CI after it and
+  0.2.0 itself are all `0.2.0`. `MajorUpgrade` takes away what is older
+  only, so the second installer puts its program over the first and
+  leaves two entries in `Apps`, and taking one away takes the files of
+  the other. rc3 is out with an MSI. `AllowSameVersionUpgrades='yes'`
+  has it take the place of the same version too. ICE61 is then a warning
+  of the linker, not an error.
+- The key of the Start menu component in HKLM in place of HKCU: not
+  done. HKCU is what ICE43 asks of a component with a shortcut that is
+  not advertised, and the run of the CI has no ICE57 as it is, only
+  ICE69, a warning. With HKLM it is ICE43 and ICE57 that are expected,
+  as errors. What HKCU costs is one value left in the registry of the
+  user who installed, when another one takes the program away.
+- `cargo-wix` kept between the runs: not done, a minute of a run.
+- To be tried on Windows, with what the CI made:
+  - [ ] Installed anew: the program in `Program Files\Rusty6022\bin`,
+        the shortcut starts it, `Apps` has the icon and the link, `PATH`
+        is as it was.
+  - [ ] The MSI of one run over that of another, or over rc3: one entry
+        in `Apps`, and the program starts.
+  - [ ] Taken away: the folder and the shortcut are gone, `gui.conf`,
+        the presets and the zeros stay.
+  - [ ] The `.exe` alone on a Windows without the Visual C++
+        redistributable.
+
+- [x] 3. Installer: `AllowSameVersionUpgrades`.
