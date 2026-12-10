@@ -2976,14 +2976,14 @@ A review of the installer asked for four things. What is of each:
   as errors. What HKCU costs is one value left in the registry of the
   user who installed, when another one takes the program away.
 - `cargo-wix` kept between the runs: not done, a minute of a run.
-- To be tried on Windows, with what the CI made:
-  - [ ] Installed anew: the program in `Program Files\Rusty6022\bin`,
+- Tried on Windows, with what the CI made:
+  - [x] Installed anew: the program in `Program Files\Rusty6022\bin`,
         the shortcut starts it, `Apps` has the icon and the link.
-  - [ ] The MSI of one run over that of another, or over rc3: one entry
+  - [x] The MSI of one run over that of another, or over rc3: one entry
         in `Apps`, and the program starts.
-  - [ ] Taken away: the folder and the shortcut are gone, `gui.conf`,
+  - [x] Taken away: the folder and the shortcut are gone, `gui.conf`,
         the presets and the zeros stay.
-  - [ ] The `.exe` alone on a Windows without the Visual C++
+  - [x] The `.exe` alone on a Windows without the Visual C++
         redistributable.
 
 - [x] 3. Installer: `AllowSameVersionUpgrades`.
@@ -2998,3 +2998,8 @@ An rc3 installed with `PATH` loses it with the upgrade, which takes the
 older program away first.
 
 - [x] 4. Installer: no `PATH` feature.
+
+All four were tried by the user on Windows with the MSI and the `.exe`
+of the run of the CI for item 4, and passed: installed anew, over an
+installed one of the same version, taken away, and the `.exe` on a
+Windows without the Visual C++ redistributable.
