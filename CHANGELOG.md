@@ -151,6 +151,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The Windows build starts on an install without the Visual C++
+  redistributable: before, it failed there with `VCRUNTIME140.dll` missing.
+  The C runtime is linked into the `.exe`.
 - In `XY` the state, `TRIG`, was drawn over the sample rate in the header
   of the screen.
 - No trigger point marker on the samples that roll: they have no trigger.

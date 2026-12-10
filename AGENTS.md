@@ -163,6 +163,9 @@ them, once all of that passed, with the section of `CHANGELOG.md` for the
 version as its notes: without one there is no release. USB is nusb, all
 Rust: there is no libusb to install or build.
 
+`.cargo/config.toml` links the C runtime into the program on Windows with
+MSVC: a fresh Windows has no `VCRUNTIME140.dll`.
+
 The tests need no device. What talks to the device can only be checked with
 one: say so when a change was not tried on hardware.
 

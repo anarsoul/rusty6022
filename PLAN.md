@@ -2886,3 +2886,24 @@ What is done:
 The screenshots show `Calibrate zero` under `Device` still: they are of
 the device and the PDM, and are taken again with the next that changes
 them.
+
+## The C runtime linked in on Windows
+
+On a fresh Windows 11 the program does not start: `VCRUNTIME140.dll` is
+missing. It is of the Visual C++ redistributable, which the MSVC target
+links to unless told otherwise.
+
+What is done:
+
+- `.cargo/config.toml` has `-C target-feature=+crt-static` for the targets
+  that are Windows with MSVC: the builds of the CI and those made by hand
+  are the same, and nothing is to be set in the workflow. The gnu target,
+  cross-compiled on Linux, is as it was: it links `msvcrt.dll`, which is
+  of Windows.
+- `RUSTFLAGS` set in the environment would take the place of it: the
+  workflow sets none.
+
+- [x] 1. CI: `.cargo/config.toml`, CHANGELOG and AGENTS.md tell it.
+
+Not tried on Windows here: the `.exe` of the CI run is to be looked at
+there, on an install without the redistributable.

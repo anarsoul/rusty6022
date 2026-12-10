@@ -1,0 +1,6 @@
+# A fresh Windows has no VCRUNTIME140.dll: it comes with the Visual C++
+# redistributable, which the program would have to ask its user for. With
+# the C runtime linked in, the .exe needs nothing but Windows itself.
+# The gnu target is not of this: it has msvcrt.dll, which every Windows has.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
