@@ -2951,3 +2951,10 @@ What it is to do:
 Not tried: there is no WiX here. `main.wxs` is XML that parses, no more
 is known of it until a run of the CI made the MSI, and that is to be
 installed on Windows, and taken away again.
+
+The first run compiled it and did not link it: the icon and the license
+were not found. `cargo wix` looks for them from the folder of the
+manifest it is given, and `--package` alone leaves that the one of the
+workspace.
+
+- [x] 2. CI: `rusty6022_gui/Cargo.toml` named to `cargo wix`.

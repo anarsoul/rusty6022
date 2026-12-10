@@ -78,7 +78,10 @@ jobs:
       # On Windows there is an installer too, an MSI, which cargo-wix makes
       # of rusty6022_gui/wix with the WiX Toolset v3 the runner has. It
       # takes the program as it was built, and its version is that of
-      # Cargo.toml as well: Windows Installer knows no -rc1.
+      # Cargo.toml as well: Windows Installer knows no -rc1. The manifest
+      # of the package is named: the paths in main.wxs are from the folder
+      # of the manifest cargo-wix is given, which is that of the workspace
+      # otherwise.
       - name: Package
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then
@@ -93,7 +96,8 @@ jobs:
             cp "$release/rusty6022.exe" "dist/$name.exe"
             cargo install cargo-wix --version 0.3.9 --locked
             cargo wix --package rusty6022_gui --target ${{ matrix.target }} \
-              --no-build --nocapture --output "dist/$name.msi"
+              --no-build --nocapture --output "dist/$name.msi" \
+              rusty6022_gui/Cargo.toml
           elif [ "$RUNNER_OS" = macOS ]; then
             assets=rusty6022_gui/assets
             app=bundle/Rusty6022.app
