@@ -154,6 +154,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Memory use grew by about 1 KB at every change of the settings, or
+  `Connect`, with `Retain` on.
 - The Windows build starts on an install without the Visual C++
   redistributable: before, it failed there with `VCRUNTIME140.dll` missing.
   The C runtime is linked into the `.exe`.
