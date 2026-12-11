@@ -3003,3 +3003,250 @@ All four were tried by the user on Windows with the MSI and the `.exe`
 of the run of the CI for item 4, and passed: installed anew, over an
 installed one of the same version, taken away, and the `.exe` on a
 Windows without the Visual C++ redistributable.
+
+## An hour with the device
+
+The program run for an hour with the DSO-6022BE, to see what only time
+shows: memory that grows, a worker that stops, transfers that fail, an
+MCP call left without an answer. Nothing of the program is changed
+unless the run finds something.
+
+The signal is the PDM of a clock on channel 1, probe x10: a 1 kHz sine
+in a 4 Mbit/s stream, started again before each step, as it lasts only
+seconds.
+
+- [x] 1. The release build of `main`, under `xvfb-run` without
+      `WAYLAND_DISPLAY`, with `--mcp --log` and a copy of the user's
+      `gui.conf` and presets under an `XDG_CONFIG_HOME` of its own: the
+      zeros of the device are in it.
+- [x] 2. A script that goes round these for an hour, each a `set`, a
+      `wait_for_capture` and what is read of the capture:
+      - the bits: 30 MS/s, `Sample`, 1 µs/div, trigger `Normal`;
+      - the audio: `Hi-res` at 10 ms/div, where 1 kHz and its level are
+        known, and at 24 MS/s and `max`;
+      - `Peak detect` at 1 ms/div;
+      - two channels, 15 MS/s;
+      - roll mode, 200 ms/div, for a screen and more;
+      - the spectrum view, `get_spectrum`, `get_samples`, a screenshot;
+      - the presets `PDM - audio` and `PDM - bits`, which have what
+        `set` does not reach;
+      - `single`, `stop`, `run`; `auto`; once a round `disconnect` and
+        `connect`.
+      After each step, to a file: the time the calls took, errors,
+      `state`, and of the process the RSS, the threads, the open files
+      and the CPU time.
+- [x] 3. What it found: the growth of the RSS over the hour, steps that
+      failed, what the log and `error.log` have, the frequency and the
+      level of the sine over the run.
+
+Done on 2026-12-10, `v0.2.0-rc3-3-g6340551`, DSO-6022BE, firmware
+0x0210, Linux; the window under Xvfb, drawn by the GTX 1650.
+
+- 68 rounds of 16 steps in 3604 s, 1083 steps: none failed. No error
+  in `get_state`, the link never lost, no `error.log`, and in the log
+  only what winit says of Xvfb as it starts. 247 thousand captures, 67
+  times `disconnect` and `connect`.
+- RSS 520 MB as it starts, 545 after two minutes, once every view had
+  been shown, and then 546.2, 547.0 and 548.0 MB as the mean of each
+  twenty minutes: under 1 MB in twenty minutes, which an hour does not
+  tell from a heap settling. 40 threads and 68 open files throughout.
+- 0.93 of a core, the same in each third of the hour.
+- Captures a second, the least and the most over the hour: the bits
+  at 30 MS/s 151 to 175, two channels 144 to 156, the spectrum 22.3
+  to 22.7. Nothing got slower.
+- The sine at 10 ms/div, `Hi-res`, 24 MS/s, 68 times: 999.929 to
+  999.967 Hz, 0.7549 to 0.7564 V, THD 0.20 to 0.26 %. At `max`:
+  0.7523 to 0.7527 V, THD 0.30 to 0.41 %. Rolling at 200 ms/div:
+  999.937 to 999.948 Hz.
+- The clip is 1000.00000 Hz of 31250 samples a second (decoded from
+  `thd-speaker.bin` of the clock's sources), and the clock plays it at
+  160 MHz over 40 and 128 bits a sample, whole dividers, nothing
+  resampled: what is 57 ppm low is the two crystals, the clock's and
+  the scope's, and which of them this does not tell.
+- At 50 ms/div the step read 935 to 939 Hz and a THD of 60 to 400 %,
+  64 times of 67. Not the program: the script started the clip again
+  1.7 s after the step before had, the line rests for 35 ms as the
+  clock does that, and the half second of the capture had it.
+
+## Four hours with the device
+
+Whether the RSS goes on growing: an hour had it at under 1 MB in twenty
+minutes, which may be a leak or a heap settling. The same rounds for
+four hours, with the RSS told apart into what is anonymous, of files
+and shared, as `/proc/PID/status` has it. The step at 50 ms/div waits
+for the clip before it to end.
+
+- [x] 1. The run.
+- [x] 2. The RSS by the half hour, and what else the four hours show.
+
+Done on 2026-12-10, the same build, device and Xvfb as the hour.
+
+- 235 rounds in 14404 s, 3756 steps: none failed. No error in
+  `get_state`, the link never lost, no `error.log`, the log as in the
+  hour. 868 thousand captures, 234 times `disconnect` and `connect`.
+  40 threads and 68 open files throughout; 0.86, 0.86, 0.85 and 0.86
+  of a core by the hour; captures a second as in the hour, the first
+  twenty rounds and the last alike.
+- Of the RSS, 550 MB at the end, 367.0 MB are of files and 88.8 MB
+  shared, and neither moved by a kilobyte after the first round: the
+  libraries of the GPU and what is shared with it. What moves is the
+  anonymous part:
+
+      30 min   58.0 MB      150 min   81.9 MB
+      60 min   79.4 MB      180 min   82.7 MB
+      90 min   80.0 MB      210 min   83.3 MB
+     120 min   81.0 MB      240 min   84.6 MB
+
+  - One step of 21 MB in the round at 30 minutes, 8 MB of it as the
+    preset `PDM - bits` was loaded and 11 MB in the step at 50 ms/div;
+    level for twenty minutes before it, and the same round passed 29
+    times before and 205 after with nothing like it. Not explained.
+  - After it 1.6 MB an hour, a line within 0.4 MB over three and a half
+    hours (1.7, 1.4 and 1.5 MB by the hour). It does grow. A leak or a
+    heap that frays, this does not tell: 59 MB of the 83 at the end are
+    the `[heap]` of the process, the arena of the thread of the window.
+- The sine, 235 times: 999.926 to 999.962 Hz, 0.7540 to 0.7564 V, THD
+  0.21 to 0.31 %; at 50 ms/div, with the clip let end before, 999.937
+  to 1000.030 Hz and the same THD.
+- Once, at 83 minutes, the clock reset the connection of a `/play` and
+  the screen that rolled had the end of the clip: the clock, not the
+  scope.
+
+Not done: what grows. The same rounds with `--virtual` under a heap
+profiler would name it, if the virtual device shows the growth too.
+
+## What grows
+
+The anonymous memory grew 1.6 MB an hour over four hours with the
+device. To find what does it, without the device and with nothing
+installed (there is no heap profiler here, and gdb may not attach):
+the rounds split among six programs with `--virtual`, an hour each at
+once, and the growth of each compared.
+
+- [x] 1. Six programs, each its own port, configuration and Xvfb:
+      - `all`: the whole round, to see that the virtual device has the
+        growth at all;
+      - `fast`: the bits at 1 µs and 100 ns per division, two channels;
+      - `slow`: `Hi-res` and `Peak detect` at 10 and 50 ms/div, the two
+        that roll;
+      - `views`: the spectrum and the two presets, with screenshots;
+      - `churn`: `single`, the sweep of the time bases, `auto`,
+        `disconnect` and `connect`;
+      - `idle`: a capture left to run at 1 µs/div, `get_state` every
+        ten seconds and nothing else.
+- [ ] 2. Which of them grow, and by what a step; then the code of what
+      the growing ones have that the others have not.
+
+Done so far, all with `--virtual` under Xvfb, no step failing:
+
+- The six programs told nothing of the growth. Each of them, `idle`
+  with no command too, had its anonymous memory go up by about 20 MB
+  once, between the 7th and the 27th minute, four minutes apart in the
+  order they were started. Whatever that is, no step makes it; and
+  with it in the way an hour did not show a slope. Two later programs
+  did not have the jump in 90 minutes. Not explained.
+- heaptrack, which the user installed, over 20 and over 80 minutes of
+  the whole round, with a build that has frame pointers and line
+  tables: the heap it counts as live went from 57 to 114 MB, 26 MB of
+  it from `decimate.rs:474` under `capture_block` and 14 MB from the
+  meshes of epaint. The process had none of that: its anonymous
+  memory stayed at 90 MB. Both are memory one thread takes and
+  another gives back; heaptrack seems to lose those frees. Its
+  figures are not believed. It needs `--record-only`, or it opens its
+  GUI at the end.
+- `mallinfo2` of glibc written every 30 s by a preloaded library, 90
+  minutes, two programs. With a capture left to run and no command
+  the heap in use stayed at 54.6 to 54.7 MB and the arena at 60.80 MB
+  from the 15th minute to the end, and the anonymous memory at
+  53.9 MB: nothing grows there. With the whole round the heap in use
+  was 55.4, 55.4, 55.9, 56.5, 57.0 MB as the mean of each quarter of
+  an hour from the 15th minute, +1.5 to +1.8 MB an hour, and the
+  anonymous memory 59.1, 60.0, 60.7, 60.9, 61.0 MB. `mallinfo2` has
+  the main arena only, which is that of the window's thread.
+
+So the growth is real, is that of the device run, and comes with
+commands, about 25 KB a round of 16 steps: a capture alone does not
+have it.
+
+- [x] 3. Four programs with the logger, an hour each, a group of
+      steps each, to find which commands it comes with. No step
+      failed. The heap in use, MB an hour from the 15th minute:
+      - the time bases and acquisition modes, 1740 steps: +0.9;
+      - two channels, roll and spectrum, 634 steps: +0.5;
+      - presets, `single`, the sweep and `auto`, 1039 steps: +3.2;
+      - `disconnect` and `connect` alone, 8671 steps: +6.7, which is
+        0.8 KB each.
+- [x] 4. Whether it is of the calls of the MCP server: 24 000
+      `get_state` in ten minutes to one program, `tools/list` without
+      a pause to another. The heap in use stayed at 55.0 MB in both.
+      It is not.
+
+What is known: the growth comes with what changes the settings or the
+link, about 0.8 KB a `connect` and 15 KB a round of presets, `single`,
+sweep and `auto`; not with captures, not with calls that only read.
+The 1.6 MB an hour with the device were of 16 such steps a minute for
+four hours, which nobody does by hand. Where it is allocated is not
+found: `handle_events` and what the window keeps in vectors show
+nothing, and heaptrack does not tell. Left to do, if it is worth it:
+a build with an allocator that counts what lives by where it was
+allocated, run with `connect` and `disconnect` alone.
+
+## Where it is allocated
+
+Asked for: the exact place of what grows with `connect` and
+`disconnect`. Nothing of this is committed: the allocator is a patch
+for the search, taken out after.
+
+- [x] 1. `alloc_count.rs`, a global allocator around the system's: a
+      header before each block with its size and its site, the site
+      being the return addresses of the stack as `_Unwind_Backtrace`
+      of libgcc gives them, hashed; a table of fixed size with the
+      bytes and blocks that live of each site. With `ALLOC_DUMP` set
+      a thread writes the table to a file every minute, with the
+      address the program is loaded at.
+- [x] 2. A build with line tables in `target/prof`, `--virtual` under
+      Xvfb, `disconnect` and `connect` alone for 25 minutes; the
+      dumps of the 5th and the last minute compared, the sites that
+      grew most named with `addr2line`.
+- [x] 3. The code of those sites read, the cause told, and a fix
+      planned if it is ours.
+
+Found, 2396 `connect`s in 25 minutes: 2394 `BindGroup`s of 304 bytes
+and 2394 `TextureView`s of 176 bytes of wgpu-core lived at the end,
+made in `Renderer::update_texture` of egui-wgpu, and the vector
+`Device::deferred_destroy` had grown to 262 KB. `clear_retained` drops
+the texture of the retained traces, as it should; wgpu-core 30.0.2
+then puts what was of the texture into that list, as weak references
+that keep the memory, and empties it in `Device::poll` only, which
+neither eframe nor egui-wgpu calls. With `Retain` off there is no such
+texture and nothing grows.
+
+Tried: with `device.poll` once a draw, 963 `connect`s in 10 minutes
+left the blocks that live at 5322 to 5387, and the bytes where they
+were.
+
+- [x] 4. The fix: `App::ui` polls the device once a draw. The
+      allocator and its build are gone. Not tried with the device,
+      and not for hours.
+
+## What the poll costs
+
+Asked for: the CPU time of the program before and after the fix.
+
+- [x] 1. Two release builds, without and with the poll. Each with
+      `--virtual` under Xvfb, one at a time, in turns: a capture left
+      to run for 3 minutes, twice each; `disconnect` and `connect`
+      alone for 3 minutes, once each. CPU seconds a second of the
+      process and captures a second compared.
+
+Release builds, `--virtual` under Xvfb, GTX 1650, the last 150 s of
+each 3 minutes, CPU seconds a second:
+
+- a capture left to run, without the poll 0.960 and 0.972, with it
+  0.968 and 0.967; 30 900 to 31 200 captures in each;
+- `disconnect` and `connect` alone, 469 of them: 1.077 without, 1.077
+  with; the anonymous memory went up by 0.53 MB without and by
+  0.12 MB with.
+
+The poll costs nothing that can be told from one run to the next,
+which differ by 1 %.
