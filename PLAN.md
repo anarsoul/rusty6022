@@ -3322,5 +3322,7 @@ Asked for: Dx12 first, Gl second, Vulkan last.
       test. The adapter taken goes to the log.
 - [x] 2. `README.md`, `AGENTS.md`, `CHANGELOG.md` under `Changed`.
 - [x] 3. The checks.
-- [ ] 4. On Windows, which can not be tried here: the X230, and the
-      T480 of the user who told of it.
+- [x] 4. On the T480 of the user who told of it, Windows 11, with the
+      program the CI built of `6f3eb1b`: the window is there.
+- [x] 5. On the X230, Windows 10, where Vulkan worked: the same
+      program has its window there as well.
