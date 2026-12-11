@@ -3353,4 +3353,7 @@ it.
       llvmpipe as OpenGL 4.6, and held to OpenGL ES 2.0 with
       `MESA_GLES_VERSION_OVERRIDE=2.0` and `MESA_GL_VERSION_OVERRIDE=2.1`:
       the screen is the same as of wgpu.
-- [ ] 6. Built for aarch64, for the user to try on the Mali-400.
+- [x] 6. Built for aarch64, for the user to try on the Mali-400: on a
+      Pinebook, Mali-400 with lima, there is the window, and with the
+      PDM test signal some 66.8 captures a second at 500 ns/div, and
+      8 to 10 with Hi-res at 2 ms/div.
