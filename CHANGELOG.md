@@ -89,8 +89,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   by the program for that device, in place of the offsets in its EEPROM,
   which may be off by steps. Nothing is written to the device.
 - An installer for Windows, `rusty6022-<version>-x86_64-windows.msi`,
-  beside the `.exe`: the program in `Program Files` and a shortcut in
-  the Start menu.
+  beside the `.exe`: the program in `Program Files` and a folder in
+  the Start menu with three shortcuts: the program, the program with
+  `--renderer glow` and the program with `--fallback-adapter`.
 
 ### Changed
 

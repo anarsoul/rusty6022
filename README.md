@@ -27,8 +27,12 @@ binaries:
 | `rusty6022-<version>-x86_64-macos.zip` | macOS 11+ on Intel (`Rusty6022.app`) |
 
 On Windows, the `.msi` installs the program for all users in
-`Program Files\Rusty6022` and adds a Start menu shortcut. Uninstall it from `Apps` in the Windows
-settings. The `.exe` is the program alone and runs from any folder.
+`Program Files\Rusty6022` and adds a `Rusty6022` folder to the Start menu
+with three shortcuts: `Rusty6022`, `Rusty6022 (OpenGL renderer)` and
+`Rusty6022 (software renderer)`. Use the first one; the other two are for
+a GPU or driver that the default renderer has problems with, see
+[Command line](#command-line). Uninstall the program from `Apps` in the
+Windows settings. The `.exe` is the program alone and runs from any folder.
 Neither file installs the WinUSB driver: see [Windows](#windows) below.
 Neither is signed, so Windows SmartScreen may warn about it: choose
 `More info`, then `Run anyway`.
@@ -193,6 +197,11 @@ Mali-400 with the lima driver, start the program with `--renderer glow`.
 The log then records the OpenGL renderer, version and vendor.
 `--fallback-adapter` cannot be combined with `--renderer glow`; to render
 without the GPU there, set `LIBGL_ALWAYS_SOFTWARE=1` (Mesa).
+
+The Windows installer adds a Start menu shortcut for each of the two
+options: `Rusty6022 (OpenGL renderer)` starts the program with
+`--renderer glow`, `Rusty6022 (software renderer)` with
+`--fallback-adapter`.
 
 ### Zero calibration
 

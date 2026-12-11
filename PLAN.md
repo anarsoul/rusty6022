@@ -3382,3 +3382,33 @@ a target.
 - [x] 5. The program of that artifact on the Pinebook of the user,
       with the scope: it works there. `README.md` tells it under
       `Tested`.
+
+## Three shortcuts in the Start menu
+
+Asked for: the installer for Windows puts a group into the Start menu
+with three shortcuts in place of the one: the program as it is, with
+`--renderer glow` and with `--fallback-adapter`. glow is in the build
+for Windows as in every other: who has a GPU or a driver wgpu does not
+get along with has the way around it a click away, with no command line.
+
+The group is a folder `Rusty6022` of the Start menu, of the same
+component as the shortcut was, which now has the three and removes the
+folder when uninstalled. The value of the registry that tells it is
+installed gets another name, so the component another GUID: it is not
+the one of the installers before. Those are removed whole before the new
+one puts its files, as `MajorUpgrade` is scheduled, and their shortcut
+with them.
+
+- [x] 1. `wix/main.wxs`: the folder, `Rusty6022`, `Rusty6022 (OpenGL
+      renderer)` and `Rusty6022 (software renderer)`, the last two
+      with `Arguments`.
+- [x] 2. `README.md`: what the installer adds, and the shortcuts where
+      the options are told. `CHANGELOG.md`: the entry of the
+      installer, which is not released yet.
+- [x] 3. The file read as XML. No WiX here: the MSI is the CI's to
+      build.
+- [ ] 4. Pushed, and the run looked at: the MSI is built, and ICE has
+      nothing new to say.
+- [ ] 5. The MSI on Windows: the group, each shortcut starting the
+      program with its renderer, as the log tells; over an installed
+      older one, whose shortcut is gone; uninstalled, the folder gone.
