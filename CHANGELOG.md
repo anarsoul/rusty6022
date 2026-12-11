@@ -52,6 +52,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `--fallback-adapter` draws without the GPU, with a software adapter.
   The program takes one by itself where the GPU fails as the window is
   made.
+- `--renderer glow` draws with OpenGL in place of wgpu, for a GPU that
+  has OpenGL ES 2.0 or OpenGL 2.1 and no more, as a Mali-400 with lima.
 - An MCP server, for an agent to control the program and read the
   measurements, the samples, the spectrum and the screen: `MCP server`
   in the settings, `--mcp`, `--no-mcp` and `--mcp-port`. On 127.0.0.1 only,

@@ -249,6 +249,18 @@ impl App {
                 adapter.driver_info
             );
         }
+        if let Some(gl) = &cc.gl {
+            use eframe::glow::HasContext as _;
+            // The context is the one of the window, current while the
+            // `App` is made.
+            let told = |name| unsafe { gl.get_parameter_string(name) };
+            log::info!(
+                "OpenGL renderer: {}, version {}, vendor {}",
+                told(eframe::glow::RENDERER),
+                told(eframe::glow::VERSION),
+                told(eframe::glow::VENDOR)
+            );
+        }
 
         let device = DeviceHandle::spawn(cc.egui_ctx.clone());
 

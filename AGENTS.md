@@ -48,7 +48,9 @@ the same.
 - `main.rs`: starts eframe with the remembered window size and the icon,
   takes `--connect`, `--run`, `--auto`, `--virtual` and those of the MCP
   server, sets up the log,
-  to a file with `--log`, and with `--fallback-adapter`, or once wgpu
+  to a file with `--log`, has eframe draw with glow in place of wgpu with
+  `--renderer glow`, for a GPU of OpenGL ES 2.0 alone, where nothing of
+  wgpu is there to use, and with `--fallback-adapter`, or once wgpu
   failed with the adapter it took, has wgpu take an adapter that is no
   GPU. On Windows it chooses the adapter itself, Direct3D 12 before
   OpenGL before Vulkan: the Vulkan driver of older Intel graphics hangs

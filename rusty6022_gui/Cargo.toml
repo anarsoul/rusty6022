@@ -18,7 +18,9 @@ path = "src/main.rs"
 log = "0.4"
 pretty_env_logger = "0.6"
 
-eframe = "0.38"
+# `glow` for `--renderer glow`: wgpu needs OpenGL ES 3.0, and a GPU as the
+# Mali-400 has 2.0, which egui_glow draws with.
+eframe = { version = "0.38", features = ["glow"] }
 
 rusty6022_lib = { path = "../rusty6022_lib", version = "0.2.0" }
 rfd = "0.18.0"

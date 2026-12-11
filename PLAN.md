@@ -3326,3 +3326,31 @@ Asked for: Dx12 first, Gl second, Vulkan last.
       program the CI built of `6f3eb1b`: the window is there.
 - [x] 5. On the X230, Windows 10, where Vulkan worked: the same
       program has its window there as well.
+
+## OpenGL ES 2 with `--renderer glow`
+
+A Mali-400 with lima has OpenGL ES 2.0 and OpenGL 2.1, no more. wgpu
+asks for ES 3.0 or OpenGL 3.3 and finds no adapter of the GPU there:
+the window is drawn by llvmpipe, if at all. egui has a second renderer,
+egui_glow, with shaders for ES 2.0 and OpenGL 2.1, which eframe has
+with its feature `glow`.
+
+Asked for: glow with `--renderer glow`. wgpu stays what draws without
+it.
+
+- [x] 1. GUI: the feature `glow` of eframe. `--renderer wgpu|glow`,
+      `wgpu` when it is not given; anything else is refused, and so is
+      `glow` with `--fallback-adapter`, which is of the adapters of
+      wgpu: Mesa draws without the GPU with `LIBGL_ALWAYS_SOFTWARE=1`.
+      A window glow could not make is told as it is, with no second
+      try.
+- [x] 2. GUI: with glow the log has what draws: the renderer, the
+      version and the vendor OpenGL tells.
+- [x] 3. `README.md`, `AGENTS.md`, `CHANGELOG.md` under `Added`.
+- [x] 4. The checks.
+- [x] 5. Tried under Xvfb with `--virtual --run --mcp --renderer glow`:
+      a capture and a screenshot, the same with wgpu to compare. With
+      llvmpipe as OpenGL 4.6, and held to OpenGL ES 2.0 with
+      `MESA_GLES_VERSION_OVERRIDE=2.0` and `MESA_GL_VERSION_OVERRIDE=2.1`:
+      the screen is the same as of wgpu.
+- [ ] 6. Built for aarch64, for the user to try on the Mali-400.

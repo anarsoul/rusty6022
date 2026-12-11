@@ -119,6 +119,8 @@ longer live.
     rusty6022 --virtual     use the virtual device (combine with the above)
     rusty6022 --version     print the program and firmware versions
     rusty6022 --log FILE    write the log to FILE
+    rusty6022 --renderer glow
+                            render with OpenGL instead of wgpu
     rusty6022 --fallback-adapter
                             render without the GPU
     rusty6022 --mcp         enable the MCP server for this run, see below
@@ -183,6 +185,13 @@ On Windows the program renders with Direct3D 12 when the GPU supports it,
 then with OpenGL, and with Vulkan last. A discrete GPU is preferred to an
 integrated one. To force one backend, set the environment variable
 `WGPU_BACKEND` to `dx12`, `gl` or `vulkan` before starting the program.
+
+The default renderer, wgpu, needs Vulkan, Metal, Direct3D 12, OpenGL 3.3 or
+OpenGL ES 3.0. On a GPU limited to OpenGL ES 2.0 or OpenGL 2.1, such as a
+Mali-400 with the lima driver, start the program with `--renderer glow`.
+The log then records the OpenGL renderer, version and vendor.
+`--fallback-adapter` cannot be combined with `--renderer glow`; to render
+without the GPU there, set `LIBGL_ALWAYS_SOFTWARE=1` (Mesa).
 
 ### Zero calibration
 

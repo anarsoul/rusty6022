@@ -16,7 +16,7 @@ mod settings;
 mod state;
 
 const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
-                 [--log FILE] [--fallback-adapter]
+                 [--log FILE] [--renderer wgpu|glow] [--fallback-adapter]
                  [--mcp | --no-mcp] [--mcp-port PORT]
 
   --connect           connect to the device on startup
@@ -24,6 +24,8 @@ const USAGE: &str = "Usage: rusty6022 [--connect | --run | --auto] [--virtual]
   --auto              connect and find settings that show the signal
   --virtual           use a simulated device with built-in test signals
   --log FILE          write the log to FILE (overwritten)
+  --renderer NAME     render with wgpu (default) or glow; glow supports
+                      GPUs limited to OpenGL ES 2.0 or OpenGL 2.1
   --fallback-adapter  render without the GPU, using a software adapter
                       (done automatically when the GPU fails)
   --mcp               enable the MCP server at http://127.0.0.1:6022/mcp
@@ -189,9 +191,13 @@ fn refuse(text: &str) -> ! {
     std::process::exit(2);
 }
 
-/// What eframe is to make the window with; `fallback` has it take a
-/// software adapter.
-fn options(state: &state::State, fallback: bool) -> eframe::NativeOptions {
+/// What eframe is to make the window with, drawn by `renderer`; `fallback`
+/// has wgpu take a software adapter.
+fn options(
+    state: &state::State,
+    renderer: eframe::Renderer,
+    fallback: bool,
+) -> eframe::NativeOptions {
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
         .expect("the icon is a PNG");
     let mut options = eframe::NativeOptions {
@@ -206,6 +212,7 @@ fn options(state: &state::State, fallback: bool) -> eframe::NativeOptions {
             // Narrower, and the row of measurements under the screen, which
             // is 850 points next to the 300 of the controls, loses its end.
             .with_min_inner_size([1200.0, 560.0]),
+        renderer,
         ..Default::default()
     };
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
@@ -225,6 +232,7 @@ fn main() -> eframe::Result {
     let mut virtual_device = false;
     let mut log = None;
     let mut fallback = false;
+    let mut renderer = eframe::Renderer::Wgpu;
     let mut remote = app::RemoteOptions {
         forced: None,
         port: mcp::PORT,
@@ -239,6 +247,11 @@ fn main() -> eframe::Result {
             "--log" => match arguments.next() {
                 Some(path) => log = Some(path),
                 None => refuse("--log needs a file name"),
+            },
+            "--renderer" => match arguments.next().as_deref() {
+                Some("wgpu") => renderer = eframe::Renderer::Wgpu,
+                Some("glow") => renderer = eframe::Renderer::Glow,
+                _ => refuse("--renderer needs wgpu or glow"),
             },
             "--fallback-adapter" => fallback = true,
             "--mcp" => remote.forced = Some(true),
@@ -260,6 +273,14 @@ fn main() -> eframe::Result {
             other => refuse(&format!("unknown option: {other}")),
         }
     }
+    // The adapters are of wgpu: glow draws with the OpenGL the system gives
+    // it, which is Mesa's to have drawn without the GPU.
+    if fallback && renderer == eframe::Renderer::Glow {
+        refuse(
+            "--fallback-adapter cannot be combined with --renderer glow; \
+             with Mesa, set LIBGL_ALWAYS_SOFTWARE=1 instead",
+        );
+    }
     if let Err(error) = init_log(log.as_deref()) {
         refuse(&format!("--log {}: {error}", log.unwrap_or_default()));
     }
@@ -269,7 +290,7 @@ fn main() -> eframe::Result {
         let state = state.clone();
         eframe::run_native(
             "Rusty6022",
-            options(&state, fallback),
+            options(&state, renderer, fallback),
             Box::new(move |cc| {
                 Ok(Box::new(app::App::new(
                     cc,
@@ -298,7 +319,7 @@ fn main() -> eframe::Result {
         }
     }
     // As when wgpu finds no adapter it can use, in a virtual machine of no
-    // 3D, or fails with every one it tries.
+    // 3D, or fails with every one it tries; or glow got no OpenGL.
     if let Err(error) = &result {
         report::fatal(&format!("The window could not be made: {error}"), &details);
     }
