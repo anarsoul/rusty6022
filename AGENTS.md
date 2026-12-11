@@ -50,7 +50,9 @@ the same.
   server, sets up the log,
   to a file with `--log`, and with `--fallback-adapter`, or once wgpu
   failed with the adapter it took, has wgpu take an adapter that is no
-  GPU. `assets/`: the
+  GPU. On Windows it chooses the adapter itself, Direct3D 12 before
+  OpenGL before Vulkan: the Vulkan driver of older Intel graphics hangs
+  there. `assets/`: the
   icon, as SVG and made from it as PNG, ICO and ICNS, the desktop entry for
   Linux, the `Info.plist` of the `.app` the CI makes for macOS, and in
   `pdm/` the bits and edges of the PDM of the virtual device, with

@@ -151,6 +151,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The zoom goes down to the time base that leaves it 50 samples of the
   screen, not further: beyond that it showed three samples and the curve
   between them.
+- On Windows the window is drawn with Direct3D 12 where the GPU has it,
+  then with OpenGL, and with Vulkan last, which came first before: with
+  an Intel UHD 620 the program started and showed no window. The
+  environment variable `WGPU_BACKEND` chooses one of them, as before.
 
 ### Fixed
 

@@ -3300,3 +3300,27 @@ starts with.
       driver. Then what the program is to do of itself: another
       backend first on Windows, if one works, or the software adapter
       when no frame came in time.
+
+## Direct3D 12 first on Windows
+
+The log of the T480, of a start that gave no window, ends with the
+adapters wgpu found: Intel UHD 620 through Vulkan, the same through
+Dx12, driver 31.0.101.2135, the Microsoft Basic Render Driver, and the
+Intel through Gl. Nothing after it. Of the same kind of device wgpu
+takes the first, and Vulkan is asked first. With `--fallback-adapter`,
+the Basic Render Driver, there is a window. Reports of others have the
+Vulkan driver of Intel's Gen9 graphics crash or hang programs of wgpu
+on Windows, and Dx12 work. That Dx12 works on the T480 is not told yet.
+
+Asked for: Dx12 first, Gl second, Vulkan last.
+
+- [x] 1. GUI: on Windows a selector of the adapter. Of those that can
+      draw to the window, a GPU before what is none, by
+      `WGPU_POWER_PREF` as wgpu has it, and among the same Dx12, Gl,
+      Vulkan. `WGPU_BACKEND` leaves only its own to choose of, as
+      before. `rank` is of the kind and the backend alone, with a
+      test. The adapter taken goes to the log.
+- [x] 2. `README.md`, `AGENTS.md`, `CHANGELOG.md` under `Changed`.
+- [x] 3. The checks.
+- [ ] 4. On Windows, which can not be tried here: the X230, and the
+      T480 of the user who told of it.

@@ -87,6 +87,22 @@ fn init_log(path: Option<&str>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The adapters as an error tells them.
+fn described(adapters: &[eframe::wgpu::Adapter]) -> String {
+    let found: Vec<String> = adapters
+        .iter()
+        .map(|adapter| {
+            let info = adapter.get_info();
+            format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+        })
+        .collect();
+    if found.is_empty() {
+        "none".to_owned()
+    } else {
+        found.join(", ")
+    }
+}
+
 /// What `force_fallback_adapter` of wgpu does, which egui-wgpu always asks
 /// for as false: the first adapter that is no GPU, as llvmpipe or WARP.
 fn fallback_adapter(
@@ -101,22 +117,69 @@ fn fallback_adapter(
         })
         .cloned()
         .ok_or_else(|| {
-            let found: Vec<String> = adapters
-                .iter()
-                .map(|adapter| {
-                    let info = adapter.get_info();
-                    format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
-                })
-                .collect();
             format!(
                 "no software adapter that can draw to the window, of: {}",
-                if found.is_empty() {
-                    "none".to_owned()
-                } else {
-                    found.join(", ")
-                }
+                described(adapters)
             )
         })
+}
+
+/// Where an adapter stands among those of Windows: the least is taken.
+/// A GPU before what is none, the one `WGPU_POWER_PREF` asks for first,
+/// as wgpu has it; and of the same, Direct3D 12, OpenGL, Vulkan. wgpu
+/// asks Vulkan first, and on an Intel UHD 620 with the driver
+/// 31.0.101.2135 nothing came of the start after it: no window, and no
+/// error to fall back on. Others tell the same of the Vulkan driver of
+/// Intel's older graphics, and that Direct3D 12 works there.
+fn rank(
+    device: eframe::wgpu::DeviceType,
+    backend: eframe::wgpu::Backend,
+    low_power: bool,
+) -> (u8, u8) {
+    use eframe::wgpu::{Backend, DeviceType};
+    let device = match (device, low_power) {
+        (DeviceType::DiscreteGpu, false) | (DeviceType::IntegratedGpu, true) => 0,
+        (DeviceType::IntegratedGpu, false) | (DeviceType::DiscreteGpu, true) => 1,
+        (DeviceType::VirtualGpu | DeviceType::Other, _) => 2,
+        (DeviceType::Cpu, _) => 3,
+    };
+    let backend = match backend {
+        Backend::Dx12 => 0,
+        Backend::Gl => 1,
+        _ => 2,
+    };
+    (device, backend)
+}
+
+/// The adapter for Windows, by `rank`. `WGPU_BACKEND` is followed still:
+/// wgpu finds the adapters of that backend alone.
+fn windows_adapter(
+    adapters: &[eframe::wgpu::Adapter],
+    surface: Option<&eframe::wgpu::Surface<'_>>,
+) -> Result<eframe::wgpu::Adapter, String> {
+    let low_power =
+        eframe::wgpu::PowerPreference::from_env() == Some(eframe::wgpu::PowerPreference::LowPower);
+    let adapter = adapters
+        .iter()
+        .filter(|adapter| surface.is_none_or(|surface| adapter.is_surface_supported(surface)))
+        .min_by_key(|adapter| {
+            let info = adapter.get_info();
+            rank(info.device_type, info.backend, low_power)
+        })
+        .ok_or_else(|| {
+            format!(
+                "no adapter that can draw to the window, of: {}",
+                described(adapters)
+            )
+        })?;
+    let info = adapter.get_info();
+    log::info!(
+        "Taken: {} ({:?}, {:?})",
+        info.name,
+        info.backend,
+        info.device_type
+    );
+    Ok(adapter.clone())
 }
 
 /// An argument that can not be followed.
@@ -145,10 +208,12 @@ fn options(state: &state::State, fallback: bool) -> eframe::NativeOptions {
             .with_min_inner_size([1200.0, 560.0]),
         ..Default::default()
     };
-    if fallback
-        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
-    {
-        setup.native_adapter_selector = Some(std::sync::Arc::new(fallback_adapter));
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup {
+        if fallback {
+            setup.native_adapter_selector = Some(std::sync::Arc::new(fallback_adapter));
+        } else if cfg!(windows) {
+            setup.native_adapter_selector = Some(std::sync::Arc::new(windows_adapter));
+        }
     }
     options
 }
@@ -238,4 +303,49 @@ fn main() -> eframe::Result {
         report::fatal(&format!("The window could not be made: {error}"), &details);
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::wgpu::{Backend, DeviceType};
+
+    #[test]
+    fn adapters_of_windows() {
+        // What a ThinkPad T480 has, in the order wgpu finds it.
+        let found = [
+            (DeviceType::IntegratedGpu, Backend::Vulkan),
+            (DeviceType::IntegratedGpu, Backend::Dx12),
+            (DeviceType::Cpu, Backend::Dx12),
+            (DeviceType::IntegratedGpu, Backend::Gl),
+        ];
+        let taken = |found: &[(DeviceType, Backend)], low_power| {
+            *found
+                .iter()
+                .min_by_key(|(device, backend)| rank(*device, *backend, low_power))
+                .unwrap()
+        };
+        assert_eq!(
+            taken(&found, false),
+            (DeviceType::IntegratedGpu, Backend::Dx12)
+        );
+        // Without Direct3D 12 of the GPU: OpenGL, then Vulkan, and the
+        // software adapter last, whatever its backend.
+        assert_eq!(
+            taken(&[found[0], found[2], found[3]], false),
+            (DeviceType::IntegratedGpu, Backend::Gl)
+        );
+        assert_eq!(
+            taken(&[found[0], found[2]], false),
+            (DeviceType::IntegratedGpu, Backend::Vulkan)
+        );
+        assert_eq!(taken(&[found[2]], false), (DeviceType::Cpu, Backend::Dx12));
+        // The kind of GPU comes before the backend.
+        let two = [
+            (DeviceType::IntegratedGpu, Backend::Dx12),
+            (DeviceType::DiscreteGpu, Backend::Vulkan),
+        ];
+        assert_eq!(taken(&two, false), two[1]);
+        assert_eq!(taken(&two, true), two[0]);
+    }
 }

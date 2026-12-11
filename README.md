@@ -179,6 +179,11 @@ at fault. macOS has no software adapter. If the GPU fails when the window is
 created, the program switches to the software adapter by itself and logs
 why; if it merely renders wrong, the program cannot detect that.
 
+On Windows the program renders with Direct3D 12 when the GPU supports it,
+then with OpenGL, and with Vulkan last. A discrete GPU is preferred to an
+integrated one. To force one backend, set the environment variable
+`WGPU_BACKEND` to `dx12`, `gl` or `vulkan` before starting the program.
+
 ### Zero calibration
 
 `Calibrate zero` in the `Settings` window measures the ADC output at 0 V for each
