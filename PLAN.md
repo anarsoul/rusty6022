@@ -3374,6 +3374,11 @@ a target.
 - [x] 2. `README.md`: the file among those of a release. `AGENTS.md`.
       `CHANGELOG.md` under `Added`.
 - [x] 3. The checks; the workflow read as YAML.
-- [ ] 4. Pushed, and the run looked at: the job passes and its
+- [x] 4. Pushed, and the run looked at: the job passes and its
       artifact has a program of aarch64 that asks for glibc 2.35 at
-      most.
+      most. So it is, of `78caad1`: all the jobs pass, and the program
+      of `rusty6022-aarch64-linux` is of aarch64, asks for glibc 2.35
+      and has egui_glow in it.
+- [x] 5. The program of that artifact on the Pinebook of the user,
+      with the scope: it works there. `README.md` tells it under
+      `Tested`.

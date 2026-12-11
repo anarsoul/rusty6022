@@ -715,8 +715,9 @@ install it, and add the program to the menu, with `rusty6022` in your
 
 ## Tested
 
-With a Hantek DSO-6022BE on Linux, Windows x86_64 and macOS on Apple
-silicon; the last two with the CI builds. The Intel macOS build was only
+With a Hantek DSO-6022BE on Linux x86_64, Linux ARM64 (a Pinebook with a
+Mali-400 GPU, using `--renderer glow`), Windows x86_64 and macOS on Apple
+silicon; the last three with the CI builds. The Intel macOS build was only
 tested under Rosetta 2.
 
 The 6022BL and DSO-2020 get their own firmware and should work, but are
