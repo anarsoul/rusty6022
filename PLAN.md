@@ -3407,8 +3407,14 @@ with them.
       installer, which is not released yet.
 - [x] 3. The file read as XML. No WiX here: the MSI is the CI's to
       build.
-- [ ] 4. Pushed, and the run looked at: the MSI is built, and ICE has
-      nothing new to say.
-- [ ] 5. The MSI on Windows: the group, each shortcut starting the
+- [x] 4. Pushed, and the run looked at: the MSI is built, and ICE has
+      nothing new to say. So it is, of `081ea90`: ICE61 as before, and
+      ICE69, that a shortcut is of another component than the file it
+      starts, once for each shortcut where it was once: both are of
+      one feature, which is what it asks for.
+- [x] 5. The MSI on Windows: the group, each shortcut starting the
       program with its renderer, as the log tells; over an installed
       older one, whose shortcut is gone; uninstalled, the folder gone.
+      Tried by the user, the MSI of `081ea90`: all of it works. On the
+      X230 glow is the faster by much: 128 captures a second, and 90
+      with wgpu.
