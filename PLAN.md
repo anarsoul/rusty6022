@@ -3267,3 +3267,29 @@ signal as the hours before, the logger of the heap with it.
       have to do with, as two runs without it had none either. The
       heap in use: 48.1, 50.9, 53.0, 51.2, 51.3, 50.8 MB, level from
       the 30th minute.
+
+## A window larger than the screen
+
+Told by a user: on a ThinkPad T480 with Windows 11 nothing comes of
+starting the program, and there is no `error.log`. Seen on an X230 with
+Windows 10 and a larger scale of the display: the process is there and
+its window is not. Windows shows no window that is larger than the
+screen, as eframe says where it holds the size to the monitor's, and
+`with_clamp_size_to_monitor_size(false)` had that off. 1920x1080 at
+150 % is 1280x720 points, and the window starts 1280x740.
+
+It was off since `b758920` of hanteker, for a window that eframe was
+said to give no more than three quarters of the screen. Nothing in
+eframe 0.38 or egui-winit does so: the size is held to that of the
+largest monitor, whole.
+
+- [x] 1. GUI: the line and its comment out of `options`, the default of
+      eframe being to hold the size. `CHANGELOG.md`, under `Fixed`.
+- [x] 2. The checks. Under Xvfb with a screen of 1280x720 the window
+      is 1280x720.
+- [ ] 3. On Windows, which was not tried here: on the X230 at 125 %
+      and 150 %, and by the user who told of it.
+
+Left open: the least size, 1200x560, is not held to the monitor, and a
+screen narrower than 1200 points, as 1366x768 at 125 %, may still show
+no window. What the X230 does at 125 % with this change tells.

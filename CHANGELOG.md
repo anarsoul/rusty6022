@@ -180,6 +180,9 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `acquire` of the MCP server with `single` or `auto` answered as done
   when capturing was stopped, or failed, before the capture came or Auto
   was through: that is an error now.
+- On a screen smaller than the window, as 1920x1080 at a scale of 150 %,
+  Windows showed no window at all: the window is no larger than the
+  screen now.
 
 ## [0.1.0] - 2026-12-05
 

@@ -140,9 +140,6 @@ fn options(state: &state::State, fallback: bool) -> eframe::NativeOptions {
             .with_icon(icon)
             // High enough for the controls to need no scrolling.
             .with_inner_size(state.window.unwrap_or([1280.0, 740.0]))
-            // Or the window gets no more than three quarters of the screen,
-            // which is less than that on the screen of a laptop.
-            .with_clamp_size_to_monitor_size(false)
             // Narrower, and the row of measurements under the screen, which
             // is 850 points next to the 300 of the controls, loses its end.
             .with_min_inner_size([1200.0, 560.0]),
