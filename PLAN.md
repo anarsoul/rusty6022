@@ -3270,26 +3270,33 @@ signal as the hours before, the logger of the heap with it.
 
 ## A window larger than the screen
 
-Told by a user: on a ThinkPad T480 with Windows 11 nothing comes of
-starting the program, and there is no `error.log`. Seen on an X230 with
-Windows 10 and a larger scale of the display: the process is there and
-its window is not. Windows shows no window that is larger than the
-screen, as eframe says where it holds the size to the monitor's, and
-`with_clamp_size_to_monitor_size(false)` had that off. 1920x1080 at
-150 % is 1280x720 points, and the window starts 1280x740.
+Told by a user: on a ThinkPad T480 with Windows 11, Intel graphics
+alone, nothing comes of starting the program, and there is no
+`error.log`. Started from `cmd` the process is there and its window is
+not.
 
-It was off since `b758920` of hanteker, for a window that eframe was
-said to give no more than three quarters of the screen. Nothing in
-eframe 0.38 or egui-winit does so: the size is held to that of the
-largest monitor, whole.
+Taken for the cause, and wrongly: that Windows shows no window larger
+than the screen, as eframe says where it holds the size to the
+monitor's, which `with_clamp_size_to_monitor_size(false)` had off since
+`b758920` of hanteker. That the window was missing on an X230 with a
+larger scale was misread of what was told of the T480. On the X230,
+Windows 10, 1366x768, the program of before the change shows its window
+at 125 %, 150 % and 200 %, each a screen smaller than the 1280x740 it
+starts with.
 
 - [x] 1. GUI: the line and its comment out of `options`, the default of
       eframe being to hold the size. `CHANGELOG.md`, under `Fixed`.
+      `02d1970`, whose message and entry tell a cause that was not
+      shown.
 - [x] 2. The checks. Under Xvfb with a screen of 1280x720 the window
       is 1280x720.
-- [ ] 3. On Windows, which was not tried here: on the X230 at 125 %
-      and 150 %, and by the user who told of it.
-
-Left open: the least size, 1200x560, is not held to the monitor, and a
-screen narrower than 1200 points, as 1366x768 at 125 %, may still show
-no window. What the X230 does at 125 % with this change tells.
+- [x] 3. On the T480, the program the CI built of `02d1970`: no
+      window, as before. The entry is out of `CHANGELOG.md`.
+- [x] 4. On the T480 `--fallback-adapter` gives the window: it is the
+      adapter of the Intel graphics, or its driver, that the first
+      frame never comes of.
+- [ ] 5. Which backend: `WGPU_BACKEND` as `dx12`, `vulkan` and `gl`,
+      the file of `--log` with `RUST_LOG=debug`, the version of the
+      driver. Then what the program is to do of itself: another
+      backend first on Windows, if one works, or the software adapter
+      when no frame came in time.
