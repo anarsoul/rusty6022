@@ -54,6 +54,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   made.
 - `--renderer glow` draws with OpenGL in place of wgpu, for a GPU that
   has OpenGL ES 2.0 or OpenGL 2.1 and no more, as a Mali-400 with lima.
+- A build for Linux on ARM64, `aarch64-linux`, among those of a release.
 - An MCP server, for an agent to control the program and read the
   measurements, the samples, the spectrum and the screen: `MCP server`
   in the settings, `--mcp`, `--no-mcp` and `--mcp-port`. On 127.0.0.1 only,

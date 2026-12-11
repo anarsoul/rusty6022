@@ -164,6 +164,7 @@ All of them are to pass, without warnings, before a change is done.
 
 `.github/workflows/ci.yml` runs the format check, clippy with warnings as
 errors and the tests on every push, and builds the program for Linux,
+on x86_64 and, on a runner of ARM64, on aarch64,
 Windows and macOS as artifacts, for Windows an MSI too, of cargo-wix and
 the WiX Toolset v3 of the runner. On a tag `v*` it makes a GitHub release of
 them, once all of that passed, with the section of `CHANGELOG.md` for the

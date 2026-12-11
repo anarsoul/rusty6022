@@ -20,6 +20,7 @@ binaries:
 | File | Platform |
 | --- | --- |
 | `rusty6022-<version>-x86_64-linux.tar.gz` | Linux x86_64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later) |
+| `rusty6022-<version>-aarch64-linux.tar.gz` | Linux ARM64 (aarch64), glibc 2.35 or newer. On a GPU limited to OpenGL ES 2.0, start it with `--renderer glow` |
 | `rusty6022-<version>-x86_64-windows.msi` | Windows x86_64, installer |
 | `rusty6022-<version>-x86_64-windows.exe` | Windows x86_64, portable executable |
 | `rusty6022-<version>-aarch64-macos.zip` | macOS 11+ on Apple silicon (`Rusty6022.app`) |

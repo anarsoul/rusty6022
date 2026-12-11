@@ -3357,3 +3357,23 @@ it.
       Pinebook, Mali-400 with lima, there is the window, and with the
       PDM test signal some 66.8 captures a second at 500 ns/div, and
       8 to 10 with Hi-res at 2 ms/div.
+
+## Linux on ARM64 from the CI
+
+Asked for: the CI builds the program for ARM64, with glow in it.
+
+GitHub has runners of ARM64 for public repositories, `ubuntu-22.04-arm`
+among them: the program is built there as on x86_64, with no cross
+compiler and no glibc newer than that of Ubuntu 22.04, 2.35. glow is
+in every build since `--renderer glow`: the feature of eframe is not of
+a target.
+
+- [x] 1. `ci.yml`: `aarch64-linux` in the matrix of the build, on
+      `ubuntu-22.04-arm`, target `aarch64-unknown-linux-gnu`. Packed
+      as the one of x86_64, and of the release with the others.
+- [x] 2. `README.md`: the file among those of a release. `AGENTS.md`.
+      `CHANGELOG.md` under `Added`.
+- [x] 3. The checks; the workflow read as YAML.
+- [ ] 4. Pushed, and the run looked at: the job passes and its
+      artifact has a program of aarch64 that asks for glibc 2.35 at
+      most.
