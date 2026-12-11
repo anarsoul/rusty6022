@@ -3250,3 +3250,20 @@ each 3 minutes, CPU seconds a second:
 
 The poll costs nothing that can be told from one run to the next,
 which differ by 1 %.
+
+## An hour with the device, with the poll
+
+Asked for after the fix, v0.2.0-rc3-5-g3b84a80, the same round and
+signal as the hours before, the logger of the heap with it.
+
+- [x] 60 rounds, 955 steps, none failed; 216 000 captures; nothing in
+      the log, the link never lost; 0.87 of a core, 41 threads, 68
+      descriptors. The sine at 24 MS/s: 999.928 to 999.956 Hz, 0.7571
+      to 0.7599 V, THD 0.17 to 0.21 %.
+- [x] The anonymous memory, the mean of each ten minutes: 56.1, 56.6,
+      56.8, 56.8, 56.8, 57.2 MB. The four hours without the poll had
+      56.0, 57.3, 57.3, 76.6, 78.5, 78.7 MB in their first: the jump
+      of 20 MB did not come this time, which the poll may or may not
+      have to do with, as two runs without it had none either. The
+      heap in use: 48.1, 50.9, 53.0, 51.2, 51.3, 50.8 MB, level from
+      the 30th minute.
