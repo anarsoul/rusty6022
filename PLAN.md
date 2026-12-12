@@ -3310,7 +3310,8 @@ starts with.
       GPU has its device, the shaders of FXC and the surface within
       3 s, and the window is there until it is closed, with no warning
       in the log. `gl` was not tried. What the program does of itself
-      is the next section.
+      is the next section. It is a crash and no hang: see "Intel's
+      Vulkan crashes at device creation".
 
 ## Direct3D 12 first on Windows
 
@@ -3585,3 +3586,61 @@ user on macOS as well, as the last of the three systems: all well.
       tag, the macOS builds too, and made the release, no pre-release,
       with the six files: `aarch64-linux`, `x86_64-linux`, the `.exe` and
       the `.msi` for Windows, `aarch64-macos` and `x86_64-macos`.
+
+## Intel's Vulkan crashes at device creation
+
+Found on 2026-12-12. The "no window, no error" on Windows with Intel
+graphics, in "A window larger than the screen" and "Direct3D 12 first on
+Windows", was taken for a hang. It is a native crash in Intel's Vulkan
+driver.
+
+- Machines: a ThinkPad T480 (Intel UHD 620) and a Surface (Intel UHD
+  615, `8086:591C`), Windows 11 (build 26100 on the Surface). Both have
+  the Intel driver 31.0.101.2135, the legacy branch for 6th to 10th gen.
+- With Vulkan (`v0.2.0-rc3` without `WGPU_BACKEND`, or with
+  `WGPU_BACKEND=vulkan`) the log ends with `Supported extensions` of
+  `wgpu_hal::vulkan::adapter`, which is written just before
+  `vkCreateDevice`. About 1 ms later the process is gone.
+- The exit code is -1073741819 (0xC0000005, access violation). In Event
+  Viewer, "Application Error" names `igvk64.dll`, Intel's Vulkan driver,
+  as the faulting module.
+- There is no panic: `report::install_panic_hook` wrote no `error.log`
+  and showed no message box, because the crash is in native code.
+- `WGPU_BACKEND=vulkan` alone, with no Gl or Dx12 instance in the
+  process, crashes the same way. An interaction with Intel's OpenGL
+  driver in the same process is ruled out.
+- With Dx12 the same GPU creates its device, compiles the shaders with
+  FXC and shows the window, with no warning.
+
+Not determined:
+
+- Which extension or feature triggers the crash. A candidate is
+  `VK_EXT_robustness2`, which wgpu enables when the driver advertises
+  it and which broke rendering on an older Intel Windows driver
+  (gfx-rs/wgpu#4599). This is an analogy, not a finding.
+- Gl was not tried on these machines.
+- "Direct3D 12 first on Windows" says that reports of others have this
+  driver crash or hang programs of wgpu. There is no source for that:
+  only this driver, on these two GPUs, is known.
+
+The selector of 0.2.0 (Dx12, then Gl, then Vulkan on Windows) already
+avoids the crash. Nothing in the adapter choice changes.
+
+- [x] 1. This section, and `agents/wgpu-intel-vulkan-crash.md`: the text
+      of an issue for gfx-rs/wgpu, with placeholders for the version of
+      `igvk64.dll` and the exception offset from Event Viewer. Not
+      posted: the user decides.
+- [ ] 2. GUI: the comment of `rank` in `main.rs` tells what was observed
+      in place of "Others tell the same". `AGENTS.md` the same: the
+      driver crashes, and only this one is known.
+- [ ] 3. GUI: on Windows an unhandled-exception filter
+      (`SetUnhandledExceptionFilter`) that writes to `error.log` the
+      exception code and address, the module that holds the address and
+      the offset in it, the adapter that was taken and what to try. No
+      allocation in the filter, raw `extern "system"` declarations, no
+      message box, and `EXCEPTION_CONTINUE_SEARCH` returned, so Windows
+      Error Reporting and Event Viewer still get the crash. A hidden
+      `--crash-test` writes to an invalid address to try it. `README.md`,
+      `AGENTS.md`, `CHANGELOG.md` under `Added`.
+- [ ] 4. The checks. The Windows build with `x86_64-pc-windows-gnu`, and
+      `--crash-test` under Wine if it runs there.
