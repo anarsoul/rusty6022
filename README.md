@@ -171,6 +171,14 @@ Please attach it to bug reports. A crash of the USB worker is logged
 there too: the window stays open, shows that it is disconnected and where
 the log is, and the program needs to be restarted.
 
+On Windows, a crash in native code, such as an access violation in the
+graphics driver, is also written to `error.log`, without a message box. The
+entry names the exception code, the module (DLL) that crashed and the
+renderer in use. If the module belongs to the graphics driver, start
+`Rusty6022 (OpenGL renderer)` or `Rusty6022 (software renderer)` from the
+Start menu, or start the program with `--renderer glow` or
+`--fallback-adapter`.
+
 ### Logging and rendering problems
 
 `--log FILE` writes the log to FILE, overwritten on each start, instead of

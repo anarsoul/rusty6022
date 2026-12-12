@@ -6,6 +6,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- On Windows, a crash in native code, such as in the graphics driver,
+  writes `error.log` with the module that crashed and what to try.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

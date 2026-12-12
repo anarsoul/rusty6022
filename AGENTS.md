@@ -107,7 +107,12 @@ the same.
   `of_preset` leaves it out.
 - `report.rs`: an error that ends the program, a panic too, written to
   `error.log` and on Windows shown in a message box. A panic of the worker
-  is written only: the window stays and tells of it.
+  is written only: the window stays and tells of it. On Windows a crash
+  in native code, as of a graphics driver, is written too, by a filter of
+  unhandled exceptions that allocates nothing: the exception, the module
+  it is in and the adapter taken. `--crash-test`, which `--help` does not
+  tell, crashes so to try it, under Wine as well, with the build for
+  `x86_64-pc-windows-gnu`.
 
 `README.md` tells what the GUI does as its user sees it. Keep it true when
 the behaviour changes.

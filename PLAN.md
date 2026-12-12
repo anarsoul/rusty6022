@@ -3633,7 +3633,7 @@ avoids the crash. Nothing in the adapter choice changes.
 - [x] 2. GUI: the comment of `rank` in `main.rs` tells what was observed
       in place of "Others tell the same". `AGENTS.md` the same: the
       driver crashes, and only this one is known.
-- [ ] 3. GUI: on Windows an unhandled-exception filter
+- [x] 3. GUI: on Windows an unhandled-exception filter
       (`SetUnhandledExceptionFilter`) that writes to `error.log` the
       exception code and address, the module that holds the address and
       the offset in it, the adapter that was taken and what to try. No
@@ -3642,5 +3642,13 @@ avoids the crash. Nothing in the adapter choice changes.
       Error Reporting and Event Viewer still get the crash. A hidden
       `--crash-test` writes to an invalid address to try it. `README.md`,
       `AGENTS.md`, `CHANGELOG.md` under `Added`.
-- [ ] 4. The checks. The Windows build with `x86_64-pc-windows-gnu`, and
+- [x] 4. The checks. The Windows build with `x86_64-pc-windows-gnu`, and
       `--crash-test` under Wine if it runs there.
+      Done on Linux alone: the debug build for `x86_64-pc-windows-gnu`
+      under Wine, in a prefix of its own, with `--crash-test`:
+      `error.log` has the exception 0xC0000005, `rusty6022.exe` and the
+      offset, "writing address 0x8" and `Renderer: not selected yet`.
+      Not tried: on Windows itself, with the MSVC build of the CI, and
+      with the crash of the driver, which was not reproduced. That the
+      adapter is told was not seen either: under Wine the crash comes
+      before one is taken.

@@ -89,15 +89,27 @@ fn init_log(path: Option<&str>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// An adapter as the log and an error tell it.
+fn named(adapter: &eframe::wgpu::Adapter) -> String {
+    let info = adapter.get_info();
+    format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
+}
+
+/// An adapter with its driver, kept for `error.log` to tell of a crash
+/// in native code, which is most often in that driver.
+fn keep(adapter: &eframe::wgpu::Adapter) {
+    let info = adapter.get_info();
+    report::drawn_with(&format!(
+        "wgpu, {}, driver {} {}",
+        named(adapter),
+        info.driver,
+        info.driver_info
+    ));
+}
+
 /// The adapters as an error tells them.
 fn described(adapters: &[eframe::wgpu::Adapter]) -> String {
-    let found: Vec<String> = adapters
-        .iter()
-        .map(|adapter| {
-            let info = adapter.get_info();
-            format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
-        })
-        .collect();
+    let found: Vec<String> = adapters.iter().map(named).collect();
     if found.is_empty() {
         "none".to_owned()
     } else {
@@ -117,6 +129,7 @@ fn fallback_adapter(
             adapter.get_info().device_type == eframe::wgpu::DeviceType::Cpu
                 && surface.is_none_or(|surface| adapter.is_surface_supported(surface))
         })
+        .inspect(|adapter| keep(adapter))
         .cloned()
         .ok_or_else(|| {
             format!(
@@ -175,13 +188,8 @@ fn windows_adapter(
                 described(adapters)
             )
         })?;
-    let info = adapter.get_info();
-    log::info!(
-        "Taken: {} ({:?}, {:?})",
-        info.name,
-        info.backend,
-        info.device_type
-    );
+    log::info!("Taken: {}", named(adapter));
+    keep(adapter);
     Ok(adapter.clone())
 }
 
@@ -228,6 +236,7 @@ fn options(
 
 fn main() -> eframe::Result {
     report::install_panic_hook();
+    report::install_crash_filter();
 
     let mut start = app::Start::Idle;
     let mut virtual_device = false;
@@ -271,6 +280,10 @@ fn main() -> eframe::Result {
                 print!("{}", app::versions());
                 return Ok(());
             }
+            // Not in `USAGE`: it is for trying what a crash in native
+            // code leaves in `error.log`.
+            #[cfg(windows)]
+            "--crash-test" => report::crash_test(),
             other => refuse(&format!("unknown option: {other}")),
         }
     }
@@ -284,6 +297,10 @@ fn main() -> eframe::Result {
     }
     if let Err(error) = init_log(log.as_deref()) {
         refuse(&format!("--log {}: {error}", log.unwrap_or_default()));
+    }
+
+    if renderer == eframe::Renderer::Glow {
+        report::drawn_with("glow, with the OpenGL of the system");
     }
 
     let state = state::State::load();
