@@ -1,7 +1,8 @@
 # An issue for gfx-rs/wgpu
 
-Not posted. Fill in the two placeholders from Event Viewer (Windows Logs,
-Application, the "Application Error" entry of the crash) before posting.
+Not posted. The version of `igvk64.dll` and the fault offset are from the
+"Application Error" entry of Event Viewer on the Surface Go 3, with
+`rusty6022-0.2.0-x86_64-windows.exe` started with `WGPU_BACKEND=vulkan`.
 
 ---
 
@@ -40,8 +41,9 @@ for example by trying another adapter.
   `wgpu_hal::vulkan::adapter`, written just before `vkCreateDevice`.
 - The exit code is -1073741819 (0xC0000005, access violation).
 - Event Viewer, "Application Error": the faulting module is `igvk64.dll`,
-  version `<VERSION OF igvk64.dll>`, exception code 0xc0000005, fault
-  offset `<FAULT OFFSET>`.
+  version 31.0.101.2135, time stamp 0x67c9af60, exception code
+  0xc0000005, fault offset 0x000000000064ea72. The module is
+  `C:\Windows\System32\DriverStore\FileRepository\iigd_dch.inf_amd64_455c6697b7aa9522\igvk64.dll`.
 - There is no Rust panic: the panic hook does not run.
 - With `WGPU_BACKEND=vulkan` no Gl or Dx12 instance exists in the
   process, so an interaction with Intel's OpenGL or Direct3D driver is
@@ -55,7 +57,7 @@ for example by trying another adapter.
 - wgpu 30.0.2 (wgpu-hal 30.0.2), through eframe and egui-wgpu 0.38.0.
 - Windows 11, build 26100 on the second machine.
 - ThinkPad T480, Intel UHD Graphics 620.
-- Surface, Intel UHD Graphics 615 (`8086:591C`).
+- Surface Go 3, Intel UHD Graphics 615 (`8086:591C`).
 - Intel graphics driver 31.0.101.2135 on both. This is the legacy branch
   for 6th to 10th generation processors, so a newer driver is not to be
   expected.

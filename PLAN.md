@@ -3594,8 +3594,8 @@ graphics, in "A window larger than the screen" and "Direct3D 12 first on
 Windows", was taken for a hang. It is a native crash in Intel's Vulkan
 driver.
 
-- Machines: a ThinkPad T480 (Intel UHD 620) and a Surface (Intel UHD
-  615, `8086:591C`), Windows 11 (build 26100 on the Surface). Both have
+- Machines: a ThinkPad T480 (Intel UHD 620) and a Surface Go 3 (Intel
+  UHD 615, `8086:591C`), Windows 11 (build 26100 on the Surface). Both have
   the Intel driver 31.0.101.2135, the legacy branch for 6th to 10th gen.
 - With Vulkan (`v0.2.0-rc3` without `WGPU_BACKEND`, or with
   `WGPU_BACKEND=vulkan`) the log ends with `Supported extensions` of
@@ -3603,7 +3603,10 @@ driver.
   `vkCreateDevice`. About 1 ms later the process is gone.
 - The exit code is -1073741819 (0xC0000005, access violation). In Event
   Viewer, "Application Error" names `igvk64.dll`, Intel's Vulkan driver,
-  as the faulting module.
+  as the faulting module. The entry of the Surface, with the program of
+  the release 0.2.0 started with `WGPU_BACKEND=vulkan`: `igvk64.dll` 31.0.101.2135, time stamp 0x67c9af60
+  (2025-03-06), fault offset 0x000000000064ea72, in
+  `DriverStore\FileRepository\iigd_dch.inf_amd64_455c6697b7aa9522`.
 - There is no panic: `report::install_panic_hook` wrote no `error.log`
   and showed no message box, because the crash is in native code.
 - `WGPU_BACKEND=vulkan` alone, with no Gl or Dx12 instance in the
