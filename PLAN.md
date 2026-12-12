@@ -3534,7 +3534,7 @@ asks for a change.
 user on macOS as well, as the last of the three systems: all well.
 
 - [x] 1. `v0.2.0-rc6` tried by the user, on macOS too.
-- [ ] 2. `CHANGELOG.md`: `Unreleased` to `0.2.0` with the date, and its
+- [x] 2. `CHANGELOG.md`: `Unreleased` to `0.2.0` with the date, and its
       links. The `Cargo.toml`s are `0.2.0` already.
 - [x] 2a. From 0.1.0: the `gui.conf` that `v0.1.0` writes, with settings
       other than the defaults, read by this build with `--virtual`: what

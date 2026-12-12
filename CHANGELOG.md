@@ -6,6 +6,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
 ### Added
 
 - `Zoom`: a part of the screen larger, below it, at a faster time base of
@@ -221,5 +223,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   on Apple silicon and Intel, the last as an application, `Rusty6022.app`,
   and a release of them on a tag.
 
-[Unreleased]: https://github.com/anarsoul/rusty6022/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/anarsoul/rusty6022/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/anarsoul/rusty6022/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/anarsoul/rusty6022/releases/tag/v0.1.0
