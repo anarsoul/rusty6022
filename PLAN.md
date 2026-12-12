@@ -3579,5 +3579,9 @@ user on macOS as well, as the last of the three systems: all well.
       the README does; the captures a second are left of `MCP` when the
       server is on. Not looked at: what is told of the device and of
       bugs that are gone.
-- [ ] 3. The checks, then the tag `v0.2.0` and the push of both, once the
+- [x] 3. The checks, then the tag `v0.2.0` and the push of both, once the
       user says so: the CI makes the release of it.
+      Done on 2026-12-12: `v0.2.0` is `7291d88`. The CI passed on the
+      tag, the macOS builds too, and made the release, no pre-release,
+      with the six files: `aarch64-linux`, `x86_64-linux`, the `.exe` and
+      the `.msi` for Windows, `aarch64-macos` and `x86_64-macos`.
