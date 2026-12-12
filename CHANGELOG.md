@@ -21,11 +21,12 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   logarithmic scale and, below the screen, the mean and the spread of
   each trace. The key `H`.
 - Markers on the spectrum, that read the frequency and the level of the
-  peak they are near, and follow the highest peak while `To peak` is
-  down; and cursors of levels.
+  peak they are near, and follow the highest peak and twice its
+  frequency while `To peak` is down; and cursors of levels.
 - The wheel of the mouse over the screen: the time base, that of the zoom
-  over the zoom, the span over the spectrum; with Shift, or over the
-  marker of a channel, the scale of the channel.
+  over the zoom, the span over the spectrum; with Shift the scale of
+  the channel the trigger is of, and over the marker of a channel the
+  scale of that channel.
 - The keys `↑` and `↓` for the scale of the channel the trigger is of,
   and `?` or `F1`, and `?` in the toolbar, for a window that tells the
   keys and what the mouse does.
@@ -102,10 +103,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   signal` alone.
 - `Hi-res` and `Peak detect` have the device sample at 24 MS/s with one
   channel and 15 MS/s with two, at every time base down to 200 ms per
-  division, where it was 10 MS/s and less at the slow ones. With two
-  channels it is 12 MS/s at 500 µs per division, and 10 MS/s as before at
-  100 µs. What the signal has in the MHz no longer shows as noise in what
-  is slower: of a stream of bits at 4 Mbit/s, 1 mV where it was 12 to
+  division, where it was 10 MS/s and less at the slow ones. It is a
+  whole multiple of the rate shown: 15 MS/s at 200 µs per division,
+  12 MS/s with two channels at 500 µs, and 10 MS/s as before at 100 µs.
+  What the signal has in the MHz no longer shows as noise in what is
+  slower: of a stream of bits at 4 Mbit/s, 1 mV where it was 12 to
   75 mV. The header tells both rates. `Sample` is as it was.
 - Warnings are logged to the standard error without `RUST_LOG` being
   set: before, errors alone were, and the program logs none.
@@ -124,7 +126,6 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The measurements of a channel that clips are red, and so are those of
   the math trace then: all but the times of the period. `Vpp` is told as
   `>` what is left of it.
-
 - `Time`, `XY` and `Spectrum` are in the toolbar, where they were below
   the screen after `View`. Below the screen `Measure`, `Smooth`, `Retain`,
   `Histogram` with its `Log`, and `Clear` are one row, the cursors the
@@ -135,7 +136,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `Device`, which is open as it comes. A channel that is off shows
   `Enabled` alone.
 - `Presets` and `Export`, a menu that has `CSV…` and `PNG…`, are at the
-  right of the toolbar, before `⚙` and `?`, and the captures a second at the right of the status bar.
+  right of the toolbar, before `⚙` and `?`, and the captures a second at
+  the right of the status bar.
 - What is told when a control is pointed at is a few lines, of what it
   is and what to choose, where it was half a screen for `Acquire`, `ADC`
   and `Calibrate zero`: the rest is in README. `Acquire` tells each of

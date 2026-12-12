@@ -3536,5 +3536,37 @@ user on macOS as well, as the last of the three systems: all well.
 - [x] 1. `v0.2.0-rc6` tried by the user, on macOS too.
 - [ ] 2. `CHANGELOG.md`: `Unreleased` to `0.2.0` with the date, and its
       links. The `Cargo.toml`s are `0.2.0` already.
+- [x] 2a. From 0.1.0: the `gui.conf` that `v0.1.0` writes, with settings
+      other than the defaults, read by this build with `--virtual`: what
+      is kept, what is lost, nothing in the log.
+      Done with the build for Linux of the release 0.1.0, under Xvfb: a
+      `gui.conf` it wrote, every value set to another than the default,
+      read and written again by it, then read by this build. `get_state`
+      has all of it: both channels with scale, position, probe and
+      coupling, the time base and its position, the trigger, the
+      calibration output, `ac_mod`, Peak detect and the order of Hi-res,
+      the view, the math, `Smooth` off. Written again, the 33 lines of
+      0.1.0 are as they were, the cursors, the folder of the exports, the
+      retaining and the spectrum too, with the 20 new ones at their
+      defaults between them. The lists of the scales and the time bases,
+      which the file has by their place, are those of 0.1.0. The window
+      keeps its size on a screen that has room for it, and is that of
+      the screen on the 640 by 480 of Xvfb, as "A window larger than the
+      screen" has it. Nothing in the log. Linux alone: the file and its
+      reader are the same on the three systems, the folder is not.
+- [x] 2b. The section `0.2.0` of `CHANGELOG.md` against the code and the
+      README: what it tells that was changed again by a later candidate.
+      58 entries read against the code by an agent; nothing of them was
+      changed again and left as it was told. Three were not exact, and
+      are as the README has it now: the rate of the ADC with Hi-res is
+      15 MS/s at 200 us/div and 10 MS/s at 100 us/div with one channel
+      too, a whole multiple of the rate shown; `To peak` has the second
+      marker on twice the frequency; the wheel with Shift is the scale
+      of the channel the trigger is of. An empty line in a list and a
+      line not wrapped. Left as they are: Direct3D 12 first does not
+      tell that a discrete GPU comes before an integrated one, which
+      the README does; the captures a second are left of `MCP` when the
+      server is on. Not looked at: what is told of the device and of
+      bugs that are gone.
 - [ ] 3. The checks, then the tag `v0.2.0` and the push of both, once the
       user says so: the CI makes the release of it.
