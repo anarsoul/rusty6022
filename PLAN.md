@@ -3418,3 +3418,112 @@ with them.
       Tried by the user, the MSI of `081ea90`: all of it works. On the
       X230 glow is the faster by much: 128 captures a second, and 90
       with wgpu.
+
+## Three hours with the device
+
+Asked for: a run of three hours with the DSO-6022BE, v0.2.0-rc5-4-g93f3d64,
+the first so long since the poll of the device and since `--renderer
+glow`. Nothing of the program is changed unless the run finds something.
+
+The round and the signal are those of "Four hours with the device": the
+1 kHz sine of the clock as PDM on channel 1, probe x10, started again
+before each step; the release build under Xvfb with `--mcp --log` and a
+copy of the user's configuration; after each step what it read, the
+state, and of the process the memory, the threads, the open files and
+the CPU time.
+
+- [x] 1. The run: a first round looked at, then the three hours.
+- [x] 2. What it found: steps that failed, the log and `error.log`, the
+      anonymous memory by the half hour, the CPU, the captures a
+      second, the sine over the run; all against the four hours and
+      the hour with the poll.
+
+Done on 2026-12-11, the release build, Xvfb, GTX 1650 with Vulkan.
+
+- 179 rounds in 10801 s, 2861 steps: none failed. No error or notice
+  in `get_state`, the link never lost, no `error.log`, and the log has
+  nothing after the line of the MCP server. 648 thousand captures, 178
+  times `disconnect` and `connect`. 40 threads and 68 open files
+  throughout; 0.87, 0.86 and 0.86 of a core by the hour. Captures a
+  second, the first twenty rounds and the last: 169 and 167 at
+  1 us/div, 172 and 172 at 100 ns/div, 154 and 154 with two channels,
+  22.4 and 22.4 with the spectrum.
+- The anonymous memory, of an RSS of 526 MB whose other parts did not
+  move:
+
+      30 min   55.5 MB      120 min   55.9 MB
+      60 min   55.6 MB      150 min   56.6 MB
+      90 min   55.8 MB      180 min   56.6 MB
+
+  Not a slope. Taken at the same step of each round it is level to
+  10 KB for half an hour and more, and goes up in steps: 56.41 to
+  56.64 MB from the 5th to the 40th minute, ever slower; then 56.65
+  to the 75th, +0.20 at the 80th, 56.92 to the 120th, +0.23, +0.13
+  and +0.37 at the 122nd, 132nd and 144th, and 57.65 for the last 35
+  minutes. 1.2 MB in all, where the four hours without the poll had
+  1.6 MB an hour, and no jump of 20 MB. No round leaks; what the
+  steps are of is not looked at, and they came more often in the
+  second half than in the first, which a warm-up would not have.
+- The sine, 179 times: at 24 MS/s 999.928 to 999.960 Hz, 0.7546 to
+  0.7564 V, THD 0.24 to 0.30 %; at 50 ms/div 999.940 to 1000.026 Hz
+  and the same THD; in roll mode at 200 ms/div 999.938 to 999.949 Hz.
+  The clock answered every `/play`.
+
+Nothing found that asks for a change.
+
+## A night with the device
+
+Asked for: the same run until 8 in the morning, 530 minutes from
+23:08, to see whether the steps of the anonymous memory end. With the
+logger of `mallinfo2` preloaded, every 30 s: whether what is in use
+grows or the arena alone.
+
+- [x] 1. The run.
+- [x] 2. What it found, as of the three hours; the steps of the memory
+      by the step of the round they came in, and against the heap in
+      use.
+
+Done from 23:08 on 2026-12-11 to 07:58, the same build, device and
+Xvfb as the three hours.
+
+- 527 rounds in 31804 s, 8432 steps: none failed. No error or notice
+  in `get_state`, the link never lost, no `error.log`, nothing in the
+  log after the line of the MCP server. 1.91 million captures, 526
+  times `disconnect` and `connect`. 41 threads, one of them the
+  logger's, and 68 open files throughout; 0.86 of a core each of the
+  eight hours. Captures a second, the first twenty rounds and the
+  last: 170 and 169 at 1 us/div, 173 and 173 at 100 ns/div, 155 and
+  154 with two channels, 22.4 and 22.5 with the spectrum.
+- The sine, 527 times: at 24 MS/s 999.922 to 999.963 Hz, 0.7544 to
+  0.7563 V, THD 0.24 to 0.30 %; at 50 ms/div 999.940 to 999.990 Hz;
+  in roll mode at 200 ms/div 999.937 to 999.949 Hz. The clock answered
+  every `/play`.
+- The anonymous memory, at the same step of each round:
+
+       5 min   54.72 MB       2 h   75.98 MB
+      30 min   54.99 MB       4 h   76.04 MB
+      60 min   55.05 MB       6 h   76.10 MB
+      85 min   55.06 MB       8 h   76.12 MB
+
+  - It ends: 0.34 MB in the first 80 minutes, ever slower, and 0.14 MB
+    in the seven hours after the jump, 0.04 MB of it in the last four.
+    None of the steps of 0.2 MB the three hours had.
+  - The jump of 20 MB came, once, in the 87th minute, within 35 s:
+    +3.6 MB in the step at 50 ms/div, +12.5 in roll mode at 1 s/div,
+    +5.0 at 1 us/div after `disconnect` and `connect`; 87 rounds
+    before and 439 after had nothing like it. The four hours had it
+    at 30 minutes, in the step at 50 ms/div too; the three hours and
+    the hour with the poll did not.
+  - It is not of the heap the logger sees, the main arena, which is
+    that of the window's thread: in use there 49.1 MB at the least of
+    every hour and 51.0 to 51.6 MB as the mean, the first hour and
+    the last alike, the arena 61 MB, across the jump as well. So it
+    is of another thread, the worker's most likely, as the steps it
+    came in are those with the most samples kept; or of the driver.
+    Not looked into: a guess is that a worker, of which each
+    `connect` starts a new one, got an arena of glibc other than the
+    one before, whose freed memory stays with the process.
+
+Nothing leaks that eight hours show: the memory comes to a level, with
+or without the jump, which is taken once and kept. Nothing found that
+asks for a change.
