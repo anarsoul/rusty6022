@@ -3630,7 +3630,7 @@ avoids the crash. Nothing in the adapter choice changes.
       of an issue for gfx-rs/wgpu, with placeholders for the version of
       `igvk64.dll` and the exception offset from Event Viewer. Not
       posted: the user decides.
-- [ ] 2. GUI: the comment of `rank` in `main.rs` tells what was observed
+- [x] 2. GUI: the comment of `rank` in `main.rs` tells what was observed
       in place of "Others tell the same". `AGENTS.md` the same: the
       driver crashes, and only this one is known.
 - [ ] 3. GUI: on Windows an unhandled-exception filter

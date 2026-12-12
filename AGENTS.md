@@ -53,8 +53,8 @@ the same.
   wgpu is there to use, and with `--fallback-adapter`, or once wgpu
   failed with the adapter it took, has wgpu take an adapter that is no
   GPU. On Windows it chooses the adapter itself, Direct3D 12 before
-  OpenGL before Vulkan: the Vulkan driver of older Intel graphics hangs
-  there. `assets/`: the
+  OpenGL before Vulkan: Intel's Vulkan driver 31.0.101.2135 crashes
+  there when the device is created, on UHD 615 and UHD 620. `assets/`: the
   icon, as SVG and made from it as PNG, ICO and ICNS, the desktop entry for
   Linux, the `Info.plist` of the `.app` the CI makes for macOS, and in
   `pdm/` the bits and edges of the PDM of the virtual device, with
