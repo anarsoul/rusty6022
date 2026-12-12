@@ -3295,11 +3295,22 @@ starts with.
 - [x] 4. On the T480 `--fallback-adapter` gives the window: it is the
       adapter of the Intel graphics, or its driver, that the first
       frame never comes of.
-- [ ] 5. Which backend: `WGPU_BACKEND` as `dx12`, `vulkan` and `gl`,
+- [x] 5. Which backend: `WGPU_BACKEND` as `dx12`, `vulkan` and `gl`,
       the file of `--log` with `RUST_LOG=debug`, the version of the
       driver. Then what the program is to do of itself: another
       backend first on Windows, if one works, or the software adapter
-      when no frame came in time.
+      when no frame came in time. Done on 2026-12-12 on a second
+      machine, not the T480: Intel UHD 615, `8086:591C`, the same
+      driver 31.0.101.2135, Windows 11 build 26100, with `v0.2.0-rc3`,
+      which has no selector yet. Without `WGPU_BACKEND` wgpu takes the
+      Intel through Vulkan, and the log ends 1 ms later with
+      `Supported extensions` of `wgpu_hal::vulkan::adapter`, which is
+      written before `vkCreateDevice`: the device never comes, no
+      shader of egui is read, nothing is told. With `dx12` the same
+      GPU has its device, the shaders of FXC and the surface within
+      3 s, and the window is there until it is closed, with no warning
+      in the log. `gl` was not tried. What the program does of itself
+      is the next section.
 
 ## Direct3D 12 first on Windows
 
