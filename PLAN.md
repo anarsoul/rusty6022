@@ -3617,10 +3617,11 @@ driver.
 
 Not determined:
 
-- Which extension or feature triggers the crash. A candidate is
+- Which extension or feature triggers the crash. A candidate was
   `VK_EXT_robustness2`, which wgpu enables when the driver advertises
   it and which broke rendering on an older Intel Windows driver
-  (gfx-rs/wgpu#4599). This is an analogy, not a finding.
+  (gfx-rs/wgpu#4599). This was an analogy, not a finding, and it is
+  not the cause: see "The cause" below.
 - Gl was not tried on these machines.
 - "Direct3D 12 first on Windows" says that reports of others have this
   driver crash or hang programs of wgpu. There is no source for that:
@@ -3655,3 +3656,47 @@ avoids the crash. Nothing in the adapter choice changes.
       with the crash of the driver, which was not reproduced. That the
       adapter is told was not seen either: under Wine the crash comes
       before one is taken.
+
+### The cause
+
+Found on 2026-12-12 in the reports of others. The issue was posted by
+the user as gfx-rs/wgpu#11435.
+
+- It is a bug of wgpu 30, gfx-rs/wgpu#9845. Since #9161, every
+  `request_device` on Vulkan creates a descriptor pool with
+  `poolSizeCount == 0`, for the empty bind group layout of wgpu-core.
+  Vulkan allows that only since 1.3.215. Intel's legacy driver crashes
+  in `vkCreateDescriptorPool`, which is called right after
+  `vkCreateDevice`. wgpu 29 did not do this.
+- The fix is #10124, merged to trunk on 2026-09-03: a pool that would
+  be empty gets one `SAMPLER` entry. wgpu 31.0.0 has it. The backport to
+  `v30` is #10985, merged on 2026-12-09. No release of wgpu 30 has it
+  yet: the latest `wgpu-hal` of 30 on crates.io is 30.0.2, of
+  2026-11-12, which is what `Cargo.lock` has. Its
+  `src/vulkan/descriptor.rs` was read: the fix is not there.
+- #10985 has nine minidumps of another program, with the driver
+  31.0.101.2112 on HD Graphics 610: an access violation writing at
+  `igvk64.dll+0x64ea72` on the thread that creates the device, with
+  `maxSets` 64 and `poolSizeCount` 0 in the call. The fault offset of
+  the Surface Go 3 is the same, 0x64ea72, with the driver 31.0.101.2135.
+- Not shown on our machines: there is no stack of the crash from the
+  T480 or the Surface Go 3. The same offset, the same place in the
+  start and that Dx12 works are what there is.
+- Other programs of wgpu 30 report the same on HD 520, HD 530, UHD 620
+  and UHD 630, with drivers from 30.0.101.1404 to 31.0.101.2145, so a
+  newer driver does not help. One, ludovic111/horizon#976, keeps a copy
+  of `wgpu-hal` with the fix in its repository.
+
+What follows for the program:
+
+- Nothing is vendored. `egui-wgpu` 0.38.0 asks for `wgpu ^30.0`: once
+  `wgpu-hal` 30.0.3 is released, `cargo update -p wgpu-hal` takes it.
+- The order of the adapters on Windows stays: Dx12 works on every
+  machine that was tried.
+
+- [x] 5. This subsection, the comment of `rank`, `AGENTS.md`, and in
+      `agents/wgpu-intel-vulkan-crash.md` the text of a comment for
+      #11435 that names #9845, #10124 and #10985. Not posted.
+- [ ] 6. With `wgpu-hal` 30.0.3 or later: `cargo update -p wgpu-hal`,
+      the checks, and on the T480 or the Surface Go 3 the program of the
+      CI with `WGPU_BACKEND=vulkan`: a window, or the crash is another.

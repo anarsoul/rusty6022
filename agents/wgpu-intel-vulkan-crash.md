@@ -1,8 +1,12 @@
 # An issue for gfx-rs/wgpu
 
-Not posted. The version of `igvk64.dll` and the fault offset are from the
-"Application Error" entry of Event Viewer on the Surface Go 3, with
-`rusty6022-0.2.0-x86_64-windows.exe` started with `WGPU_BACKEND=vulkan`.
+Posted by the user as gfx-rs/wgpu#11435. The version of `igvk64.dll` and
+the fault offset are from the "Application Error" entry of Event Viewer
+on the Surface Go 3, with `rusty6022-0.2.0-x86_64-windows.exe` started
+with `WGPU_BACKEND=vulkan`.
+
+It is most likely a duplicate of #9845. A comment that says so is at the
+end of this file. The comment is not posted.
 
 ---
 
@@ -71,3 +75,29 @@ Windows. This is a guess by analogy; it was not tested here.
 
 The full debug log up to the crash, with the list of supported
 extensions, can be attached.
+
+---
+
+## A comment for #11435
+
+Not posted.
+
+This looks like a duplicate of #9845: on wgpu 30 every `request_device`
+on Vulkan creates a descriptor pool with `poolSizeCount == 0`, which
+Vulkan allows only since 1.3.215, and Intel's legacy driver crashes in
+`vkCreateDescriptorPool`. My guess about `VK_EXT_robustness2` was wrong.
+
+The fault offset matches. The minidumps described in #10985 are access
+violations at `igvk64.dll+0x64ea72` with the driver 31.0.101.2112 on HD
+Graphics 610. The entry of Event Viewer here has the same offset,
+0x64ea72, with the driver 31.0.101.2135 on UHD Graphics 615. I have no
+stack trace from these machines, so this is not confirmed beyond that.
+
+The fix is #10124 on trunk, in wgpu 31, and #10985 on `v30`, merged on
+2026-12-09. wgpu-hal 30.0.2, which the program uses, does not have it.
+Could a wgpu-hal 30.0.3 be released from the `v30` branch? egui-wgpu
+0.38 requires wgpu 30, so programs that use eframe cannot move to wgpu
+31 yet.
+
+Once 30.0.3 is out I will try it on both machines and close this issue
+if Vulkan starts.

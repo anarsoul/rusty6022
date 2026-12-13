@@ -144,9 +144,12 @@ fn fallback_adapter(
 /// as wgpu has it; and of the same, Direct3D 12, OpenGL, Vulkan. wgpu
 /// asks Vulkan first. On Intel UHD 620 and UHD 615 with the driver
 /// 31.0.101.2135 (Windows 11), igvk64.dll crashes with an access
-/// violation in or right after vkCreateDevice: the process exits with no
+/// violation right after vkCreateDevice: the process exits with no
 /// panic and no error to fall back on. Direct3D 12 works on the same
-/// GPUs.
+/// GPUs. The cause is most likely gfx-rs/wgpu#9845: wgpu 30 creates a
+/// descriptor pool with no pool sizes, which Vulkan allows only since
+/// 1.3.215. The fix, #10985, is in no release of wgpu 30 yet. The order
+/// is to stay with it as well: Direct3D 12 works wherever it was tried.
 fn rank(
     device: eframe::wgpu::DeviceType,
     backend: eframe::wgpu::Backend,
