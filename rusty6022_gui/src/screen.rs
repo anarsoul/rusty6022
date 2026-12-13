@@ -400,6 +400,10 @@ pub struct ScreenAction {
     pub over: Option<Over>,
     /// Where on the graticule the pointer is, across and up.
     pub pointer: Option<[f32; 2]>,
+    /// The marker of the trigger point, in the header above the
+    /// graticule: the caller paints it after all it adds to the header,
+    /// so that nothing there covers it.
+    pub trigger_mark: Option<Shape>,
 }
 
 /// What of a screen the pointer is over.
@@ -757,7 +761,7 @@ pub fn show(ui: &mut egui::Ui, size: egui::Vec2, info: &ScreenInfo) -> ScreenAct
                 Stroke::new(1.0, color.gamma_multiply(0.6)),
             );
         }
-        painter.add(Shape::convex_polygon(
+        action.trigger_mark = Some(Shape::convex_polygon(
             vec![
                 pos2(x, rect.top() - 2.0),
                 pos2(x - 5.0 * scale, rect.top() - 2.0 - 8.0 * scale),

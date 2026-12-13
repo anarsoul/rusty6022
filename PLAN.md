@@ -3700,3 +3700,19 @@ What follows for the program:
 - [ ] 6. With `wgpu-hal` 30.0.3 or later: `cargo update -p wgpu-hal`,
       the checks, and on the T480 or the Surface Go 3 the program of the
       CI with `WGPU_BACKEND=vulkan`: a window, or the crash is another.
+
+## The trigger point under the legend
+
+The marker of the trigger point, above the graticule, is painted by
+`screen::show` before its captions, and the legend of the graded picture
+and the rate badge are painted by `App` after `show` has returned: all
+of them are over it where they meet. The captions stay where they are;
+only the marker is to be over them.
+
+- [x] 1. `show` keeps the marker out of what it paints and gives it back
+      in `ScreenAction`; both callers paint it last, `App` after the
+      legend and the badge. A layer of its own was looked at: egui puts
+      a sublayer above its parent only if the parent is an area, which
+      the central panel need not be.
+- [x] 2. Tried under `xvfb-run` with `--virtual`, retain graded on and
+      the trigger point under the legend; the checks; a commit.

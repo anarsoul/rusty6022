@@ -11,6 +11,11 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - On Windows, a crash in native code, such as in the graphics driver,
   writes `error.log` with the module that crashed and what to try.
 
+### Fixed
+
+- The trigger point marker above the screen is drawn over the header: the
+  legend of `Graded` retain and the sample rate no longer hide it.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

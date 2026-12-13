@@ -1414,6 +1414,8 @@ impl App {
         if self.prefs.view != View::Spectrum {
             self.spectrum.averaged = None;
         }
+        // Painted after all of the header, over it.
+        let mut trigger_mark = None;
         match self.prefs.view {
             View::Xy => self.xy_view(ui, size, state, state_color),
             View::Spectrum => {
@@ -1426,7 +1428,7 @@ impl App {
                 if zoom.is_some() {
                     screen_size.y = (size.y / 3.0).floor();
                 }
-                let action = screen::show(
+                let mut action = screen::show(
                     ui,
                     screen_size,
                     &ScreenInfo {
@@ -1461,6 +1463,7 @@ impl App {
                     },
                 );
 
+                trigger_mark = action.trigger_mark.take();
                 let unit = math.as_ref().map(|math| (math.per_div, math.unit));
                 self.screen_action(action, Turned::TimeBase, unit, |div| div);
                 if let Some(zoom) = zoom {
@@ -1476,6 +1479,9 @@ impl App {
             if retained.is_some() && self.prefs.retain_graded {
                 self.graded_legend(ui, outer, &caption);
             }
+        }
+        if let Some(mark) = trigger_mark {
+            ui.painter().add(mark);
         }
 
         self.turn_wheel(ui.ctx());
@@ -1883,7 +1889,10 @@ impl App {
             state: "",
             state_color: IDLE_COLOR,
         };
-        let action = ui.push_id("zoom", |ui| screen::show(ui, size, &info)).inner;
+        let mut action = ui.push_id("zoom", |ui| screen::show(ui, size, &info)).inner;
+        if let Some(mark) = action.trigger_mark.take() {
+            ui.painter().add(mark);
+        }
         let unit = math.as_ref().map(|math| (math.per_div, math.unit));
         self.screen_action(action, Turned::Zoom, unit, |div| {
             zoom.centre_div + div * ratio
