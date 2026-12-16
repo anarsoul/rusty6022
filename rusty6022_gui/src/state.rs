@@ -631,6 +631,23 @@ pub fn preset_name(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
+/// Read-only presets bundled with the GUI, as (name, configuration text) pairs.
+pub const BUILT_INS: &[(&str, &str)] = &[
+    ("Edges", include_str!("presets/Edges.conf")),
+    (
+        "Probe compensation",
+        include_str!("presets/Probe compensation.conf"),
+    ),
+];
+
+/// Returns the built-in preset text, ignoring surrounding whitespace and ASCII case.
+pub fn built_in(name: &str) -> Option<&'static str> {
+    BUILT_INS
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name.trim()))
+        .map(|(_, text)| *text)
+}
+
 /// The presets: settings kept under a name, each a file of the lines of
 /// `gui.conf`, `NAME.conf` in `presets` next to it, to be copied and given
 /// away.
@@ -649,11 +666,29 @@ impl Presets {
 
     fn path(&self, name: &str) -> Result<PathBuf, String> {
         let name = preset_name(name)?;
+        if built_in(name).is_some() {
+            return Err(format!("Preset `{name}` is built-in and read-only."));
+        }
+        self.file_path(name)
+    }
+
+    fn file_path(&self, name: &str) -> Result<PathBuf, String> {
         let dir = self
             .dir
             .as_ref()
             .ok_or("No configuration folder is available to store presets.")?;
         Ok(dir.join(format!("{name}.{}", Self::EXTENSION)))
+    }
+
+    // A colon cannot occur in a saved name. Only existing built-in names
+    // need this escape, and only for reading or removing the user's file.
+    fn user_path(&self, name: &str) -> Result<PathBuf, String> {
+        match name.trim().strip_prefix("user:") {
+            Some(original) if built_in(original).is_some() => {
+                self.file_path(preset_name(original)?)
+            }
+            _ => self.path(name),
+        }
     }
 
     /// The names of those there are, in order.
@@ -671,6 +706,13 @@ impl Presets {
             .filter(|path| path.extension().is_some_and(|of| of == Self::EXTENSION))
             .filter_map(|path| Some(path.file_stem()?.to_str()?.to_owned()))
             .filter(|name| preset_name(name) == Ok(name))
+            .map(|name| {
+                if built_in(&name).is_some() {
+                    format!("user:{name}")
+                } else {
+                    name
+                }
+            })
             .collect();
         names.sort_by_key(|name| (name.to_lowercase(), name.clone()));
         names
@@ -704,7 +746,12 @@ impl Presets {
 
     /// `state` with what the preset `name` has: what it has not stays.
     pub fn load(&self, name: &str, state: &State) -> Result<State, String> {
-        let path = self.path(name)?;
+        if let Some(text) = built_in(name) {
+            let mut state = state.clone();
+            state.take_text(text, of_preset);
+            return Ok(state);
+        }
+        let path = self.user_path(name)?;
         let text = std::fs::read_to_string(&path).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => format!("Preset `{}` does not exist.", name.trim()),
             _ => format!("Cannot read {}: {error}", path.display()),
@@ -715,7 +762,7 @@ impl Presets {
     }
 
     pub fn delete(&self, name: &str) -> Result<(), String> {
-        let path = self.path(name)?;
+        let path = self.user_path(name)?;
         std::fs::remove_file(&path).map_err(|error| match error.kind() {
             std::io::ErrorKind::NotFound => format!("Preset `{}` does not exist.", name.trim()),
             _ => format!("Cannot delete {}: {error}", path.display()),
@@ -827,6 +874,29 @@ mod tests {
     }
 
     #[test]
+    fn built_in_presets() {
+        let presets = Presets { dir: None };
+        for &(name, text) in BUILT_INS {
+            let state = presets.load(name, &State::default()).unwrap();
+            let channel = &state.settings.channels[0];
+            assert_eq!(channel.scale, Scale::Mv50);
+            assert_eq!(channel.offset_div, -2.0);
+            assert_eq!(channel.coupling, Coupling::Dc);
+            let saved = state.preset_text();
+            for line in text.lines() {
+                assert!(saved.lines().any(|item| item == line), "{name}: {line}");
+            }
+            assert!(
+                presets
+                    .save(&name.to_lowercase(), &state)
+                    .unwrap_err()
+                    .contains("built-in")
+            );
+            assert!(presets.delete(name).unwrap_err().contains("built-in"));
+        }
+    }
+
+    #[test]
     fn presets() {
         let dir = std::env::temp_dir().join(format!("rusty6022-presets-{}", std::process::id()));
         let presets = Presets {
@@ -844,6 +914,15 @@ mod tests {
         kept.settings.ac_mod = true;
         kept.settings.channels[0].probe = Probe::X10;
         assert_eq!(presets.save(" Audio ", &kept).unwrap(), "Audio");
+        std::fs::write(dir.join("edges.conf"), "ch1_position=1\n").unwrap();
+        assert!(presets.names().contains(&"user:edges".to_owned()));
+        let user = presets.load("user:edges", &kept).unwrap();
+        assert_eq!(user.settings.channels[0].offset_div, 1.0);
+        assert!(presets.save("user:edges", &kept).is_err());
+        assert!(presets.delete("edges").is_err());
+        presets.delete("user:edges").unwrap();
+        assert!(!dir.join("edges.conf").exists());
+
         presets.save("b", &State::default()).unwrap();
         // In place of the one that differs by the case alone.
         assert_eq!(presets.save("audio", &kept).unwrap(), "Audio");

@@ -4,7 +4,7 @@
 use eframe::egui;
 
 use super::App;
-use crate::state::{Presets, preset_name};
+use crate::state::{BUILT_INS, Presets, built_in, preset_name};
 
 /// What the window has of the presets between draws.
 pub(super) struct PresetsState {
@@ -12,7 +12,7 @@ pub(super) struct PresetsState {
     /// Those there are, as of when the menu was last opened or one was
     /// kept or deleted.
     names: Vec<String>,
-    /// The one taken or kept last, for `Save as…` to start with.
+    /// The last name usable in `Save as…`, or empty if a new name is needed.
     last: String,
     /// The name being typed in the window of `Save as…`, while it is
     /// shown, and whether it is to have the keys from now on.
@@ -31,6 +31,21 @@ impl PresetsState {
             focus: false,
         }
     }
+}
+
+fn save_as_name(name: &str) -> &str {
+    if built_in(name).is_some() {
+        ""
+    } else {
+        preset_name(name).unwrap_or_default()
+    }
+}
+
+#[test]
+fn preset_save_as_name() {
+    assert_eq!(save_as_name("user:edges"), "");
+    assert_eq!(save_as_name("Edges"), "");
+    assert_eq!(save_as_name(" Audio "), "Audio");
 }
 
 impl App {
@@ -52,7 +67,7 @@ impl App {
         // Nor is the zoom to be moved for the time base that came with
         // it: its place is the preset's.
         self.zoom_of_scale = self.prefs.settings.time_scale;
-        self.presets.last = name.trim().to_owned();
+        self.presets.last = save_as_name(name).to_owned();
         Ok(())
     }
 
@@ -85,6 +100,15 @@ impl App {
 
     pub(super) fn presets_menu(&mut self, ui: &mut egui::Ui) {
         let menu = ui.menu_button("Presets", |ui| {
+            ui.weak("Built-in");
+            for &(name, _) in BUILT_INS {
+                if ui.button(name).clicked() {
+                    let done = self.load_preset(name);
+                    self.preset_done(done, format!("Preset `{name}` set."));
+                }
+            }
+            ui.separator();
+            ui.weak("User presets");
             let names = self.presets.names.clone();
             for name in &names {
                 if ui.button(name).clicked() {
@@ -124,7 +148,11 @@ impl App {
         let Some(mut name) = self.presets.naming.take() else {
             return;
         };
-        let checked = preset_name(&name).map(str::to_owned);
+        let checked = if built_in(&name).is_some() {
+            Err("Choose a different name for a copy of a built-in preset.".to_owned())
+        } else {
+            preset_name(&name).map(str::to_owned)
+        };
         let replaces = checked
             .as_ref()
             .is_ok_and(|name| Presets::kept_as(&self.presets.names, name).is_some());

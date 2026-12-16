@@ -8,6 +8,8 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- The GUI and MCP offer read-only Edges and Probe compensation presets.
+
 - On Windows, a crash in native code, such as in the graphics driver,
   writes `error.log` with the module that crashed and what to try.
 

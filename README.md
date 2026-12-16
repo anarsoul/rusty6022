@@ -292,7 +292,18 @@ probes, time base, trigger, math, view, measurements, zoom, cursors,
 belongs to the program or the hardware: the window, the MCP server, the zero
 calibration, `Modified for AC coupling` and the virtual device signals.
 
-Each preset is a file `NAME.conf` in `rusty6022/presets` next to
+The **Built-in** section offers **Edges** (200 ns/div with graded persistence)
+and **Probe compensation** (200 µs/div, 1 kHz calibration output). For compensation,
+adjust the probe trimmer until the square wave has a flat top without rounded
+corners or overshoot. Both presets use channel 1 with a ×10 probe. Choose
+`Save as…` to save a copy under a new name. Built-in names are reserved
+regardless of case. If you already have `edges.conf`, load or delete it as
+`user:edges`. The same prefix applies to any built-in name. Save a copy
+under a new name before deleting the original.
+The MCP `preset` tool returns these read-only names in `built_in` alongside
+the user list in `presets`.
+
+Each user preset is a file `NAME.conf` in `rusty6022/presets` next to
 `gui.conf`, in the same format, so you can copy and share it. A preset
 with only some of the lines sets only those settings.
 
