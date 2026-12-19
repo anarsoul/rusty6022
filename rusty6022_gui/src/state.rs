@@ -9,7 +9,7 @@ use rusty6022_lib::protocol::cal_frequency_byte;
 use crate::analysis::{MathOp, SPECTRUM_DB_PER_DIV, SPECTRUM_POINTS, SPECTRUM_SPANS, Window};
 use crate::generator::Signal;
 use crate::measure::{DbUnit, Measure, ThdNLimit};
-use crate::retain::Retain;
+use crate::retain::{Palette, Retain};
 use crate::screen::{MATH_CHANNEL, Zoom};
 use crate::settings::{
     ADC_RATES, Acquisition, Coupling, H_DIVS, Label, NUM_CHANNELS, Probe, Settings, TimeScale,
@@ -73,8 +73,10 @@ pub struct State {
     /// Where the last file was saved.
     pub export_dir: Option<PathBuf>,
     pub retain: Retain,
-    /// The retained traces in colours for how often they pass.
+    /// The retained traces in colours for how often they pass, and which
+    /// colours: of the program, not of a capture, so not in a preset.
     pub retain_graded: bool,
+    pub retain_palette: Palette,
     /// The histogram of the levels, and whether by its logarithm.
     pub histogram_on: bool,
     pub histogram_log: bool,
@@ -128,6 +130,7 @@ impl Default for State {
             export_dir: None,
             retain: Retain::default(),
             retain_graded: false,
+            retain_palette: Palette::default(),
             histogram_on: false,
             // The rare levels between the common ones are what counts for
             // the trigger.
@@ -387,6 +390,9 @@ impl State {
                 "export_dir" if !value.is_empty() => self.export_dir = Some(PathBuf::from(value)),
                 "retain" => self.retain = Retain::from_name(value).unwrap_or(self.retain),
                 "retain_graded" => self.retain_graded = value == "true",
+                "retain_palette" => {
+                    self.retain_palette = Palette::from_name(value).unwrap_or(self.retain_palette)
+                }
                 "histogram" => self.histogram_on = value == "true",
                 "histogram_log" => self.histogram_log = value == "true",
                 "view" => self.view = View::from_name(value).unwrap_or(self.view),
@@ -485,6 +491,7 @@ impl State {
         }
         text += &format!("retain={}\n", self.retain.name());
         text += &format!("retain_graded={}\n", self.retain_graded);
+        text += &format!("retain_palette={}\n", self.retain_palette.name());
         text += &format!("histogram={}\n", self.histogram_on);
         text += &format!("histogram_log={}\n", self.histogram_log);
         text += &format!("view={}\n", self.view.name());
@@ -581,11 +588,14 @@ fn folder() -> Option<PathBuf> {
 
 /// Whether a value is of a preset: what the controls show and how the
 /// capture is shown. Not what is of the program, the window, where files
-/// go and the MCP server, nor of what is plugged in: the zeros of a
-/// device, its AC modification, the signals of the virtual one.
+/// go, the MCP server and the colours of graded retain, nor of what is
+/// plugged in: the zeros of a device, its AC modification, the signals of
+/// the virtual one.
 fn of_preset(key: &str) -> bool {
-    !matches!(key, "window" | "export_dir" | "mcp" | "zero" | "ac_mod")
-        && !(key.starts_with("ch") && key.ends_with("_signal"))
+    !matches!(
+        key,
+        "window" | "export_dir" | "mcp" | "retain_palette" | "zero" | "ac_mod"
+    ) && !(key.starts_with("ch") && key.ends_with("_signal"))
 }
 
 /// The most characters the name of a preset has.
@@ -775,6 +785,7 @@ mod tests {
             export_dir: Some(PathBuf::from("/home/user/my captures=1")),
             retain: Retain::Secs5,
             retain_graded: true,
+            retain_palette: Palette::Cividis,
             histogram_on: true,
             histogram_log: true,
             view: View::Spectrum,
@@ -838,6 +849,7 @@ mod tests {
             view: View::Spectrum,
             measures_on: false,
             mcp: true,
+            retain_palette: Palette::Rainbow,
             ..State::default()
         };
         kept.settings.time_scale = TimeScale::at_least(20e-3);
@@ -856,6 +868,7 @@ mod tests {
         let mut expected = kept.clone();
         expected.window = None;
         expected.mcp = false;
+        expected.retain_palette = Palette::default();
         expected.settings.ac_mod = false;
         expected.settings.signals = now.settings.signals;
         assert_eq!(taken, expected);
