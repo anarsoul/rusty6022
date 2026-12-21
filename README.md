@@ -738,7 +738,8 @@ silicon; the last three with the CI builds. The Intel macOS build was only
 tested under Rosetta 2.
 
 The 6022BL and DSO-2020 get their own firmware and should work, but are
-untested, as is AC coupling, since the unit at hand does not have the mod.
+untested. AC coupling was tested on a device with the AC coupling hardware
+mod.
 
 ## Licence
 

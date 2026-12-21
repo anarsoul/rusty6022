@@ -198,7 +198,8 @@ the `Cargo.toml`s and `v0.1.0-rc1` to `git describe`, with the notes of
 ## Working with the device
 
 - Tested with a DSO-6022BE on Linux, Windows and macOS: on the last two
-  with the programs the CI built.
+  with the programs the CI built. AC coupling was tried by the user with
+  a device that has the modification.
 - Only one program can have the device. See that no `rusty6022` or
   OpenHantek of the user is running before using it.
 - `cargo run -p rusty6022_lib --example probe` tells whether the library

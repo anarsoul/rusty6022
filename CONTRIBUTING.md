@@ -32,9 +32,9 @@ says on which side of USB the problem is.
 
 ## Devices nobody tried
 
-All of it was made and tried with one DSO-6022BE. The 6022BL and the
-Voltcraft DSO-2020 get their firmware and should work; the AC coupling
-needs a modified device. A report that one of them works, with the system
+All of it was made and tried with one DSO-6022BE, the AC coupling with a
+modified device. The 6022BL and the Voltcraft DSO-2020 get their firmware
+and should work. A report that one of them works, with the system
 it was tried on, is as welcome as a report that it does not.
 
 ## Working on it
