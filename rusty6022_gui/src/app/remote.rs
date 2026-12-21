@@ -308,7 +308,13 @@ impl App {
                         return Err("action must be one of: list, load, save, delete.".to_owned());
                     }
                 }
-                Ok(Reply::Now(text(&json!({"presets": self.preset_names()}))))
+                let built_in: Vec<_> = crate::state::BUILT_INS
+                    .iter()
+                    .map(|(name, _)| *name)
+                    .collect();
+                Ok(Reply::Now(text(
+                    &json!({"presets": self.preset_names(), "built_in": built_in}),
+                )))
             }
             "wait_for_capture" => {
                 object(arguments, "wait_for_capture", &["timeout_s"])?;
@@ -1623,7 +1629,9 @@ fn tools() -> Value {
             "name": "preset",
             "description": "Manages presets: named sets of settings, covering what `set` \
                 takes plus the display options: measurements, cursors, histogram and \
-                spectrum. `list` returns their names. `save` stores the current settings \
+                spectrum. `list` returns user names in `presets` and read-only names in \
+                `built_in`. Built-in names cannot be saved or deleted, regardless of case. \
+                `save` stores the current settings \
                 under `name`, replacing a preset of that name. `load` applies the preset \
                 and returns the settings as `set` does; a new capture is needed afterwards. \
                 `delete` removes one. All actions except `load` return the names. The AC \
