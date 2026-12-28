@@ -6,6 +6,7 @@ use eframe::egui::{self, RichText};
 use rusty6022_lib::calibration::{GAINS, Zeros};
 
 use super::{App, ERROR_COLOR, Link, VERSION, info};
+use crate::retain::Palette;
 use crate::settings::NUM_CHANNELS;
 
 /// The zeros that were found, a line for each channel and gain.
@@ -33,6 +34,8 @@ impl App {
         let (mut calibrate, mut forget) = (false, false);
         let ac_mod = &mut self.prefs.settings.ac_mod;
         let (mcp, remote) = (&mut self.prefs.mcp, &self.remote);
+        let palette = &mut self.prefs.retain_palette;
+        let shown = *palette;
         let connected = match &self.link {
             Link::Connected(connected) => Some(connected),
             _ => None,
@@ -145,6 +148,27 @@ impl App {
                             ui.end_row();
                         }
 
+                        of(ui, "Display");
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("retain_palette")
+                                .selected_text(palette.label())
+                                .show_ui(ui, |ui| {
+                                    for option in Palette::ALL {
+                                        ui.selectable_value(palette, option, option.label());
+                                    }
+                                })
+                                .response
+                                .on_hover_text(
+                                    "Colour scale of graded persistence (Retain, Graded), \
+                                     from rare to most frequent. Viridis and Cividis get \
+                                     brighter evenly and stay readable in greyscale; \
+                                     Cividis is made for red-green colour vision \
+                                     deficiency. Rainbow goes from violet to red.",
+                                );
+                            ui.label("Graded colours");
+                        });
+                        ui.end_row();
+
                         of(ui, "Program");
                         ui.horizontal(|ui| {
                             ui.label(format!("Rusty6022 {VERSION}"));
@@ -162,6 +186,9 @@ impl App {
                         ui.end_row();
                     });
             });
+        if self.prefs.retain_palette != shown {
+            self.retained_changed = true;
+        }
         if calibrate {
             self.calibrate_zero();
         }

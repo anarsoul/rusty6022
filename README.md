@@ -143,6 +143,8 @@ what belongs to the program and the hardware, not to a capture:
 - `Modified for AC coupling`: adds a `Coupling` choice to each channel, see
   [Test signal and AC coupling](#test-signal-and-ac-coupling).
 - `Calibrate zero` and `Forget`, see [Zero calibration](#zero-calibration).
+- `Graded colours`: the colour scale of graded persistence, see
+  [Persistence (Retain)](#persistence-retain).
 - `MCP server`: lets other programs control the scope, see
   [Remote control (MCP)](#remote-control-mcp). While the server is running,
   its address is shown below the checkbox; click it to copy it.
@@ -561,8 +563,14 @@ retained traces and CSV export use the main screen; a PNG includes both.
 `Retain` keeps previous traces under the latest one: for 1 s, 5 s, or with
 `∞` until you press `Clear` at the end of the row. They fade with age and
 are brighter where they overlap more often. With `Graded`, they are
-coloured by how often they pass through each point: violet for once,
-through blue, green and yellow, to red for the most frequent. Changing a
+coloured by how often they pass through each point, on the colour scale
+chosen with `Graded colours` in the `Settings` window. `Viridis`, the
+default, goes from blue for once through green to yellow for the most
+frequent, and gets brighter evenly, so it also reads in greyscale.
+`Cividis` does the same from blue through grey to yellow, and is made for
+red-green colour vision deficiency. `Rainbow` goes from violet through
+blue, green and yellow to red. The legend in the header and a PNG export
+use the same scale. Changing a
 setting starts over; only `∞` keeps accumulating while another view than
 `Time` is shown.
 

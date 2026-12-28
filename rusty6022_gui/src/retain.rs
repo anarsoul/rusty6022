@@ -81,8 +81,135 @@ const DIMMEST: f32 = 0.25;
 const GRADED_SPAN: f32 = 16.0;
 
 /// The colours of the graded picture, from where a trace passed once to
-/// where traces pass most: cool to warm, as on the scopes that have it.
-const GRADES: [[u8; 3]; 7] = [
+/// where traces pass most.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Palette {
+    /// Perceptually uniform, from blue through green to yellow: equal steps
+    /// in the count look like equal steps in colour, and it stays readable
+    /// in greyscale.
+    #[default]
+    Viridis,
+    /// Like viridis, made to look the same with red-green colour vision
+    /// deficiency: blue through grey to yellow.
+    Cividis,
+    /// Cool to warm, violet to red, as on the scopes that have it. Not
+    /// uniform: yellow and cyan look brighter than their neighbours.
+    Rainbow,
+}
+
+impl Palette {
+    pub const ALL: [Self; 3] = [Self::Viridis, Self::Cividis, Self::Rainbow];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Viridis => "Viridis",
+            Self::Cividis => "Cividis",
+            Self::Rainbow => "Rainbow",
+        }
+    }
+
+    /// The name it is remembered by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Viridis => "viridis",
+            Self::Cividis => "cividis",
+            Self::Rainbow => "rainbow",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|palette| palette.name() == name)
+    }
+
+    /// The colours, evenly spaced from the rarest to the most often.
+    fn colours(self) -> &'static [[u8; 3]] {
+        match self {
+            Self::Viridis => &VIRIDIS,
+            Self::Cividis => &CIVIDIS,
+            Self::Rainbow => &RAINBOW,
+        }
+    }
+}
+
+// Viridis and cividis are sampled 32 times, so that going straight between
+// the samples in RGB does not bend their curve of lightness. Both start at
+// 0.2 of their range: below that they are too dark on the black screen for
+// a place passed once to be seen.
+
+/// Viridis (matplotlib, CC0) from 0.2 to 1 of its range.
+const VIRIDIS: [[u8; 3]; 32] = [
+    [0x41, 0x44, 0x87],
+    [0x3e, 0x4a, 0x89],
+    [0x3b, 0x52, 0x8b],
+    [0x37, 0x5a, 0x8c],
+    [0x34, 0x60, 0x8d],
+    [0x31, 0x67, 0x8e],
+    [0x2e, 0x6d, 0x8e],
+    [0x2c, 0x73, 0x8e],
+    [0x29, 0x7a, 0x8e],
+    [0x27, 0x80, 0x8e],
+    [0x24, 0x86, 0x8e],
+    [0x22, 0x8c, 0x8d],
+    [0x20, 0x92, 0x8c],
+    [0x1f, 0x99, 0x8a],
+    [0x1f, 0x9f, 0x88],
+    [0x21, 0xa5, 0x85],
+    [0x25, 0xab, 0x82],
+    [0x2c, 0xb1, 0x7e],
+    [0x35, 0xb7, 0x79],
+    [0x3f, 0xbc, 0x73],
+    [0x4c, 0xc2, 0x6c],
+    [0x58, 0xc7, 0x65],
+    [0x67, 0xcc, 0x5c],
+    [0x77, 0xd1, 0x53],
+    [0x86, 0xd5, 0x49],
+    [0x98, 0xd8, 0x3e],
+    [0xa8, 0xdb, 0x34],
+    [0xba, 0xde, 0x28],
+    [0xcd, 0xe1, 0x1d],
+    [0xdd, 0xe3, 0x18],
+    [0xef, 0xe5, 0x1c],
+    [0xfd, 0xe7, 0x25],
+];
+
+/// Cividis (matplotlib, CC0) from 0.2 to 1 of its range.
+const CIVIDIS: [[u8; 3]; 32] = [
+    [0x35, 0x45, 0x6c],
+    [0x3c, 0x4a, 0x6c],
+    [0x43, 0x4e, 0x6c],
+    [0x4a, 0x53, 0x6c],
+    [0x50, 0x57, 0x6c],
+    [0x56, 0x5c, 0x6d],
+    [0x5c, 0x61, 0x6e],
+    [0x62, 0x65, 0x6f],
+    [0x68, 0x6a, 0x71],
+    [0x6d, 0x6f, 0x72],
+    [0x73, 0x74, 0x75],
+    [0x78, 0x78, 0x77],
+    [0x7e, 0x7d, 0x78],
+    [0x85, 0x82, 0x79],
+    [0x8b, 0x87, 0x78],
+    [0x92, 0x8c, 0x78],
+    [0x97, 0x91, 0x77],
+    [0x9e, 0x96, 0x76],
+    [0xa5, 0x9c, 0x74],
+    [0xab, 0xa0, 0x72],
+    [0xb3, 0xa6, 0x70],
+    [0xb9, 0xab, 0x6d],
+    [0xc0, 0xb1, 0x6a],
+    [0xc7, 0xb7, 0x67],
+    [0xce, 0xbc, 0x63],
+    [0xd5, 0xc2, 0x5e],
+    [0xdc, 0xc8, 0x59],
+    [0xe4, 0xce, 0x53],
+    [0xeb, 0xd4, 0x4b],
+    [0xf2, 0xda, 0x44],
+    [0xfb, 0xe1, 0x38],
+    [0xfe, 0xe8, 0x38],
+];
+
+/// Violet, blue, cyan, green, yellow, orange, red.
+const RAINBOW: [[u8; 3]; 7] = [
     [0x8a, 0x50, 0xf0],
     [0x38, 0x70, 0xf8],
     [0x20, 0xc0, 0xe0],
@@ -93,13 +220,14 @@ const GRADES: [[u8; 3]; 7] = [
 ];
 
 /// The colour of a part of the way from the rarest to the most often, 0 to
-/// 1.
-pub fn grade(part: f32) -> Color32 {
-    let at = part.clamp(0.0, 1.0) * (GRADES.len() - 1) as f32;
-    let below = (at.floor() as usize).min(GRADES.len() - 2);
+/// 1, in `palette`.
+pub fn grade(palette: Palette, part: f32) -> Color32 {
+    let colours = palette.colours();
+    let at = part.clamp(0.0, 1.0) * (colours.len() - 1) as f32;
+    let below = (at.floor() as usize).min(colours.len() - 2);
     let between = at - below as f32;
     let mix = |idx: usize| {
-        let (from, to) = (GRADES[below][idx] as f32, GRADES[below + 1][idx] as f32);
+        let (from, to) = (colours[below][idx] as f32, colours[below + 1][idx] as f32);
         (from + (to - from) * between).round() as u8
     };
     Color32::from_rgb(mix(0), mix(1), mix(2))
@@ -261,9 +389,9 @@ impl Retained {
 
     /// The picture, to be laid over the graticule: clear where no trace
     /// passed. Each trace in the colour of its channel, brighter where
-    /// traces pass often, or `graded`: all of them together, in a colour for
-    /// how often they pass, see [`grade`].
-    pub fn image(&self, graded: bool) -> Picture {
+    /// traces pass often, or `graded`: all of them together, in a colour of
+    /// `palette` for how often they pass, see [`grade`].
+    pub fn image(&self, graded: bool, palette: Palette) -> Picture {
         let size = [WIDTH, self.rows.len()];
         let mut pixels = vec![Color32::TRANSPARENT; size[0] * size[1]];
         if graded {
@@ -272,7 +400,7 @@ impl Retained {
             let colours = Steps::new(SEEN_LEAST, most, Color32::TRANSPARENT, |weight| {
                 // A trace that is fading goes clear, in the colour of what
                 // was passed once.
-                let [r, g, b, _] = grade(graded_part(weight, most)).to_array();
+                let [r, g, b, _] = grade(palette, graded_part(weight, most)).to_array();
                 let alpha = weight.min(1.0);
                 // Rounded: none is below zero.
                 let part = |value: u8| (value as f32 * alpha + 0.5) as u8;
@@ -655,8 +783,8 @@ mod tests {
         assert_eq!(weight(&retained, 0, 3.5, -0.005), 1.0);
         assert_eq!(retained.layers[1].iter().sum::<f32>(), 0.0);
         assert_eq!(retained.layers[2].iter().sum::<f32>(), 0.0);
-        retained.image(false);
-        retained.image(true);
+        retained.image(false, Palette::default());
+        retained.image(true, Palette::default());
     }
 
     #[test]
@@ -673,7 +801,7 @@ mod tests {
         for _ in 0..1000 {
             retained.add([&often], false, Retain::Forever, now);
         }
-        let picture = retained.image(true);
+        let picture = retained.image(true, Palette::default());
         assert_eq!(picture.most, Some(1000.0));
         let image = whole(picture);
         let at = |y_div: f32| {
@@ -682,12 +810,21 @@ mod tests {
         };
         // The ends of the scale, whatever the channel, and a third of the
         // way for a hundredth of the passes: not lost at its cool end.
-        assert_eq!(at(0.995), grade(1.0));
-        assert_eq!(at(-1.005), grade(0.0));
-        assert_eq!(at(-0.005), grade(1.0 / 3.0));
+        let palette = Palette::default();
+        assert_eq!(at(0.995), grade(palette, 1.0));
+        assert_eq!(at(-1.005), grade(palette, 0.0));
+        assert_eq!(at(-0.005), grade(palette, 1.0 / 3.0));
         assert_eq!(at(2.0), Color32::TRANSPARENT);
-        // Cool to warm.
-        assert!(grade(0.0).b() > grade(0.0).r() && grade(1.0).r() > grade(1.0).b());
+        // The rainbow goes cool to warm.
+        let rainbow = |part| grade(Palette::Rainbow, part);
+        assert!(rainbow(0.0).b() > rainbow(0.0).r() && rainbow(1.0).r() > rainbow(1.0).b());
+        // Another palette, another picture.
+        let picture = whole(retained.image(true, Palette::Rainbow));
+        let row = ((V_DIVS / 2.0 - 0.995) * CELLS_PER_DIV as f32) as usize;
+        assert_eq!(
+            picture.pixels()[row * WIDTH + 6 * CELLS_PER_DIV],
+            rainbow(1.0)
+        );
 
         // A few captures are not often yet.
         assert!(graded_part(2.0, 2.0) < 0.3);
@@ -704,7 +841,7 @@ mod tests {
         for _ in 0..100 {
             retained.add([&often], false, Retain::Forever, now);
         }
-        let image = whole(retained.image(false));
+        let image = whole(retained.image(false, Palette::default()));
         assert_eq!(image.resolution(), [WIDTH, HEIGHT]);
         assert_eq!(alpha(&image, 6.0, 0.995), 255);
         // What was there once is dimmer, and still there.
@@ -722,7 +859,8 @@ mod tests {
         let one = trace(1, &[0.0; 13]);
         let two = trace(2, &[0.0; 13]);
         retained.add([&one, &two], false, Retain::Forever, Instant::now());
-        let pixel = whole(retained.image(false)).pixels()[(4 * CELLS_PER_DIV) * WIDTH + 100];
+        let pixel = whole(retained.image(false, Palette::default())).pixels()
+            [(4 * CELLS_PER_DIV) * WIDTH + 100];
         let [r1, g1, b1, _] = screen::color_of(1).to_array();
         let [r2, g2, b2, _] = screen::color_of(2).to_array();
         assert_eq!(
@@ -749,14 +887,20 @@ mod tests {
         let half = weight(&retained, 0, 6.0, 0.995);
         assert!((half - LEFT_AT_END.sqrt()).abs() < 1e-4, "{}", half);
         assert_eq!(weight(&retained, 0, 6.0, -1.005), 1.0);
-        let image = whole(retained.image(false));
+        let image = whole(retained.image(false, Palette::default()));
         assert!(alpha(&image, 6.0, 0.995) < alpha(&image, 6.0, -1.005));
 
         // Gone after its time: nothing to be seen of it.
         retained.add([&new], false, Retain::Secs1, later(1.5));
         assert!(weight(&retained, 0, 6.0, 0.995) < LEFT_AT_END);
-        assert!(alpha(&whole(retained.image(false)), 6.0, 0.995) <= 1);
-        assert!(alpha(&whole(retained.image(true)), 6.0, 0.995) <= 5);
+        assert!(
+            alpha(
+                &whole(retained.image(false, Palette::default())),
+                6.0,
+                0.995
+            ) <= 1
+        );
+        assert!(alpha(&whole(retained.image(true, Palette::default())), 6.0, 0.995) <= 5);
 
         // Many captures later, through more than one making anew of what
         // the cells hold: the last is whole, the first long gone.
@@ -773,7 +917,14 @@ mod tests {
         // What a trace every 4 ms adds up to, each fading: 1 / (1 - left).
         let sum = 1.0 / (1.0 - LEFT_AT_END.powf(0.004));
         assert!((last / sum - 1.0).abs() < 0.01, "{} of {}", last, sum);
-        assert_eq!(alpha(&whole(retained.image(false)), 6.0, -1.005), 255);
+        assert_eq!(
+            alpha(
+                &whole(retained.image(false, Palette::default())),
+                6.0,
+                -1.005
+            ),
+            255
+        );
 
         // Five seconds are five times as long.
         let mut retained = Retained::default();
@@ -799,7 +950,7 @@ mod tests {
         );
         retained.clear();
         assert_eq!(retained.captures(), 0);
-        let picture = retained.image(false);
+        let picture = retained.image(false, Palette::default());
         assert!(picture.rows.is_empty());
         assert!(whole(picture).pixels().iter().all(|pixel| pixel.a() == 0));
     }
@@ -812,15 +963,18 @@ mod tests {
         let down = trace(2, &[-1.0; 13]);
         let row = |y_div: f32| ((V_DIVS / 2.0 - y_div) * CELLS_PER_DIV as f32) as usize;
         retained.add([&up], false, Retain::Forever, Instant::now());
-        assert_eq!(retained.image(false).rows, row(1.0)..row(1.0) + 1);
+        assert_eq!(
+            retained.image(false, Palette::default()).rows,
+            row(1.0)..row(1.0) + 1
+        );
         retained.add([&down], false, Retain::Forever, Instant::now());
-        let picture = retained.image(true);
+        let picture = retained.image(true, Palette::default());
         assert_eq!(picture.rows, row(1.0)..row(-1.0) + 1);
         assert_eq!(
             picture.image.resolution(),
             [WIDTH, row(-1.0) + 1 - row(1.0)]
         );
-        assert_eq!(picture.image.pixels()[0], grade(0.0));
+        assert_eq!(picture.image.pixels()[0], grade(Palette::default(), 0.0));
 
         // A trace off the screen passes none.
         let mut retained = Retained::default();
@@ -830,6 +984,61 @@ mod tests {
             Retain::Secs1,
             Instant::now(),
         );
-        assert!(retained.image(false).rows.is_empty());
+        assert!(retained.image(false, Palette::default()).rows.is_empty());
+    }
+
+    /// The lightness of a colour in OKLab, 0 for black to 1 for white: as
+    /// the eye sees it, not as RGB has it.
+    fn lightness(colour: Color32) -> f32 {
+        let linear = |value: u8| {
+            let value = value as f32 / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let [r, g, b] = [colour.r(), colour.g(), colour.b()].map(linear);
+        let l = (0.412_221_5 * r + 0.536_332_5 * g + 0.051_446 * b).cbrt();
+        let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_397 * b).cbrt();
+        let s = (0.088_302_5 * r + 0.281_718_8 * g + 0.629_978_7 * b).cbrt();
+        0.210_454_3 * l + 0.793_617_8 * m - 0.004_072 * s
+    }
+
+    #[test]
+    fn palettes() {
+        // The screen is near black: a place passed once is still to be
+        // seen on it.
+        let screen = lightness(Color32::from_rgb(0x0b, 0x0f, 0x12));
+        for palette in Palette::ALL {
+            assert_eq!(Palette::from_name(palette.name()), Some(palette));
+            assert!(
+                lightness(grade(palette, 0.0)) > screen + 0.2,
+                "{palette:?} starts too dark"
+            );
+        }
+        assert_eq!(Palette::from_name("jet"), None);
+        assert_eq!(Palette::default(), Palette::Viridis);
+
+        // The perceptually uniform ones get lighter all the way, so that
+        // more passes always look brighter, also in greyscale.
+        for palette in [Palette::Viridis, Palette::Cividis] {
+            let steps = 200;
+            let mut last = lightness(grade(palette, 0.0));
+            for step in 1..=steps {
+                let now = lightness(grade(palette, step as f32 / steps as f32));
+                // Less than one step of 8 bits back, from the rounding.
+                assert!(
+                    now > last - 0.002,
+                    "{palette:?} gets darker at {step}/{steps}"
+                );
+                last = now;
+            }
+            assert!(last - lightness(grade(palette, 0.0)) > 0.4);
+        }
+        // The rainbow does not: its yellow is lighter than its red.
+        assert!(
+            lightness(grade(Palette::Rainbow, 4.0 / 6.0)) > lightness(grade(Palette::Rainbow, 1.0))
+        );
     }
 }

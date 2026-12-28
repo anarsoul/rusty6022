@@ -10,6 +10,14 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - On Windows, a crash in native code, such as in the graphics driver,
   writes `error.log` with the module that crashed and what to try.
+- `Graded colours` in the `Settings` window: the colour scale of `Graded`
+  retain, `Viridis`, `Cividis` or `Rainbow`.
+
+### Changed
+
+- `Graded` retain uses the perceptually uniform `Viridis` by default in
+  place of the rainbow: equal steps in the count look like equal steps in
+  colour, and it reads with colour vision deficiency and in greyscale.
 
 ### Fixed
 

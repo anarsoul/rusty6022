@@ -99,7 +99,8 @@ the same.
 - `histogram.rs`: how often each trace is at each level, gathered over
   the captures, and the bars of it to draw.
 - `retain.rs`: the traces of past captures, kept as a picture of how often
-  each place of the screen was passed.
+  each place of the screen was passed, and `Palette`, the colours of the
+  graded picture.
 - `measure.rs`: measurements from the samples. `analysis.rs`: math trace
   and spectrum. `export.rs`: CSV and PNG. `state.rs`: what is remembered
   between runs, in `rusty6022/gui.conf` of the user's configuration folder,

@@ -1274,7 +1274,9 @@ impl App {
         }
         let options = egui::TextureOptions::LINEAR;
         if self.retained_changed || self.retained_texture.is_none() {
-            let picture = self.retained.image(self.prefs.retain_graded);
+            let picture = self
+                .retained
+                .image(self.prefs.retain_graded, self.prefs.retain_palette);
             // Only the legend of the graded picture tells it.
             if let Some(most) = picture.most {
                 self.retained_most = most;
@@ -1541,7 +1543,7 @@ impl App {
                     egui::vec2(step + 0.5, BAR.y),
                 ),
                 0.0,
-                retain::grade(idx as f32 / (STEPS - 1) as f32),
+                retain::grade(self.prefs.retain_palette, idx as f32 / (STEPS - 1) as f32),
             );
         }
         x += BAR.x + 5.0;
@@ -2148,8 +2150,8 @@ impl App {
                     .checkbox(&mut self.prefs.retain_graded, "Graded")
                     .on_hover_text(
                         "Colour the retained traces by how often they hit each point, from \
-                         violet (rare) to red (most frequent), instead of the channel \
-                         colours.",
+                         rare to most frequent, instead of the channel colours. The colour \
+                         scale is chosen in the Settings window.",
                     )
                     .changed()
             {
